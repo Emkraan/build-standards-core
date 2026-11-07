@@ -6,8 +6,9 @@ Opt in: `OPSCENTER_LOG_INTAKE` and `OPSCENTER_REPORTS`. With neither set nothing
 
 - `server/optional.py` registers only the modules that are on; `routes.build()` calls it last.
 - Log intake routes: the device post `POST /api/log-streams/<key>/ingest` (key through the provider's `verify_key`, null refuses every key; `Retry-After` kept), stream list, read, create, update, schema (dry run and confirm), delete, the sink checks and the marked test row. Two background tasks: the forwarder flush (only with a sink) and retention.
-- Reports routes: dashboards list, save, delete, reset, export, import (a bad definition refuses the whole batch) and run, plus an ad hoc report query. Shipped dashboards seed by version from the provider; an edited copy is never overwritten.
+- Reports routes: dashboards list, save, delete, reset, export, import (each definition is stored whole or refused with its reason: `{created, updated, errors}`) and run, plus an ad hoc report query. Shipped dashboards seed by version from the provider; an edited copy is never overwritten.
 - Providers (`OPSCENTER_LOG_INTAKE_PROVIDER`, `OPSCENTER_REPORTS_PROVIDER`, `path/to/file.py:ClassName`, every method optional). `authorize(headers, action, key)` gates every admin and dashboard route and has a null default that refuses everything, so a route is closed until a consumer says who may use it.
+- A save takes the definition as the body or as `{def}`; export is a list. Panel `type`, when present, is validated on the server too.
 - Writes are POST (the registry has no PUT or DELETE). A panel may carry a `spec` instead of a `measure` (definitions validation).
 - To confirm with the reference owner: a new stream keeps its sink data for 180 days by default (the reference code and its test say 180); its inventory text said 90. The report time zone defaults to UTC (`OPSCENTER_REPORTS_TZ`).
 
