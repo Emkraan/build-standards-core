@@ -8,7 +8,7 @@ Notes:   Opt in: with no provider (`OPSCENTER_PHONE_PROVIDER` unset) there are n
          is the one secret here. It is issued only on a request that reaches the server on the loopback with no proxy header (a client that came
          through a forwarding proxy, which is what a LAN client looks like, gets 403), by POST, answered with `Cache-Control: no-store`, and it
          is never logged, cached, stored or put in a URL: the handler returns it once in the body and keeps nothing. The page draws it as a QR
-         for 60 seconds and never as text. Test and Remove need `confirm: true` in the body, so a stray request changes nothing.
+         for 60 seconds and never as text. Test, Remove and the test alert are host only the same way (standards/local-ops-app.md section 22, rule 6) and need `confirm: true` in the body, so a stray request changes nothing.
 
 Provider (`path/to/file.py:ClassName`), every method optional, a missing one is the null default:
          status() -> {api_reachable, edge_covers_host, plugin_pinned, plugin_matches_pin, only_api_connected}   each true, false or null (not known)
@@ -33,9 +33,9 @@ Routes:  GET  /api/phone-access           {fetched_utc, status, devices, truncat
          POST /api/phone-access/pair      {link, expires_in: 60}                      loopback only, 403 otherwise
          GET  /api/phone-access/pair/status  {state, detail?}   state is null when the provider cannot say
          POST /api/phone-access/pair/cancel  {ok}               loopback only, 403 otherwise
-         POST /api/phone-access/test-alert   {confirm: true} -> {total, sent, failed: [{id, detail}]}   a test to every listed device
-         POST /api/phone-access/test      {id, confirm: true} -> {ok, detail}
-         POST /api/phone-access/remove    {id, confirm: true} -> {ok}
+         POST /api/phone-access/test-alert   {confirm: true} -> {total, sent, failed: [{id, detail}]}   a test to every listed device, loopback only
+         POST /api/phone-access/test      {id, confirm: true} -> {ok, detail}   loopback only, 403 otherwise
+         POST /api/phone-access/remove    {id, confirm: true} -> {ok}           loopback only, 403 otherwise
 API:     read(provider)  read_connection(provider)  read_pair_status(provider)  register(registry, provider)
 """
 
@@ -188,10 +188,10 @@ def read_pair_status(provider):
 
 
 def loopback_only(headers):
-    """The pairing link goes only to a client on the loopback itself. A forwarding header means a proxy relayed the request, so refuse it."""
+    """Device management goes only to a client on the loopback itself. A forwarding header means a proxy relayed the request, so refuse it."""
     low = {str(k).lower() for k in (headers or {})}
     if low & set(PROXY_HEADERS):
-        raise Refused("the pairing link is issued on the host itself only", 403)
+        raise Refused("device management works on the host itself only", 403)
 
 
 def _id_of(body):
@@ -243,6 +243,7 @@ def register(r, provider):
         return {"ok": bool(got.get("ok")) if isinstance(got, dict) else bool(got)}
 
     def test_alert(q):
+        loopback_only(q.headers)
         op.actor_of(q.headers, provider, "phone.test")
         if (q.payload() or {}).get("confirm") is not True:
             raise ValueError("confirm must be true")
@@ -298,6 +299,7 @@ def register(r, provider):
 
     def act(name, method):
         def run(q):
+            loopback_only(q.headers)
             op.actor_of(q.headers, provider, f"phone.{name}")
             ident = _id_of(q.payload())
             fn = op.method(provider, method)

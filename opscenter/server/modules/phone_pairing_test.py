@@ -326,6 +326,25 @@ class AlertPairing(unittest.TestCase):
         )
         self.assertEqual(src.calls, [("test", "d1"), ("test", "d2"), ("test", "d3")])
 
+    def test_test_remove_and_the_test_alert_are_host_only_and_a_proxied_request_gets_403_before_the_provider(
+        self,
+    ):
+        src = Alerts(devices=TWO)
+        for name, body in (
+            ("test", {"id": "d1", "confirm": True}),
+            ("remove", {"id": "d1", "confirm": True}),
+            ("test_alert", {"confirm": True}),
+        ):
+            run = handler(src, name)
+            for h in PROXIED:
+                with self.assertRaises(pp.Refused) as e:
+                    run(req(body, headers={h: "192.0.2.7"}))
+                self.assertEqual(e.exception.status, 403, (name, h))
+            with self.assertRaises(pp.Refused):
+                run(req(body, headers={"via": "1.1 proxy"}))
+        self.assertEqual(src.calls, [], "a refused request never reached the provider")
+        self.assertEqual(src.asked, [], "a refused request never asked for an actor")
+
     def test_a_test_alert_needs_confirm_true_and_the_test_action(self):
         src = Alerts(devices=TWO)
         for bad in ({}, {"confirm": "yes"}, {"confirm": False}):
