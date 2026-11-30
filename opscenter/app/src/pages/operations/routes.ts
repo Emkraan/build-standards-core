@@ -19,3 +19,12 @@ export function redirectOld(pathname: string, search = '', hash = ''): string | 
   }
   return null
 }
+
+/** Hub items that kept their place and changed their key (layout rule 9). The key is `section/item`, the value is the new item key. */
+export const RENAMED_ITEMS: Record<string, string> = { 'host/device-access': 'devices' }
+
+/** The new path of a renamed hub item with its query string and hash kept, or null when the item was not renamed. */
+export function renamedItem(section: string | undefined, item: string | undefined, search = '', hash = ''): string | null {
+  const to = section && item ? RENAMED_ITEMS[`${section}/${item}`] : undefined
+  return to ? `${OPERATIONS_BASE}/${section}/${to}${search}${hash}` : null
+}

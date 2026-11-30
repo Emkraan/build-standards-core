@@ -24,6 +24,7 @@ import Spend from './infra/Spend'
 import { StatRow } from '../components/StatRow'
 import { navFor } from '../shell/nav'
 import BuildTab from './operations/Builds'
+import { renamedItem } from './operations/routes'
 import { LIVE_AUTOMATION, OPERATIONS_BASE, operationsSections } from './operations/sections'
 import './Infrastructure.css'
 import { pageTitle } from '../lib/config'
@@ -48,7 +49,7 @@ const BODY: Record<string, ComponentType> = {
   core: CoreConsumption,
   'live-automation': LiveAutomation,
   hermes: HermesEngineCard,
-  'device-access': PhoneAccess,
+  devices: PhoneAccess,
   'status-files': StatusFilesView,
 }
 
@@ -69,11 +70,13 @@ export default function Operations() {
   // Live automation exists only when a dark launch registry has entries (a null provider hides the tab).
   const liveOn = !!launches && launches.launches.length > 0
   const sections = operationsSections(builds, problems, liveOn)
+  const moved = renamedItem(section, item, search, hash)
   const route = resolveHubRoute(OPERATIONS_BASE, sections, section, item)
   // The build items exist once the pipelines feed has loaded: wait for it before sending a deep link to the Overview.
   if (route.kind === 'redirect' && section === 'builds' && !builds) return <Skeleton />
   // The same wait for the Live automation deep link, until the registry has answered.
   if (route.kind === 'redirect' && item === LIVE_AUTOMATION.key && !launches && !launchesErr) return <Skeleton />
+  if (moved) return <Navigate to={moved} replace />
   if (route.kind === 'redirect') return <Navigate to={`${route.to}${search}${hash}`} replace />
   const needs = problems?.counts.needs_me ?? 0
   const areas = (problems?.items ?? []).map((i) => areaOf(i, hubPath(OPERATIONS_BASE, sections, i.item)))

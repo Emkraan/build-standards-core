@@ -2019,7 +2019,7 @@ yearly tab already carries its year.
 
 ### 12.77 Pairing and alerts on Platform, Host and access (issue 327, second comment)
 
-`Host and access` has a Device access item (`/platform/host/device-access`) for the phone app, built on standards/hermes-api-access.md sections 5
+`Host and access` has a Device access item (`/platform/host/devices`, the slug the reference ops center uses, and `/platform/host/device-access` redirects to it with its query string and hash) for the phone app, built on standards/hermes-api-access.md sections 5
 and 6. It is a provider slot (`server/modules/phone_pairing.py`, `OPSCENTER_PHONE_PROVIDER=path/to/file.py:ClassName`, every method optional):
 `status()` (five checks, each true, false or unknown), `devices()`, `pair()` (one time link), `test(id)`, `remove(id)` and `authorize(headers, action,
 key)` (actions `phone.read`, `phone.pair`, `phone.test`, `phone.remove`; the null default refuses everything). With no provider there is no route and
