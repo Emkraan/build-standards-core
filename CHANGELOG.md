@@ -6,6 +6,7 @@
 - Added: `stopChrome` in `tests/browserGate.mjs`. It signals only the pid or process group the test spawned and returns how far it had to go (`exited`, `closed`, `sigterm` or `sigkill`).
 - Tests: 5 unit tests on stand-in processes (the DevTools close first, the SIGTERM fallback, the SIGKILL last resort, a detached group, an already exited process), listed in `npm test`. In a local check the axe browser test left 0 new clones with the change and 1 new clone without it.
 - Remaining: clones that older builds already left are not removed by this change. A consumer sweeps its own.
+
 ## 2026-11-30 (v2.74.0, hermes: the core-improvement-pr skill covers driving several open pull requests)
 
 - Added: section 6 of the `core-improvement-pr` skill, for a contributor that has several pull requests open on the core at once. It names the traps seen in practice: `check-changelog` reads committed changes only, changelog entries conflict one landing at a time, the default merge message carries a non-ASCII conflicts block, a generated table needs regenerating after each merge of main, the AI review check is noisy and must be verified against the diff, the lanes suite needs a background run, a failure path is proved by injecting inside the function the script exits through, the review's failure text is saved before an owner approval rewrites it, evidence is dated against the reviewer deploy, and a description does not stack unverified claims.
