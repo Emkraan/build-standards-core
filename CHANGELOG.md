@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-30 (v2.73.1, ops-center: the shared test browser quits gracefully)
+
+- Fixed: on macOS Chrome copies its whole app bundle into a code_sign_clone folder at every launch and removes it only on a normal exit. `tests/sharedBrowser.mjs` ended the shared browser with a SIGKILL of its process group, so every browser test run left one full copy of the app behind, and a developer machine collected hundreds over a few weeks. It now calls `stopChrome` from `tests/browserGate.mjs`: Browser.close over DevTools, a wait of up to 20 seconds, then SIGTERM, then SIGKILL only as the last resort. The synchronous exit hook stays as the crash path and runs only when the graceful stop never did.
+- Added: `stopChrome` in `tests/browserGate.mjs`. It signals only the pid or process group the test spawned and returns how far it had to go (`exited`, `closed`, `sigterm` or `sigkill`).
+- Tests: 5 unit tests on stand-in processes (the DevTools close first, the SIGTERM fallback, the SIGKILL last resort, a detached group, an already exited process), listed in `npm test`. On one machine the axe browser test left 0 new clones with the change and 1 new clone without it.
+- Remaining: clones that older builds already left are not removed by this change. A consumer sweeps its own.
+
 ## 2026-11-30 (v2.73.0, ops-center: the alert pairing card of Device access)
 
 - Added: one alert card headed Alerts while the app is closed with the paired count (or the error in brackets), a row per device with its kind, Pair a device for alerts (New pairing code while waiting), Cancel pairing, and Send a test alert with a delivery result that names each device that failed. The QR label names the scanner in the app. A message under the buttons gives the pairing state: waiting, paired, expired, failed or cancelled, and while waiting the card asks the provider every 3 seconds.
