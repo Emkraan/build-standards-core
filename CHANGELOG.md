@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-30 (v2.72.0, ops-center: the app connection section of Device access)
+
+- Added: an app connection card on Device access, above the alert cards. It shows the chat connection and the alert plugin state, a pairing code per address the phone can reach (a QR for 60 seconds, never as text), Hide code now, and a connection test with its result. It follows the reference card's layout, labels, states and empty states.
+- Added: the host connection group of the phone provider (`connection`, `connect`, `connect_test`, and the actions `host.read`, `host.connect`, `host.test`). Every method is optional, so a provider without them keeps today's page. The code and test routes are loopback only and answer 403 to a forwarding header before the provider is asked. The read answers a host only note to a proxied request.
+- Changed: the QR timer is one shared hook for both pairing cards.
+- Tests: 9 server tests (cleaning, host only, 403 on every forwarding header, a listed address and a running connection, the action names, 501, the notifications group unchanged), 3 unit tests of the copy, and 2 browser tests (a code per address and a result, then down, not set up, host only and no connection group). Two mutations (the loopback guard removed, the disabled rule removed) each failed their own test.
+- Docs: DESIGN 12.108, with 12.77 and the provider list updated.
+- Remaining: the notifications part of issue 376 (pairing states, cancel, and the test alert result).
+
 ## 2026-11-30 (v2.71.0, ops-center: Device access moves to the devices slug)
 
 - Changed: the Device access item of Host and access is now `/platform/host/devices`, the slug the reference ops center uses, so links and bookmarks match. The old `/platform/host/device-access` redirects to it and keeps its query string and hash (`renamedItem` in `routes.ts`, layout rule 9).

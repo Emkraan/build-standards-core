@@ -262,6 +262,22 @@ function fakeBackend(fx) {
       fx.posts.push('pair')
       return json(res, 200, { link: 'app://pair?code=SECRETCODE123', expires_in: 60 }), true
     }
+    if (path === '/api/phone-access/connection/code' && req.method === 'POST') {
+      let raw = ''
+      req.on('data', (c) => {
+        raw += c
+      })
+      req.on('end', () => {
+        const address = JSON.parse(raw || '{}').address
+        fx.posts.push(`connect ${address}`)
+        json(res, 200, { link: 'app://connect?key=SECRETKEY456', address, expires_in: 60 })
+      })
+      return true
+    }
+    if (path === '/api/phone-access/connection/test' && req.method === 'POST') {
+      fx.posts.push('connect-test')
+      return json(res, 200, fx.connectTest || { ok: true, detail: 'answered in 40 ms' }), true
+    }
     if ((path === '/api/phone-access/remove' || path === '/api/phone-access/test') && req.method === 'POST') {
       let raw = ''
       req.on('data', (c) => {
@@ -315,6 +331,7 @@ function fakeBackend(fx) {
       '/api/llm-fallback': fx.fallback,
       '/api/extensions': fx.extensions,
       '/api/phone-access': fx.phone,
+      '/api/phone-access/connection': fx.phoneConnection,
       '/api/status-files': fx.statusFiles,
       '/api/drafts': fx.drafts,
       '/api/doc-pipeline': fx.docPipeline,
@@ -638,6 +655,68 @@ test('Device access shows the setup steps while no phone provider is configured,
       assert.equal(await s.evaluate(hasText('hermes/phone_access.py plugin')), true, 'the steps name the installer')
       assert.deepEqual(await axeFindings(s), [], `${theme}: no axe violation`)
     }
+  })
+})
+
+const CONNECTION = {
+  fetched_utc: '2026-11-30T12:00:00Z',
+  host_only: false,
+  error: null,
+  connection: {
+    name: null,
+    state: 'running',
+    api_up: true,
+    front_up: true,
+    front_port: 8443,
+    alerts: 'ready',
+    alerts_plugin: 'push-plugin',
+    addresses: ['host.example.test', '192.0.2.10'],
+  },
+}
+const pressed = (label) => `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(label)}).click() || true`
+
+test('the app connection section draws a code per address, never as text, and shows the test result', { skip, timeout: 150000 }, async () => {
+  const fx = { ...fixtures(), phone: PHONE, phoneConnection: CONNECTION }
+  await withApp(fx, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Show pairing code for 192.0.2.10'), 'the section')
+    for (const t of ['Mobile app', 'Running', 'is up on this Mac, https front is up on port 8443', 'plugin push-plugin is installed and enabled', 'use the IP address', 'API_SERVER_KEY']) {
+      assert.equal(await s.evaluate(hasText(t)), true, `the section says: ${t}`)
+    }
+    await s.evaluate(pressed('Show pairing code for 192.0.2.10'))
+    await s.waitFor(`!!document.querySelector('.pair-qr-img svg')`, 'the QR')
+    assert.ok(fx.posts.includes('connect 192.0.2.10'), JSON.stringify(fx.posts))
+    assert.equal(await s.evaluate(`document.documentElement.outerHTML.includes('SECRETKEY456')`), false, 'the link is nowhere in the page')
+    assert.equal(await s.evaluate(hasText('pairing on 192.0.2.10, hides in')), true, 'the label names the address and the countdown')
+    assert.deepEqual(await axeFindings(s), [], 'no axe violation with the QR up')
+    await s.evaluate(pressed('Hide code now'))
+    await s.waitFor(`!document.querySelector('.pair-qr-img')`, 'the QR clears')
+    await s.evaluate(pressed('Test connection'))
+    await s.waitFor(hasText('The app can reach this host from the phone network: answered in 40 ms'), 'the test result')
+    assert.ok(fx.posts.includes('connect-test'), JSON.stringify(fx.posts))
+  })
+})
+
+test('the app connection section reads down, not set up and host only, and a failed test is a danger result', { skip, timeout: 150000 }, async () => {
+  const down = { ...CONNECTION, connection: { ...CONNECTION.connection, state: 'down', api_up: false, front_up: false, alerts: 'not_enabled' } }
+  await withApp({ ...fixtures(), phone: PHONE, phoneConnection: down, connectTest: { ok: false, detail: 'no answer' } }, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Down'), 'the down state')
+    assert.equal(await s.evaluate(hasText('is down, it starts with the gateway, https front is down')), true)
+    assert.equal(await s.evaluate(hasText('plugin installed but not enabled')), true)
+    assert.equal(await s.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('Show pairing code for 192.0.2.10')).disabled`), true, 'no code while the connection is down')
+    await s.evaluate(pressed('Test connection'))
+    await s.waitFor(hasText('The app cannot reach this host from the phone network: no answer'), 'the failed test')
+  })
+  const off = { ...CONNECTION, connection: { ...CONNECTION.connection, state: 'not_setup' } }
+  await withApp({ ...fixtures(), phone: PHONE, phoneConnection: off }, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('The app is not set up on this Mac.'), 'the not set up state')
+    assert.equal(await s.evaluate(hasText('Show pairing code')), false, 'no code button before set up')
+  })
+  await withApp({ ...fixtures(), phone: PHONE, phoneConnection: { ...CONNECTION, host_only: true, connection: null } }, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Pairing only works from the Mac that runs the Ops Center'), 'the host only note')
+  })
+  await withApp({ ...fixtures(), phone: PHONE }, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Paired devices'), 'a provider with no connection group')
+    assert.equal(await s.evaluate(hasText('Mobile app')), false, 'the page is as it was')
   })
 })
 

@@ -11,7 +11,7 @@ Settings: OPSCENTER_LOG_INTAKE   any non empty value other than 0, false or off 
           OPSCENTER_EXTENSIONS_FILE       the data-only form: a JSON file of pages and rows instead of a provider class
           OPSCENTER_DOCS_PIPELINE_PROVIDER the same for the document pipeline (doc_pipeline.py): queue, draft, preview, suggest, decide, restore, guarded publish
           OPSCENTER_DRAFTS_PROVIDER       the same for drafts (drafts.py): list, archive, restore, reply drafts that are never sent
-          OPSCENTER_PHONE_PROVIDER        the same for phone pairing and alerts (phone_pairing.py): pair, devices, test, remove
+          OPSCENTER_PHONE_PROVIDER        the same for phone pairing and alerts (phone_pairing.py): pair, devices, test, remove, and the app connection group (connection, connect, connect_test)
           OPSCENTER_DOCUMENT_ROOTS        folders local documents may be served from (documents.py): a row or plan entry can link to a file in them
           OPSCENTER_REPORTS      the same for the reports routes
 Providers: OPSCENTER_LOG_INTAKE_PROVIDER and OPSCENTER_REPORTS_PROVIDER (`path/to/file.py:ClassName`), see each module's http_routes.py.

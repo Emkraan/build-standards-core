@@ -16,12 +16,22 @@ Provider (`path/to/file.py:ClassName`), every method optional, a missing one is 
          pair() -> {link}                                   one time link, a string
          test(device_id) -> {ok, detail?}
          remove(device_id) -> {ok}
-         authorize(headers, action, key) -> actor | falsy   actions phone.read, phone.pair, phone.test, phone.remove; the null default refuses all
+         authorize(headers, action, key) -> actor | falsy   actions phone.read, phone.pair, phone.test, phone.remove, host.read, host.connect, host.test
+                                                            (the first four are the notifications group, the last three the host connection group)
+         The host connection group (the app connection QR, DESIGN 12.108) is separate from the notifications group above:
+         connection() -> {state, api_up, front_up, front_port, alerts, alerts_plugin?, addresses, name?}
+                         state is not_setup, running or down. alerts is not_installed, not_enabled, not_pinned or ready. addresses are the
+                         hosts or IPs the phone can reach. api_up and front_up are true, false or null.
+         connect(address) -> {link}                         one time link for one of the listed addresses, a string
+         connect_test() -> {ok, detail?}                    whether the app can reach this host from the phone network
 Routes:  GET  /api/phone-access           {fetched_utc, status, devices, truncated, error}
+         GET  /api/phone-access/connection       {fetched_utc, host_only, connection, error}   host_only true and nothing else when it came through a proxy
+         POST /api/phone-access/connection/code  {address} -> {link, address, expires_in: 60}  loopback only, 403 otherwise
+         POST /api/phone-access/connection/test  {} -> {ok, detail}                            loopback only, 403 otherwise
          POST /api/phone-access/pair      {link, expires_in: 60}                      loopback only, 403 otherwise
          POST /api/phone-access/test      {id, confirm: true} -> {ok, detail}
          POST /api/phone-access/remove    {id, confirm: true} -> {ok}
-API:     read(provider)  register(registry, provider)
+API:     read(provider)  read_connection(provider)  register(registry, provider)
 """
 
 from __future__ import annotations
@@ -44,6 +54,10 @@ STATUS_KEYS = (
     "only_api_connected",
 )
 PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-real-ip", "forwarded", "via")
+MAX_ADDRESSES = 8
+ADDRESS_PATTERN = re.compile(r"^[A-Za-z0-9._:\[\]-]{1,80}$")
+CONNECTION_STATES = ("not_setup", "running", "down")
+ALERT_STATES = ("not_installed", "not_enabled", "not_pinned", "ready")
 
 
 class Refused(Exception):
@@ -98,6 +112,56 @@ def read(provider):
     return out
 
 
+def _no_store(payload):
+    """A raw 200 answer that carries Cache-Control no-store, for a response that holds a one time link."""
+    return (
+        200,
+        json.dumps(payload).encode(),
+        "application/json; charset=utf-8",
+        {"Cache-Control": "no-store"},
+    )
+
+
+def _port(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 < v < 65536 else None
+
+
+def _connection(got):
+    """The provider's connection answer reduced to known words and clean addresses, so the page never draws a value it did not expect."""
+    got = got if isinstance(got, dict) else {}
+    seen = []
+    for a in got.get("addresses") if isinstance(got.get("addresses"), list) else []:
+        a = str(a)
+        if ADDRESS_PATTERN.match(a) and a not in seen:
+            seen.append(a)
+    state = got.get("state")
+    alerts = got.get("alerts")
+    return {
+        "name": _text(got.get("name")) or None,
+        "state": state if state in CONNECTION_STATES else "down",
+        "api_up": _tri(got.get("api_up")),
+        "front_up": _tri(got.get("front_up")),
+        "front_port": _port(got.get("front_port")),
+        "alerts": alerts if alerts in ALERT_STATES else None,
+        "alerts_plugin": _text(got.get("alerts_plugin")) or None,
+        "addresses": seen[:MAX_ADDRESSES],
+    }
+
+
+def read_connection(provider):
+    """The app connection section's data. No connection method means connection is None and the page shows nothing new. A source that fails
+    is an error, never a quiet not set up."""
+    out = {"fetched_utc": _now(), "host_only": False, "connection": None, "error": None}
+    fn = op.method(provider, "connection")
+    if not fn:
+        return out
+    try:
+        out["connection"] = _connection(fn())
+    except Exception as exc:  # noqa: BLE001
+        out["error"] = _text(f"the connection source failed ({type(exc).__name__})")
+    return out
+
+
 def loopback_only(headers):
     """The pairing link goes only to a client on the loopback itself. A forwarding header means a proxy relayed the request, so refuse it."""
     low = {str(k).lower() for k in (headers or {})}
@@ -129,9 +193,46 @@ def register(r, provider):
         link = got.get("link") if isinstance(got, dict) else None
         if not isinstance(link, str) or not link:
             raise Refused("the provider returned no link", 502)
-        body = json.dumps({"link": link, "expires_in": PAIR_SECONDS}).encode()
-        # Raw answer so the response carries no-store; nothing here keeps, logs or caches the link.
-        return 200, body, "application/json; charset=utf-8", {"Cache-Control": "no-store"}
+        # Raw answer so the response carries no-store, nothing here keeps, logs or caches the link.
+        return _no_store({"link": link, "expires_in": PAIR_SECONDS})
+
+    def connection(q):
+        op.actor_of(q.headers, provider, "host.read")
+        try:
+            loopback_only(q.headers)
+        except Refused:
+            return {"fetched_utc": _now(), "host_only": True, "connection": None, "error": None}
+        return read_connection(provider)
+
+    def connect(q):
+        loopback_only(q.headers)
+        op.actor_of(q.headers, provider, "host.connect")
+        address = str((q.payload() or {}).get("address", ""))
+        fn = op.method(provider, "connect")
+        if not fn:
+            raise Refused("the provider has no connect method", 501)
+        now = read_connection(provider)["connection"] or {}
+        if address not in now.get("addresses", []):
+            raise ValueError("address must be one of the listed addresses")
+        if now.get("state") != "running":
+            raise Refused("the app connection is not running", 409)
+        got = fn(address)
+        link = got.get("link") if isinstance(got, dict) else None
+        if not isinstance(link, str) or not link:
+            raise Refused("the provider returned no link", 502)
+        return _no_store({"link": link, "address": address, "expires_in": PAIR_SECONDS})
+
+    def connect_test(q):
+        loopback_only(q.headers)
+        op.actor_of(q.headers, provider, "host.test")
+        fn = op.method(provider, "connect_test")
+        if not fn:
+            raise Refused("the provider has no connect_test method", 501)
+        got = fn()
+        out = {"ok": bool(got.get("ok")) if isinstance(got, dict) else bool(got)}
+        if isinstance(got, dict) and got.get("detail"):
+            out["detail"] = _text(got["detail"])
+        return out
 
     def act(name, method):
         def run(q):
@@ -153,3 +254,8 @@ def register(r, provider):
     r.add("POST", "/api/phone-access/pair", pair, name="phone_pairing.pair")
     r.add("POST", "/api/phone-access/test", act("test", "test"), name="phone_pairing.test")
     r.add("POST", "/api/phone-access/remove", act("remove", "remove"), name="phone_pairing.remove")
+    r.add("GET", "/api/phone-access/connection", connection, name="phone_pairing.connection")
+    r.add("POST", "/api/phone-access/connection/code", connect, name="phone_pairing.connect")
+    r.add(
+        "POST", "/api/phone-access/connection/test", connect_test, name="phone_pairing.connect_test"
+    )
