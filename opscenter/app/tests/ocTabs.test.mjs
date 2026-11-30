@@ -807,24 +807,24 @@ const TRUSTED = () => ({
   truncated: 0,
   error: null,
   devices: [
-    { id: 't1', label: 'iPhone Safari from 192.0.2.7', last_used: new Date(Date.now() - 3600_000).toISOString(), expires: '2027-05-29' },
-    { id: 't2', label: 'Laptop Chrome from 192.0.2.8', last_used: new Date(Date.now() - 86400_000).toISOString(), expires: '2027-05-28' },
+    { id: 't1', label: 'Device one', last_used: new Date(Date.now() - 3600_000).toISOString(), expires: '2027-05-29' },
+    { id: 't2', label: 'Device two', last_used: new Date(Date.now() - 86400_000).toISOString(), expires: '2027-05-28' },
   ],
 })
 
 test('the Trusted devices card lists the devices with the capture columns, confirms Sign out and Sign out all, and hides without the group', { skip, timeout: 150000 }, async () => {
   const fx = { ...fixtures(), phone: PHONE, phoneTrusted: TRUSTED() }
   await withApp(fx, async (s, origin) => {
-    await visit(s, origin, '/platform/host/devices', 'light', hasText('iPhone Safari from 192.0.2.7'), 'the list')
-    for (const t of ['Trusted devices', 'Device', 'Last used', 'Trusted until', 'Sign out all', 'Laptop Chrome from 192.0.2.8', 'May 29, 2027', 'A new password also signs every device out. Each use extends a device by 180 days.']) {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Device one'), 'the list')
+    for (const t of ['Trusted devices', 'Device', 'Last used', 'Trusted until', 'Sign out all', 'Device two', 'May 29, 2027', 'A new password also signs every device out. Each use extends a device by 180 days.']) {
       assert.equal(await s.evaluate(hasText(t)), true, `the card says: ${t}`)
     }
     assert.equal(await s.evaluate(`[...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Sign out').length`), 2, 'a Sign out per row')
     await s.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Sign out').click(); true`)
-    await s.waitFor(hasText('Sign out iPhone Safari from 192.0.2.7?'), 'the confirmation')
+    await s.waitFor(hasText('Sign out Device one?'), 'the confirmation')
     assert.deepEqual(fx.posts.filter((p) => p.startsWith('signout')), [], 'nothing before the confirmation')
     await s.evaluate(`[...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Sign out').pop().click(); true`)
-    await s.waitFor(`!document.body.innerText.includes('iPhone Safari from 192.0.2.7')`, 'the row is gone')
+    await s.waitFor(`!document.body.innerText.includes('Device one')`, 'the row is gone')
     assert.ok(fx.posts.includes('signout {"id":"t1","confirm":true}'), JSON.stringify(fx.posts))
     await s.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Sign out all').click(); true`)
     await s.waitFor(hasText('Sign out every trusted device?'), 'the all confirmation')
@@ -834,7 +834,7 @@ test('the Trusted devices card lists the devices with the capture columns, confi
   })
   await withApp({ ...fixtures(), phone: PHONE, phoneTrusted: { ...TRUSTED(), host_only: true, devices: [] } }, async (s, origin) => {
     await visit(s, origin, '/platform/host/devices', 'light', hasText('Device management only works from the Mac that runs the Ops Center. Open it there.'), 'the host only note')
-    assert.equal(await s.evaluate(hasText('Laptop Chrome')), false, 'a LAN client sees no device')
+    assert.equal(await s.evaluate(hasText('Device two')), false, 'a LAN client sees no device')
   })
   await withApp({ ...fixtures(), phone: PHONE }, async (s, origin) => {
     await visit(s, origin, '/platform/host/devices', 'light', hasText('Alerts while the app is closed'), 'a provider with no trusted group')

@@ -26,7 +26,7 @@ test('trusted until is a plain date, and an unreadable or missing time is unknow
 })
 
 test('the confirmations name the device and say what happens, and the result counts devices', () => {
-  assert.equal(signOutTitle('iPhone Safari from 192.0.2.7'), 'Sign out iPhone Safari from 192.0.2.7?')
+  assert.equal(signOutTitle('Device one'), 'Sign out Device one?')
   assert.match(SIGN_OUT_BODY, /must sign in with the password again/)
   assert.equal(SIGN_OUT_ALL_TITLE, 'Sign out every trusted device?')
   assert.match(SIGN_OUT_ALL_BODY, /Every phone and laptop must sign in again/)

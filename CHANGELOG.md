@@ -8,8 +8,6 @@
 - Docs: DESIGN 12.111.
 - Remaining: the render tests against the capture of issue 395. The core-run https edge landed in v2.78.0.
 
-## 2026-11-30 (v2.76.0, ops-center: the LAN sign in card of Device access)
-
 ## 2026-11-30 (v2.79.0, ops-center: the LAN sign in card of Device access)
 
 
