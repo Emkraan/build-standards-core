@@ -62,7 +62,7 @@
       "id": "local-ops-app.6",
       "ref": "local-ops-app.md 6",
       "title": "The server is loopback only",
-      "statement": "The server binds 127.0.0.1 only, rejects a Host that is not loopback, rejects a write whose Origin is not loopback, serves only its built assets, sends nosniff, and marks people data no-store.",
+      "statement": "The server binds 127.0.0.1 only unless the optional LAN access of section 22 is set up, rejects a Host that is not loopback or a name section 22 allows, rejects a write whose Origin is not allowed the same way, serves only its built assets, sends nosniff, and marks people data no-store.",
       "level": "must",
       "applies_to": [
         "local-ops"
@@ -365,6 +365,104 @@
         "kind": "test"
       },
       "acceptance": "a blocked call raises one notice row and one alert per episode, and a ledger entry for a paid row while the switch was off is reported as a defect."
+    },
+    {
+      "id": "local-ops-app.22.1",
+      "ref": "local-ops-app.md 22.1",
+      "title": "LAN access is off until a login exists, and any doubt means loopback",
+      "statement": "The server binds 127.0.0.1 unless a valid login file exists (user name and a salted PBKDF2-HMAC-SHA256 hash of at least 600,000 rounds, mode 0600, outside the repository and the runtime copy). A missing, unreadable or damaged file keeps the loopback bind. The password is set through a hidden prompt on the host and is never an argument, printed, logged or stored.",
+      "level": "must",
+      "applies_to": [
+        "local-ops"
+      ],
+      "check": {
+        "kind": "test"
+      },
+      "acceptance": "no file and a damaged file both bind loopback, a valid file binds the LAN, the file mode is 0600, and the password appears in no argument, log line or output."
+    },
+    {
+      "id": "local-ops-app.22.2",
+      "ref": "local-ops-app.md 22.2",
+      "title": "The LAN gate decides by peer address, never by a header",
+      "statement": "When LAN access is on, a loopback peer is never gated. Every other peer signs in: a page redirects to the form, an /api route answers 401, and only the health route stays open. Five wrong passwords from one address lock it for five minutes. Host and Origin checks accept loopback, the local name, listed names and an IPv4 literal on the server port.",
+      "level": "must",
+      "applies_to": [
+        "local-ops"
+      ],
+      "check": {
+        "kind": "test"
+      },
+      "acceptance": "a forged Host header changes no gate decision, the sixth wrong password inside the window is refused even when right, and a name that only resolves to the host gets 403."
+    },
+    {
+      "id": "local-ops-app.22.3",
+      "ref": "local-ops-app.md 22.3",
+      "title": "https comes from a private authority that each device trusts once",
+      "statement": "When LAN access is on, a setup command makes a name constrained ECDSA P-256 authority and a server certificate for the local name and every private IPv4 address, valid at most 825 days and renewed at start within 30 days of expiry. A certificate problem never stops http. With https on, plain http only redirects to the host the client typed and serves the trust page.",
+      "level": "must",
+      "applies_to": [
+        "local-ops"
+      ],
+      "check": {
+        "kind": "test"
+      },
+      "acceptance": "a real TLS handshake verifies against the authority for the name and each address, a wrong name fails, a missing certificate leaves plain http working, and the redirect keeps the host the client typed."
+    },
+    {
+      "id": "local-ops-app.22.4",
+      "ref": "local-ops-app.md 22.4",
+      "title": "A trust page lets a phone install the certificate with no terminal step",
+      "statement": "When LAN access is on, a public trust page on plain http serves only the authority's public certificate and its SHA-256 fingerprint, with steps for iPhone (install the profile, then switch trust on) and Android (a CA certificate), and one link per address in the server certificate, default route first.",
+      "level": "must",
+      "applies_to": [
+        "local-ops"
+      ],
+      "check": {
+        "kind": "test"
+      },
+      "acceptance": "the page and the certificate download answer a LAN client without a sign-in, hold no private key, show the fingerprint of the served certificate, and list each address once."
+    },
+    {
+      "id": "local-ops-app.22.5",
+      "ref": "local-ops-app.md 22.5",
+      "title": "A trusted device is a revocable record",
+      "statement": "When LAN access is on, over https only, the browser keeps a random token of at least 256 bits and the server keeps its hash, a label and dates. A device stays signed in 180 days from its last use, at most 25 devices, and a new password signs every device out. Listing and revoking work from a loopback peer only.",
+      "level": "must",
+      "applies_to": [
+        "local-ops"
+      ],
+      "check": {
+        "kind": "test"
+      },
+      "acceptance": "a record holds a hash and no token, slides 180 days with a fake clock, stops at 25, is gone after revoke and after a new password, and a LAN peer cannot list or revoke."
+    },
+    {
+      "id": "local-ops-app.22.6",
+      "ref": "local-ops-app.md 22.6",
+      "title": "Every device management action is loopback only, and the page says so",
+      "statement": "When LAN access is on, showing a pairing code for an address, pairing for alerts, removing a device, sending a test alert, signing a device out and signing every device out answer 403 to a peer that is not loopback and to any request with a forwarding header. A LAN client sees only the message that device management works from the host.",
+      "level": "must",
+      "applies_to": [
+        "local-ops"
+      ],
+      "check": {
+        "kind": "test"
+      },
+      "acceptance": "each of the six actions answers 403 to a non-loopback peer and to a forwarded request, and the page from a LAN client shows the one message and no controls."
+    },
+    {
+      "id": "local-ops-app.22.7",
+      "ref": "local-ops-app.md 22.7",
+      "title": "The page states what LAN access cannot do",
+      "statement": "When LAN access is on, the page says that one shared login gives no per-person audit trail, that a trusted device is a bearer token, and that before https is set up the password and cookie cross the network unencrypted.",
+      "level": "should",
+      "applies_to": [
+        "local-ops"
+      ],
+      "check": {
+        "kind": "review"
+      },
+      "acceptance": "review: the three limits are on the page in plain words and match the code."
     },
     {
       "id": "scripting-powershell.1.1",
@@ -3633,7 +3731,7 @@
       "id": "hermes-api-access.1",
       "ref": "hermes-api-access.md 1",
       "title": "One surface, loopback behind a TLS edge",
-      "statement": "The phone app reaches the agent only through the gateway API server. No dashboard service runs for it. The API server stays bound to loopback and a small TLS edge is the only LAN listener. The edge forwards and filters, holds no credential and makes no access decision.",
+      "statement": "The phone app reaches the agent only through the gateway API server. No dashboard service runs for it. The API server stays bound to loopback and a small TLS edge is the only LAN listener. The edge forwards and filters, serves only the public trust page and certificate, holds no credential and makes no access decision.",
       "level": "must",
       "applies_to": [
         "local-ops"
@@ -3754,6 +3852,48 @@
         "kind": "review"
       },
       "acceptance": "Review: a second run changes nothing and a run over a still-unloading agent ends loaded or exits non-zero."
+    },
+    {
+      "id": "hermes-api-access.11.1",
+      "ref": "hermes-api-access.md 11.1",
+      "title": "The core owns the edge's lifecycle",
+      "statement": "The installer writes the edge service definition, and the edge starts, restarts and returns after a reboot with no terminal step. The console reads the service state and the listener from the platform, never from a file the installer wrote, and shows unknown when it cannot read it.",
+      "level": "must",
+      "applies_to": [
+        "local-ops"
+      ],
+      "check": {
+        "kind": "test"
+      },
+      "acceptance": "a killed edge is back after the service manager restarts it, a second install leaves one definition, and an unreadable state reads unknown."
+    },
+    {
+      "id": "hermes-api-access.11.2",
+      "ref": "hermes-api-access.md 11.2",
+      "title": "The page shows the certificate as it is on disk",
+      "statement": "The page reads the expiry, the covered names and the SHA-256 fingerprint from the certificate files at request time. An unreadable file or a certificate that lacks an address the page offers reads as not OK.",
+      "level": "must",
+      "applies_to": [
+        "local-ops"
+      ],
+      "check": {
+        "kind": "test"
+      },
+      "acceptance": "a fixture certificate shows its own expiry and fingerprint, one that lacks an offered address reads not OK, and an unreadable file reads not OK."
+    },
+    {
+      "id": "hermes-api-access.11.3",
+      "ref": "hermes-api-access.md 11.3",
+      "title": "The edge serves a public trust page and nothing else of its own",
+      "statement": "On its own port the edge serves the trust page and the authority's public certificate so a phone can install it first. Every other path forwards. The edge still holds no credential, makes no access decision and logs no pairing code.",
+      "level": "must",
+      "applies_to": [
+        "local-ops"
+      ],
+      "check": {
+        "kind": "test"
+      },
+      "acceptance": "the trust page needs no key, every other path still needs one, and no pairing code appears in the edge log."
     }
   ]
 }

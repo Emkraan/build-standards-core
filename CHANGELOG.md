@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-30 (v2.75.0, standards: optional LAN access for an ops center and the core-run edge)
+
+- Added: `local-ops-app.md` section 22 and rules 22.1 to 22.7 for optional LAN access: loopback unless a valid login file exists, a gate decided by peer address, a private authority with a trust page, revocable trusted devices, device management on the host only, and a page that states the limits. Rules 2 to 7 apply only to an ops center that offers it.
+- Added: `hermes-api-access.md` section 11 and rules 11.1 to 11.3: the core owns the edge lifecycle, the page shows the certificate as it is on disk, and the edge serves a public trust page and nothing else of its own.
+- Changed: the loopback rule (`local-ops-app.6`) and the edge rule (`hermes-api-access.1`) name these exceptions. Nothing else in either rule moves. `local-ops-app.md` is 1.6 and `hermes-api-access.md` is 1.2.
+- Adoption risk: none for an ops center that keeps LAN access off. An ops center that already offers LAN access is measured against rules 22.1 to 22.7 when its next report runs.
+
+Refs #395. Remaining: the provider contract and trust page, trusted devices and sign out, the core-run edge, and the render tests against the capture.
 ## 2026-11-30 (v2.73.0, ops-center: the alert pairing card of Device access)
 
 - Added: one alert card headed Alerts while the app is closed with the paired count (or the error in brackets), a row per device with its kind, Pair a device for alerts (New pairing code while waiting), Cancel pairing, and Send a test alert with a delivery result that names each device that failed. The QR label names the scanner in the app. A message under the buttons gives the pairing state: waiting, paired, expired, failed or cancelled, and while waiting the card asks the provider every 3 seconds.
