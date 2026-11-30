@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-30 (v2.74.0, hermes: the core-improvement-pr skill covers driving several open pull requests)
+
+- Added: section 6 of the `core-improvement-pr` skill, for a contributor that has several pull requests open on the core at once. It names the traps seen in practice: `check-changelog` reads committed changes only, changelog entries conflict one landing at a time, the default merge message carries a non-ASCII conflicts block, a generated table needs regenerating after each merge of main, the AI review check is noisy and must be verified against the diff, the lanes suite needs a background run, a failure path is proved by injecting inside the function the script exits through, the review's failure text is saved before an owner approval rewrites it, evidence is dated against the reviewer deploy, and a description does not stack unverified claims.
+- Why: a consumer that edits an installed core skill by hand fails its nightly sync on every run after the edit, so lessons learned while driving core pull requests need a home in the core itself.
+- Tests: `check-hermes-skills.py` passes, and the sanitising and neutral checks pass on the diff.
+
 ## 2026-11-30 (v2.73.0, ops-center: the alert pairing card of Device access)
 
 - Added: one alert card headed Alerts while the app is closed with the paired count (or the error in brackets), a row per device with its kind, Pair a device for alerts (New pairing code while waiting), Cancel pairing, and Send a test alert with a delivery result that names each device that failed. The QR label names the scanner in the app. A message under the buttons gives the pairing state: waiting, paired, expired, failed or cancelled, and while waiting the card asks the provider every 3 seconds.
