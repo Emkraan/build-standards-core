@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-30 (v2.75.0, standards: optional LAN access for an ops center and the core-run edge)
+
+- Added: `local-ops-app.md` section 22 and rules 22.1 to 22.7 for optional LAN access: loopback unless a valid login file exists, a gate decided by peer address, a private authority with a trust page, revocable trusted devices, device management on the host only, and a page that states the limits. Rules 2 to 7 apply only to an ops center that offers it.
+- Added: `hermes-api-access.md` section 11 and rules 11.1 to 11.3: the core owns the edge lifecycle, the page shows the certificate as it is on disk, and the edge serves a public trust page and nothing else of its own.
+- Changed: the loopback rule (`local-ops-app.6`) and the edge rule (`hermes-api-access.1`) name these exceptions. Nothing else in either rule moves. `local-ops-app.md` is 1.6 and `hermes-api-access.md` is 1.2.
+- Adoption risk: none for an ops center that keeps LAN access off. An ops center that already offers LAN access is measured against rules 22.1 to 22.7 when its next report runs.
+
+Refs #395. Remaining: the provider contract and trust page, trusted devices and sign out, the core-run edge, and the render tests against the capture.
+
 ## 2026-11-30 (v2.74.1, ops-center: the shared test browser quits gracefully)
 
 - Fixed: on macOS Chrome copies its whole app bundle into a code_sign_clone folder at every launch and removes it only on a normal exit. `tests/sharedBrowser.mjs` ended the shared browser with a SIGKILL of its process group, so every browser test run left one full copy of the app behind, and the folders pile up in the per-user temp area until something removes them. It now calls `stopChrome` from `tests/browserGate.mjs`: Browser.close over DevTools, a wait of up to 20 seconds, then SIGTERM, then SIGKILL only as the last resort. The synchronous exit hook stays as the crash path and runs only when the graceful stop never did.

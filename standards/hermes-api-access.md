@@ -1,6 +1,6 @@
 # Hermes API-Only Access and Phone Pairing Standard
 
-Version: 1.1 | Last reviewed: 2026-11-18 | Status: current | Scope: local-ops
+Version: 1.2 | Last reviewed: 2026-11-30 | Status: current | Scope: local-ops
 
 This standard covers how a phone app reaches the agent on a host over the gateway's own API server
 and nothing else, how that app is paired, how alerts reach the phone while the app is closed, and
@@ -15,8 +15,9 @@ The agent is reached by the desktop app, the command line and the phone app, and
 only the gateway's API server. No dashboard service runs, and no second isolated copy of it runs for
 the phone. The API server stays bound to loopback. A small TLS edge, signed by the consumer's
 private certificate authority, is the only listener on the LAN. It forwards to the API server and
-filters (section 4). It holds no credential and makes no access decision, so a client that reaches
-the edge still needs the key (section 2).
+filters (section 4). Beyond that it serves only the public trust page and the authority's public
+certificate (section 11). It holds no credential and makes no access decision, so a client that
+reaches the edge still needs the key (section 2).
 
 Why: a dashboard sign-in password is effectively shell access to the host, and each extra surface
 needs its own credential, its own restart handling and its own exposure review. One surface is one
@@ -107,3 +108,26 @@ The phone is always on a network that can reach the host. This standard is desig
 and verifies nothing about a phone that is not. The pairing code is only issued for hosts the edge
 certificate covers (section 3), so a phone away from the host's network needs its own route to the
 edge. Providing that route is the consumer's choice, and nothing here builds or plans for it.
+
+## 11. The core runs the edge and shows the real certificate
+
+A phone that cannot reach the edge, or does not trust its certificate, fails with a generic error, so
+the console owns the whole path from the host to the phone and states what it reads, never what a
+script once wrote.
+
+1. **The core owns the edge's lifecycle.** The installer of section 9 writes the service definition and
+   the edge starts, restarts and comes back after a reboot with no terminal step. The console reads
+   the service state (loaded, running, port) from the platform's service manager and the listener, not
+   from a file the installer wrote, and shows unknown when it cannot read it.
+2. **The page shows the certificate as it is on disk.** It reads the expiry, the names the certificate
+   covers and its SHA-256 fingerprint from the certificate files at request time. An unreadable file
+   or a certificate that does not cover an address the page offers reads as not OK, never as fine.
+3. **The edge serves a public trust page and nothing else of its own.** On its own port it serves the
+   trust page and the authority's public certificate described in the ops center standard (section 22,
+   rule 4) so a phone can install the certificate before it has one. Every other path forwards. The
+   edge still holds no credential, makes no access decision and logs no pairing code.
+
+**Acceptance (test):** with a scratch directory and a scratch port, the installer run twice leaves one
+service definition, a killed edge is back after the service manager restarts it, the page shows the
+expiry and fingerprint of a fixture certificate, a certificate that lacks an address reads as not OK,
+and a request for the trust page needs no key while any other path still does.

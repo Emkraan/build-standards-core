@@ -1,6 +1,6 @@
 # Local Ops App Standard
 
-Version: 1.5 | Last reviewed: 2026-11-17 | Status: current | Scope: web (local tools)
+Version: 1.6 | Last reviewed: 2026-11-30 | Status: current | Scope: web (local tools)
 
 How to build a local, single-operator first-party tool: a small server and scripted engine on the
 operator's own machine, with a web UI that follows the first-party design system. This doc is the source of truth. Where a reference implementation differs, the implementation
@@ -145,7 +145,8 @@ Do not add a model call anywhere else without putting it behind a gate of the sa
   `app/dist` directory.
 - The server never serves arbitrary local files. Task attachments are read-only references the UI
   displays as text.
-- No auth layer: the loopback bind is the boundary. Do not widen the bind address.
+- No auth layer: the loopback bind is the boundary. Do not widen the bind address, except through the
+  optional LAN access of section 22, which is off until the operator sets it up and fails closed.
 
 ## 7. Read-only infrastructure module
 
@@ -598,3 +599,59 @@ caught only after the fact by a watch:
 row is exhausted, on keeps today's order, an unreadable state is off, the switch turns itself off at
 the end of its duration with a fake clock, token refresh still renews a gated row, and the recovery
 job leaves a gated row gated.
+
+## 22. Optional LAN access
+
+An ops center is loopback only (section 6). An operator who wants the same console on a phone or a
+second computer on the private network can turn on LAN access. It is off until the operator sets it
+up, it fails closed, and every device management action stays on the host. Rules 2 to 7 apply only to
+an ops center that offers it. The rules, from a console that ran for weeks behind a password gate
+and a private certificate authority:
+
+1. **LAN access is off until a login exists, and any doubt means loopback.** The server binds
+   `127.0.0.1` unless a login file is present and valid: a user name and a salted PBKDF2-HMAC-SHA256
+   hash of at least 600,000 rounds, mode 0600, outside the repository and the runtime copy. A missing,
+   unreadable or damaged file keeps the loopback bind. A bind setting from the environment wins over
+   both. The password is set by a command on the host through a hidden prompt, never as an argument,
+   and is never printed, logged or stored.
+2. **The gate decides by the socket's peer address, never by a header.** A loopback peer is never
+   gated, so jobs and sessions on the host keep working. Every other peer signs in with the user name
+   and password: a page redirects to the form, an `/api` route answers 401, and only the health route
+   stays open. Five wrong passwords from one address lock that address for five minutes. The Host and
+   Origin checks of section 6 still run, and accept loopback, the host's local name, names the operator
+   lists and an IPv4 literal on the server port, so a name that only resolves to the host is refused.
+3. **https comes from a private authority that each device trusts once.** A setup command on the host
+   makes the authority with the system openssl (ECDSA P-256, key mode 0600, name constrained to the
+   host's local name, never an IP constraint) and a server certificate that lists the local name and
+   every private IPv4 address of the host, valid at most 825 days. Start renews a certificate within
+   30 days of expiry, never creates an authority, and never touches a missing or unwritable folder.
+   A certificate problem never stops plain http. With https on, plain http only redirects to the same
+   host the client typed and serves the trust page, and the sign-in form is never served over it.
+4. **A trust page lets a phone install the certificate with no terminal step.** It is public on plain
+   http and serves only the authority's public certificate and its SHA-256 fingerprint. It gives steps
+   for iPhone (two separate steps: install the profile, then switch trust on under Certificate Trust
+   Settings) and Android (a CA certificate, not a VPN or app user certificate), and one link per
+   address in the server certificate, default route first, because a phone on another subnet cannot
+   resolve a local name.
+5. **A trusted device is a revocable record.** Offered only over https. The browser keeps a random
+   token of at least 256 bits and the server keeps its hash, a label (device type, browser, address)
+   and dates. A device stays signed in 180 days from its last use, at most 25 devices. Without it a
+   sign-in is a 12 hour session. A new password signs out every device. Listing and revoking work from
+   a loopback peer only.
+6. **Every device management action is loopback only, and the page says so.** Showing a pairing code
+   for an address, pairing for alerts, removing a device, sending a test alert, signing a device out
+   and signing every device out answer 403 to a peer that is not loopback and to any request with a
+   forwarding header. From a LAN client the page shows only: LAN access unavailable. Device management
+   only works from the Mac that runs the Ops Center. Open it there.
+7. **The page states what LAN access cannot do.** One shared login gives no per-person audit trail, a
+   trusted device is a bearer token that anyone holding the unlocked device has, and before https is
+   set up the password and cookie cross the network unencrypted.
+
+**Acceptance (test):** with a scratch login file, scratch state and a scratch port, no file and a
+damaged file both keep the loopback bind. A loopback peer passes with no cookie, a non-loopback peer
+is redirected or gets 401, and a forged Host header changes neither. The sixth wrong password inside
+the window is refused even with the right one. A certificate from the setup command has the local
+name and each private address, a name constrained authority, and a real TLS handshake verifies
+against the authority only. A trusted device record holds a hash and no token, slides 180 days,
+stops at 25 and is gone after a new password. Each action in rule 6 answers 403 to a forwarded
+request and a peer that is not loopback.
