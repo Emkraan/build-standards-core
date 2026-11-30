@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-30 (v2.75.1, ops-center: Test, Remove and Send a test alert are host only)
+
+- Fixed: `POST /api/phone-access/test`, `/remove` and `/test-alert` answered a request that came through a forwarding proxy, which is what a LAN client looks like. They now answer 403 before the provider is asked for an actor and before it is called, the same as the codes, Cancel and the connection test (`local-ops-app.22.6`). The 2.73.0 entry listed the test alert as host only and the code did not do it.
+- Changed: the 403 reads that device management works on the host itself only, because it now covers more than the pairing link.
+- Added: one unit test that sends each of the three routes every forwarding header and checks the provider was neither asked nor called. It fails with the guard removed.
+- Docs: DESIGN 12.109 names the rule, and the module header lists the three routes as loopback only.
+- Remaining: the LAN sign in and trust card, trusted devices, the core-run edge and the render tests of issue 395 are separate changes.
+
 ## 2026-11-30 (v2.75.0, standards: optional LAN access for an ops center and the core-run edge)
 
 - Added: `local-ops-app.md` section 22 and rules 22.1 to 22.7 for optional LAN access: loopback unless a valid login file exists, a gate decided by peer address, a private authority with a trust page, revocable trusted devices, device management on the host only, and a page that states the limits. Rules 2 to 7 apply only to an ops center that offers it.
