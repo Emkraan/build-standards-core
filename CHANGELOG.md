@@ -8,6 +8,20 @@
 - Adoption risk: none for an ops center that keeps LAN access off. An ops center that already offers LAN access is measured against rules 22.1 to 22.7 when its next report runs.
 
 Refs #395. Remaining: the provider contract and trust page, trusted devices and sign out, the core-run edge, and the render tests against the capture.
+
+## 2026-11-30 (v2.74.1, ops-center: the shared test browser quits gracefully)
+
+- Fixed: on macOS Chrome copies its whole app bundle into a code_sign_clone folder at every launch and removes it only on a normal exit. `tests/sharedBrowser.mjs` ended the shared browser with a SIGKILL of its process group, so every browser test run left one full copy of the app behind, and the folders pile up in the per-user temp area until something removes them. It now calls `stopChrome` from `tests/browserGate.mjs`: Browser.close over DevTools, a wait of up to 20 seconds, then SIGTERM, then SIGKILL only as the last resort. The synchronous exit hook stays as the crash path and runs only when the graceful stop never did.
+- Added: `stopChrome` in `tests/browserGate.mjs`. It signals only the pid or process group the test spawned and returns how far it had to go (`exited`, `closed`, `sigterm` or `sigkill`).
+- Tests: 5 unit tests on stand-in processes (the DevTools close first, the SIGTERM fallback, the SIGKILL last resort, a detached group, an already exited process), listed in `npm test`. In a local check the axe browser test left 0 new clones with the change and 1 new clone without it.
+- Remaining: clones that older builds already left are not removed by this change. A consumer sweeps its own.
+
+## 2026-11-30 (v2.74.0, hermes: the core-improvement-pr skill covers driving several open pull requests)
+
+- Added: section 6 of the `core-improvement-pr` skill, for a contributor that has several pull requests open on the core at once. It names the traps seen in practice: `check-changelog` reads committed changes only, changelog entries conflict one landing at a time, the default merge message carries a non-ASCII conflicts block, a generated table needs regenerating after each merge of main, the AI review check is noisy and must be verified against the diff, the lanes suite needs a background run, a failure path is proved by injecting inside the function the script exits through, the review's failure text is saved before an owner approval rewrites it, evidence is dated against the reviewer deploy, and a description does not stack unverified claims.
+- Why: a consumer that edits an installed core skill by hand fails its nightly sync on every run after the edit, so lessons learned while driving core pull requests need a home in the core itself.
+- Tests: `check-hermes-skills.py` passes, and the sanitising and neutral checks pass on the diff.
+
 ## 2026-11-30 (v2.73.0, ops-center: the alert pairing card of Device access)
 
 - Added: one alert card headed Alerts while the app is closed with the paired count (or the error in brackets), a row per device with its kind, Pair a device for alerts (New pairing code while waiting), Cancel pairing, and Send a test alert with a delivery result that names each device that failed. The QR label names the scanner in the app. A message under the buttons gives the pairing state: waiting, paired, expired, failed or cancelled, and while waiting the card asks the provider every 3 seconds.

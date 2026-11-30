@@ -1,13 +1,13 @@
 // One headless browser for a whole test run, and one fresh tab per test. A test used to launch its own Chrome (about 50 launches for the three browser
 // test files), which on a developer's desktop opens and closes windows all day and takes the keyboard focus. Now the first test launches ONE instance,
-// every later test opens a tab in it and closes the tab at the end, and a single after() hook kills the browser's process group and deletes its profile.
+// every later test opens a tab in it and closes the tab at the end, and a single after() hook stops the browser (a graceful quit first, see stopChrome) and deletes its profile.
 // Run through tests/browser.test.mjs, the three files share the one instance; run alone, each file launches its own, once.
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after } from 'node:test'
-import { chromeArgs } from './browserGate.mjs'
+import { chromeArgs, stopChrome } from './browserGate.mjs'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let shared = null
@@ -48,18 +48,13 @@ export async function closeTab(browser, id) {
   } catch {}
 }
 
-/** Kill the browser and its helpers and delete its profile. Safe to call twice. */
+/** Stop the browser and its helpers and delete its profile. Safe to call twice. A graceful quit lets Chrome remove the app clone it made at launch. */
 export async function stopBrowser() {
   if (!shared) return
   const p = shared
   shared = null
   const b = await p
-  try {
-    process.kill(-b.child.pid, 'SIGKILL')
-  } catch {
-    b.child.kill('SIGKILL')
-  }
-  await Promise.race([b.exited, sleep(5000)])
+  await stopChrome(b.child, { port: b.port, group: true })
   // A helper can still be flushing the profile for a moment; a leftover temp folder is reported, not a failure of the behaviour under test.
   try {
     rmSync(b.profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
@@ -68,7 +63,8 @@ export async function stopBrowser() {
   }
 }
 
-// Registered once per process, whichever file imports this first. The exit hook covers a crash or a Ctrl-C between tests.
+// Registered once per process, whichever file imports this first. The exit hook covers a crash or a Ctrl-C between tests. It cannot wait for a graceful
+// quit (an exit handler is synchronous), so it is the last resort and only runs when stopBrowser never did.
 after(stopBrowser)
 process.on('exit', () => {
   if (shared) shared.then((b) => { try { process.kill(-b.child.pid, 'SIGKILL') } catch {} })
