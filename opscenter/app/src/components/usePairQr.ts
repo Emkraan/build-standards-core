@@ -1,21 +1,22 @@
 // The shared QR timer for the pairing codes (DESIGN.md 12.77 and 12.108). The link is drawn as a vector image and counted down here. It is never kept in
 // state, stored, logged or put in a URL, the QR clears when the time is up, on request, or when the page goes away.
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 export function usePairQr() {
   const [svg, setSvg] = useState<string | null>(null)
   const [left, setLeft] = useState(0)
   const timer = useRef<number | null>(null)
-  const stop = () => {
+  const stop = useCallback(() => {
     if (timer.current) window.clearInterval(timer.current)
     timer.current = null
-  }
-  const clear = () => {
+  }, [])
+  // Stable across renders, so a poll that depends on it is not restarted by every tick of the countdown.
+  const clear = useCallback(() => {
     stop()
     setSvg(null)
     setLeft(0)
-  }
-  useEffect(() => stop, [])
+  }, [stop])
+  useEffect(() => stop, [stop])
   const show = async (link: string, seconds: number) => {
     const { default: qrcode } = await import('qrcode-generator')
     const qr = qrcode(0, 'M')

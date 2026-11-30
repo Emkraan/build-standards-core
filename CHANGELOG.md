@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-30 (v2.73.0, ops-center: the alert pairing card of Device access)
+
+- Added: one alert card headed Alerts while the app is closed with the paired count (or the error in brackets), a row per device with its kind, Pair a device for alerts (New pairing code while waiting), Cancel pairing, and Send a test alert with a delivery result that names each device that failed. The QR label names the scanner in the app. A message under the buttons gives the pairing state: waiting, paired, expired, failed or cancelled, and while waiting the card asks the provider every 3 seconds.
+- Added: `pair_status` and `pair_cancel` on the phone provider, a `kind` on a device row, and the routes `GET /api/phone-access/pair/status`, `POST /api/phone-access/pair/cancel` (loopback only, 403 to a forwarding header) and `POST /api/phone-access/test-alert` (confirm required). All optional, so a provider without them keeps working.
+- Changed: pairing is off until the plugin is ready (the connection section says so, or neither plugin check is false). The separate Pair a device and Paired devices cards are merged into the one card. The per device Test notification and Remove are unchanged.
+- Fixed: the shared QR hook returns a stable `clear`, so a poll that depends on it is not restarted by every second of the countdown.
+- Tests: 9 server tests, 5 unit tests of the copy and the rules, and 3 browser tests (QR, wait, cancel and Remove, then paired, failed and expired, then the test alert, the off state, no devices and the error heading). Two mutations (the loopback guard on cancel, and the stable clear) each failed their own test.
+- Docs: DESIGN 12.109, with 12.77 and 12.108 updated. This completes issue 376.
+
 ## 2026-11-30 (v2.72.0, ops-center: the app connection section of Device access)
 
 - Added: an app connection card on Device access, above the alert cards. It shows the chat connection and the alert plugin state, a pairing code per address the phone can reach (a QR for 60 seconds, never as text), Hide code now, and a connection test with its result. It follows the reference card's layout, labels, states and empty states.

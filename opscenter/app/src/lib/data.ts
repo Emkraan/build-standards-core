@@ -2985,6 +2985,7 @@ export const postCoreItem = (issue: number, id: string, confirm: string) =>
 export interface PhoneDevice {
   id: string
   name: string | null
+  kind: string | null
   paired_at: string | null
   last_seen: string | null
 }
@@ -3007,6 +3008,20 @@ export const usePhoneAccess = createLiveStore<PhoneAccess>(async () => {
 export const postPhonePair = () => jiraPost<{ link: string; expires_in: number }>('api/phone-access/pair', {})
 export const postPhoneTest = (id: string) => jiraPost<{ ok: boolean; detail?: string }>('api/phone-access/test', { id, confirm: true })
 export const postPhoneRemove = (id: string) => jiraPost<{ ok: boolean }>('api/phone-access/remove', { id, confirm: true })
+// The alert pairing in progress (DESIGN.md 12.109): its state, a cancel, and a test alert to every paired device.
+export type PhonePairState = 'waiting' | 'paired' | 'expired' | 'failed' | 'cancelled' | 'idle'
+export const getPhonePairStatus = async (): Promise<{ state: PhonePairState | null; detail?: string }> => {
+  const res = await fetch(`${BASE}api/phone-access/pair/status`, { cache: 'no-cache' })
+  if (!res.ok) throw new Error(`api/phone-access/pair/status -> ${res.status}`)
+  return (await res.json()) as { state: PhonePairState | null; detail?: string }
+}
+export const postPhonePairCancel = () => jiraPost<{ ok: boolean }>('api/phone-access/pair/cancel', {})
+export interface PhoneTestAlert {
+  total: number
+  sent: number
+  failed: { id: string; detail: string | null }[]
+}
+export const postPhoneTestAlert = () => jiraPost<PhoneTestAlert>('api/phone-access/test-alert', { confirm: true })
 
 // The app connection section (the host connection group of the provider, DESIGN.md 12.108). Its own routes, loopback only.
 export type PhoneConnectionState = 'not_setup' | 'running' | 'down'
