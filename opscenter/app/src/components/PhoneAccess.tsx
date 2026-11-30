@@ -1,5 +1,5 @@
 // Pairing and alerts (Platform, Host and access, Device access; standards/hermes-api-access.md sections 5 and 6): status of the API path,
-// the app connection card (PhoneConnection), the alert pairing card with the paired devices (PhoneAlerts), and the setup steps while no phone
+// the LAN sign in card (PhoneLan), the app connection card (PhoneConnection), the alert pairing card with the paired devices (PhoneAlerts), and the setup steps while no phone
 // provider is configured.
 import { Alert, Card, CardHead, EmptyState, Pill, Skeleton } from '@kit'
 import type { PhoneStatus } from '../lib/data'
@@ -7,6 +7,7 @@ import { usePhoneAccess } from '../lib/data'
 import { INSTALL_STEP } from '../lib/phoneConnection'
 import PhoneAlerts from './PhoneAlerts'
 import PhoneConnection from './PhoneConnection'
+import PhoneLan from './PhoneLan'
 
 const CHECKS: { key: keyof PhoneStatus; label: string }[] = [
   { key: 'api_reachable', label: 'API server reachable' },
@@ -62,6 +63,7 @@ export default function PhoneAccess() {
   return (
     <div className="infra-stack">
       {data.error && <Alert tone="danger">{data.error}. This is not the same as nothing being paired.</Alert>}
+      <PhoneLan />
       <PhoneConnection />
       <Status status={data.status} />
       <PhoneAlerts devices={data.devices} status={data.status} error={data.error} refresh={refresh} />

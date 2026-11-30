@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-30 (v2.79.0, ops-center: the LAN sign in card of Device access)
+
+- Added: the first card of Device access, `LAN sign-in and https` (issue 395, card 1). It shows whether a LAN login exists and whether https is on with the certificate expiry, an `Open https address` link, one trust QR per address, the five trust steps and the limits that section 22 of the ops center standard requires. It draws only what the provider says. The core holds no password, cookie or key and makes no gate decision.
+- Added: a `lan` group on the phone provider (`lan()` and the action `lan.read`) and `GET /api/phone-access/lan`, which answers a proxied request with the host only note and nothing else. Every value is reduced to a boolean, a plain address or a plain http or https link first. A provider with no `lan` method has no card, so a consumer that does not offer LAN access sees no change.
+- Added: 4 unit tests for the reducer, the missing method, the action and the proxied request, 5 unit tests for the words, and a browser test that checks the card, the QR count, the off state, the host only note and a provider without the group.
+- Docs: DESIGN 12.110.
+- Remaining: Trusted devices with Sign out and Sign out all, and the render tests against the capture of issue 395. The core-run https edge landed in v2.78.0.
+
 ## 2026-11-30 (v2.78.0, hermes: the core runs the phone edge and serves the trust page)
 
 - Added: `phone_access.py install`, which writes the edge's service definition (starts at login and after a reboot, restarts when it dies), stages the key only when missing, removes older services, waits for an unloading agent, loads the new one and exits 1 when it is not loaded. Run again it leaves an unchanged, running service alone. The service name, the older names and an override file of KEY=value lines are parameters, so the core names no consumer. Rules hermes-api-access.9 and 11.1.
@@ -9,6 +17,7 @@
 - Docs: `hermes/api-access-setup.md` sections 4a and 4b.
 - Remaining: the render tests against the capture of issue 395.
 
+
 ## 2026-11-30 (v2.75.1, ops-center: Test, Remove and Send a test alert are host only)
 
 - Fixed: `POST /api/phone-access/test`, `/remove` and `/test-alert` answered a request that came through a forwarding proxy, which is what a LAN client looks like. They now answer 403 before the provider is asked for an actor and before it is called, the same as the codes, Cancel and the connection test (`local-ops-app.22.6`). The 2.73.0 entry listed the test alert as host only and the code did not do it.
@@ -16,6 +25,7 @@
 - Added: one unit test that sends each of the three routes every forwarding header and checks the provider was neither asked nor called. It fails with the guard removed.
 - Docs: DESIGN 12.109 names the rule, and the module header lists the three routes as loopback only.
 - Remaining: the LAN sign in and trust card, trusted devices, the core-run edge and the render tests of issue 395 are separate changes.
+
 
 ## 2026-11-30 (v2.75.0, standards: optional LAN access for an ops center and the core-run edge)
 

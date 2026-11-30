@@ -370,5 +370,92 @@ class AlertPairing(unittest.TestCase):
         self.assertEqual(e.exception.status, 501)
 
 
+LAN = {
+    "lan_login": True,
+    "https": True,
+    "dns": "host.local",
+    "server_expires": "2027-02-01",
+    "ca_fingerprint": ":".join(["AB"] * 32),
+    "open_url": "https://host.local:8443/",
+    "named_trust_url": "http://host.local:8080/lan-trust",
+    "targets": [
+        {
+            "host": "192.0.2.10",
+            "trust_url": "http://192.0.2.10:8080/lan-trust",
+            "open_url": "https://192.0.2.10:8443/",
+        },
+        {
+            "host": "host.local",
+            "trust_url": "http://host.local:8080/lan-trust",
+            "open_url": "https://host.local:8443/",
+        },
+    ],
+}
+
+
+class LanSource:
+    def __init__(self, lan=None, boom=None, allow=True):
+        self.value, self.boom, self.allow, self.asked = lan, boom, allow, []
+
+    def authorize(self, headers, action, key):
+        self.asked.append(action)
+        return "me" if self.allow else None
+
+    def lan(self):
+        if self.boom:
+            raise self.boom
+        return self.value
+
+
+class LanAccess(unittest.TestCase):
+    def test_the_answer_keeps_booleans_clean_links_and_one_row_per_address(self):
+        dirty = dict(
+            LAN,
+            lan_login="yes",
+            https=None,
+            ca_fingerprint="not a fingerprint",
+            open_url="javascript:alert(1)",
+            named_trust_url="http://host.local:8080/lan-trust",
+            targets=[
+                LAN["targets"][0],
+                LAN["targets"][0],
+                {"host": "bad host", "trust_url": "http://x/", "open_url": "http://x/"},
+                {"host": "a.test", "trust_url": "ftp://a.test/", "open_url": "https://a.test/"},
+                {"host": "b.test", "trust_url": "http://b.test/", "open_url": "https://b.test/"},
+                "x",
+            ],
+        )
+        got = pp.read_lan(LanSource(dirty))["lan"]
+        self.assertEqual((got["lan_login"], got["https"]), (None, None))
+        self.assertEqual((got["ca_fingerprint"], got["open_url"]), (None, None))
+        self.assertEqual([t["host"] for t in got["targets"]], ["192.0.2.10", "b.test"])
+        clean = pp.read_lan(LanSource(LAN))["lan"]
+        self.assertEqual(
+            (clean["lan_login"], clean["https"], clean["dns"]), (True, True, "host.local")
+        )
+        self.assertEqual(clean["ca_fingerprint"], LAN["ca_fingerprint"])
+        self.assertEqual(len(clean["targets"]), 2)
+
+    def test_no_method_is_nothing_new_and_a_failing_source_is_an_error_not_login_off(self):
+        self.assertIsNone(pp.read_lan(object())["lan"])
+        out = pp.read_lan(LanSource(boom=RuntimeError("x")))
+        self.assertIsNone(out["lan"])
+        self.assertTrue(out["error"])
+
+    def test_the_route_asks_for_its_own_action_and_is_refused_until_authorised(self):
+        src = LanSource(LAN)
+        self.assertEqual(handler(src, "lan")(req())["lan"]["https"], True)
+        self.assertEqual(src.asked, ["lan.read"])
+        with self.assertRaises(PermissionError):
+            handler(LanSource(LAN, allow=False), "lan")(req())
+
+    def test_a_proxied_request_gets_host_only_and_nothing_else_and_the_provider_is_not_read(self):
+        src = LanSource(LAN)
+        for h in PROXIED:
+            out = handler(src, "lan")(req(headers={h: "192.0.2.7"}))
+            self.assertEqual((out["host_only"], out["lan"], out["error"]), (True, None, None))
+        self.assertNotIn("targets", str(out))
+
+
 if __name__ == "__main__":
     unittest.main()

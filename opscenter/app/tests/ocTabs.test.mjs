@@ -344,6 +344,7 @@ function fakeBackend(fx) {
       '/api/extensions': fx.extensions,
       '/api/phone-access': fx.phone,
       '/api/phone-access/connection': fx.phoneConnection,
+      '/api/phone-access/lan': fx.phoneLan,
       '/api/status-files': fx.statusFiles,
       '/api/drafts': fx.drafts,
       '/api/doc-pipeline': fx.docPipeline,
@@ -729,6 +730,60 @@ test('the app connection section reads down, not set up and host only, and a fai
   await withApp({ ...fixtures(), phone: PHONE }, async (s, origin) => {
     await visit(s, origin, '/platform/host/devices', 'light', hasText('Alerts while the app is closed'), 'a provider with no connection group')
     assert.equal(await s.evaluate(hasText('Mobile app')), false, 'the page is as it was')
+  })
+})
+
+const FP = Array.from({ length: 32 }, (_, i) => (i * 7 + 16).toString(16).toUpperCase().slice(-2)).join(':')
+const LAN = {
+  fetched_utc: '2026-11-30T12:00:00Z',
+  host_only: false,
+  error: null,
+  lan: {
+    lan_login: true,
+    https: true,
+    dns: 'host.example.test',
+    server_expires: '2027-02-01',
+    ca_fingerprint: FP,
+    open_url: 'https://host.example.test:8443/',
+    named_trust_url: 'http://host.example.test:8080/lan-trust',
+    targets: [
+      { host: '192.0.2.10', trust_url: 'http://192.0.2.10:8080/lan-trust', open_url: 'https://192.0.2.10:8443/' },
+      { host: 'host.example.test', trust_url: 'http://host.example.test:8080/lan-trust', open_url: 'https://host.example.test:8443/' },
+    ],
+  },
+}
+
+test('the LAN sign in card shows the login and https facts, a trust QR per address, the five steps and the limits, and hides without a provider group', { skip, timeout: 150000 }, async () => {
+  await withApp({ ...fixtures(), phone: PHONE, phoneLan: LAN }, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('LAN sign-in and https'), 'the card')
+    for (const t of [
+      'Phones and laptops on the network sign in with the username and password.',
+      'https is on (host.example.test). Plain http only redirects. Server certificate until 2027-02-01.',
+      'Trust page on 192.0.2.10',
+      'Trust page on host.example.test',
+      'Tick Trust this device. It then shows in the list below.',
+      `Fingerprint to compare on the phone: ${FP}`,
+      'Link by name, for a phone that resolves it: http://host.example.test:8080/lan-trust',
+      'One shared login gives no audit trail of who signed in.',
+    ]) {
+      assert.equal(await s.evaluate(hasText(t)), true, `the card says: ${t}`)
+    }
+    assert.equal(await s.evaluate(`document.querySelectorAll('.trust-qr svg').length`), 2, 'one QR per address')
+    assert.equal(await s.evaluate(`[...document.querySelectorAll('a')].some((a) => a.textContent.trim() === 'Open https address' && a.getAttribute('href') === 'https://host.example.test:8443/')`), true, 'the open link')
+  })
+  const off = { ...LAN, lan: { ...LAN.lan, lan_login: false, https: false, targets: [], dns: null, ca_fingerprint: null, named_trust_url: null } }
+  await withApp({ ...fixtures(), phone: PHONE, phoneLan: off }, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('No LAN login is set, so the server answers this Mac only.'), 'the off state')
+    assert.equal(await s.evaluate(hasText('https is off. Run the LAN https setup command on this Mac, then restart the server.')), true)
+    assert.equal(await s.evaluate(`document.querySelectorAll('.trust-qr').length`), 0, 'no trust QR while https is off')
+  })
+  await withApp({ ...fixtures(), phone: PHONE, phoneLan: { ...LAN, host_only: true, lan: null } }, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Device management only works from the Mac that runs the Ops Center. Open it there.'), 'the host only note')
+    assert.equal(await s.evaluate(hasText('192.0.2.10')), false, 'a LAN client sees no address')
+  })
+  await withApp({ ...fixtures(), phone: PHONE }, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Alerts while the app is closed'), 'a provider with no lan group')
+    assert.equal(await s.evaluate(hasText('LAN sign-in and https')), false, 'the page is as it was')
   })
 })
 
