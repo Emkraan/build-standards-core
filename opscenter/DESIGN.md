@@ -2340,6 +2340,15 @@ The notifications half of the Device access view, matched to the reference card.
 - **Pairing is off until the plugin is ready.** With the connection section (12.108) the button needs its `alerts` state to be `ready`. Without it the button needs neither plugin check (`plugin_pinned`, `plugin_matches_pin`) to be false, and an unknown check does not block.
 - **One shared timer.** The card uses the `usePairQr` hook of 12.108. Its `clear` is stable across renders, which the poll depends on, because an unstable one restarts the 3 second interval on every tick of the countdown and the poll never fires.
 
+### 12.110 The LAN sign in card of Device access (issue 395, card 1)
+
+The reference ops center opens Device access with a card for the network side: whether a LAN login exists, whether https is on, and a trust QR per address so a phone installs the certificate. The standard for it is `standards/local-ops-app.md` section 22, which is optional and fails closed. This is the drawing half. The core never holds a password, a cookie or a key, and it makes no gate decision. The consumer keeps its login file, its gate and its certificate authority, and tells the page the facts.
+
+- **Provider group.** `lan()` returns `lan_login` and `https` (true, false or unknown), `dns`, `server_expires`, `ca_fingerprint` (hex pairs with colons), `open_url`, `named_trust_url` and `targets`, one `{host, trust_url, open_url}` per address the phone can reach. Every value is reduced before it leaves the server: booleans stay true, false or unknown, a link must be http or https with a plain host and path, an address must be a plain host, a repeated or malformed target is dropped, and at most 8 targets are kept. A provider with no `lan` method has no card. The action is `lan.read`.
+- **Route.** `GET /api/phone-access/lan` answers `{host_only: true, lan: null}` and nothing else to a request that carries a forwarding header, so a LAN client sees a note and no address (`local-ops-app.22.6`). A failing source is an error line that says it is not the same as LAN sign in being off.
+- **Card.** Titled `LAN sign-in and https`, first on the page. An `Open https address` link (`http` while https is off), one line for the login and one for https, and, only when https is on and an address exists, one static QR per address labelled `Trust page on <host>` with five steps: scan and install, open the address and sign in, tick Trust this device, the fingerprint to compare, and the link by name. The trust QR carries a public link only, so it has no timer. The card ends with the limits of `local-ops-app.22.7`: no audit trail from one shared login, a trusted device is a bearer token, and plain http before https is set up.
+- **Not here.** The trusted device list with Sign out and Sign out all (the next change), the core-run https edge and the trust page served on it, and the render tests against the capture of issue 395.
+
 ### 12.71 Two test rules: wait for transitions, and run a class alone
 
 Two defects in the core's own tests showed up while building 12.70. Neither was a product bug, and each is now a rule the tests enforce.

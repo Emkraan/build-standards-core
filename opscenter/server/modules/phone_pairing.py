@@ -18,16 +18,21 @@ Provider (`path/to/file.py:ClassName`), every method optional, a missing one is 
          pair_cancel() -> {ok}                              ends a pairing that is waiting for the phone
          test(device_id) -> {ok, detail?}
          remove(device_id) -> {ok}
-         authorize(headers, action, key) -> actor | falsy   actions phone.read, phone.pair, phone.test, phone.remove, host.read, host.connect, host.test
-                                                            (the first four are the notifications group, the last three the host connection group)
+         authorize(headers, action, key) -> actor | falsy   actions phone.read, phone.pair, phone.test, phone.remove, host.read, host.connect, host.test, lan.read
+                                                            (the first four are the notifications group, the next three the host connection group)
          The host connection group (the app connection QR, DESIGN 12.108) is separate from the notifications group above:
          connection() -> {state, api_up, front_up, front_port, alerts, alerts_plugin?, addresses, name?}
                          state is not_setup, running or down. alerts is not_installed, not_enabled, not_pinned or ready. addresses are the
                          hosts or IPs the phone can reach. api_up and front_up are true, false or null.
          connect(address) -> {link}                         one time link for one of the listed addresses, a string
          connect_test() -> {ok, detail?}                    whether the app can reach this host from the phone network
+         The LAN sign in group (the first card of Device access, DESIGN 12.110, standards/local-ops-app.md section 22) is a third group:
+         lan() -> {lan_login, https, dns?, server_expires?, ca_fingerprint?, open_url?, named_trust_url?, targets}   lan_login and https are true,
+                  false or null. targets are [{host, trust_url, open_url}], one per address the phone can reach. The core draws a QR of each
+                  trust_url and never holds a password, a cookie or a key: the gate and its login stay in the consumer.
 Routes:  GET  /api/phone-access           {fetched_utc, status, devices, truncated, error}
          GET  /api/phone-access/connection       {fetched_utc, host_only, connection, error}   host_only true and nothing else when it came through a proxy
+         GET  /api/phone-access/lan              {fetched_utc, host_only, lan, error}          host_only true and nothing else when it came through a proxy
          POST /api/phone-access/connection/code  {address} -> {link, address, expires_in: 60}  loopback only, 403 otherwise
          POST /api/phone-access/connection/test  {} -> {ok, detail}                            loopback only, 403 otherwise
          POST /api/phone-access/pair      {link, expires_in: 60}                      loopback only, 403 otherwise
@@ -36,7 +41,7 @@ Routes:  GET  /api/phone-access           {fetched_utc, status, devices, truncat
          POST /api/phone-access/test-alert   {confirm: true} -> {total, sent, failed: [{id, detail}]}   a test to every listed device
          POST /api/phone-access/test      {id, confirm: true} -> {ok, detail}
          POST /api/phone-access/remove    {id, confirm: true} -> {ok}
-API:     read(provider)  read_connection(provider)  read_pair_status(provider)  register(registry, provider)
+API:     read(provider)  read_connection(provider)  read_lan(provider)  read_pair_status(provider)  register(registry, provider)
 """
 
 from __future__ import annotations
@@ -168,6 +173,60 @@ def read_connection(provider):
     return out
 
 
+URL_PATTERN = re.compile(r"^https?://[A-Za-z0-9._:\[\]-]{1,100}(/[A-Za-z0-9._~%/-]{0,100})?$")
+FINGERPRINT_PATTERN = re.compile(r"^[A-Fa-f0-9:]{64,95}$")
+
+
+def _url(v):
+    v = str(v) if isinstance(v, str) else ""
+    return v if URL_PATTERN.match(v) else None
+
+
+def _lan(got):
+    """The provider's LAN sign in answer reduced to booleans, clean addresses and links, so the page never draws a value it did not expect."""
+    got = got if isinstance(got, dict) else {}
+    targets = []
+    for row in got.get("targets") if isinstance(got.get("targets"), list) else []:
+        row = row if isinstance(row, dict) else {}
+        host, trust, opened = (
+            str(row.get("host", "")),
+            _url(row.get("trust_url")),
+            _url(row.get("open_url")),
+        )
+        if (
+            ADDRESS_PATTERN.match(host)
+            and trust
+            and opened
+            and host not in [t["host"] for t in targets]
+        ):
+            targets.append({"host": host, "trust_url": trust, "open_url": opened})
+    fp = got.get("ca_fingerprint")
+    return {
+        "lan_login": _tri(got.get("lan_login")),
+        "https": _tri(got.get("https")),
+        "dns": _text(got.get("dns")) or None,
+        "server_expires": _text(got.get("server_expires")) or None,
+        "ca_fingerprint": fp if isinstance(fp, str) and FINGERPRINT_PATTERN.match(fp) else None,
+        "open_url": _url(got.get("open_url")),
+        "named_trust_url": _url(got.get("named_trust_url")),
+        "targets": targets[:MAX_ADDRESSES],
+    }
+
+
+def read_lan(provider):
+    """The LAN sign in card's data. No lan method means lan is None and the page shows nothing new. A source that fails is an error, never a
+    quiet LAN login is off."""
+    out = {"fetched_utc": _now(), "host_only": False, "lan": None, "error": None}
+    fn = op.method(provider, "lan")
+    if not fn:
+        return out
+    try:
+        out["lan"] = _lan(fn())
+    except Exception as exc:  # noqa: BLE001
+        out["error"] = _text(f"the LAN access source failed ({type(exc).__name__})")
+    return out
+
+
 def read_pair_status(provider):
     """Where the pairing in progress stands. A provider that cannot say gives state None, and a failing one is a failed state with its reason."""
     fn = op.method(provider, "pair_status")
@@ -228,6 +287,14 @@ def register(r, provider):
         except Refused:
             return {"fetched_utc": _now(), "host_only": True, "connection": None, "error": None}
         return read_connection(provider)
+
+    def lan(q):
+        op.actor_of(q.headers, provider, "lan.read")
+        try:
+            loopback_only(q.headers)
+        except Refused:
+            return {"fetched_utc": _now(), "host_only": True, "lan": None, "error": None}
+        return read_lan(provider)
 
     def pair_status(q):
         op.actor_of(q.headers, provider, "phone.read")
@@ -321,6 +388,7 @@ def register(r, provider):
     r.add(
         "POST", "/api/phone-access/connection/test", connect_test, name="phone_pairing.connect_test"
     )
+    r.add("GET", "/api/phone-access/lan", lan, name="phone_pairing.lan")
     r.add("GET", "/api/phone-access/pair/status", pair_status, name="phone_pairing.pair_status")
     r.add("POST", "/api/phone-access/pair/cancel", pair_cancel, name="phone_pairing.pair_cancel")
     r.add("POST", "/api/phone-access/test-alert", test_alert, name="phone_pairing.test_alert")

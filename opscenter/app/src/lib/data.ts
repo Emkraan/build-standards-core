@@ -3050,6 +3050,31 @@ export const usePhoneConnection = createLiveStore<PhoneConnection>(async () => {
 export const postPhoneConnect = (address: string) => jiraPost<{ link: string; address: string; expires_in: number }>('api/phone-access/connection/code', { address })
 export const postPhoneConnectTest = () => jiraPost<{ ok: boolean; detail?: string }>('api/phone-access/connection/test', {})
 
+// The LAN sign in card of Device access (the lan group of the provider, DESIGN.md 12.110). Facts only: the core never holds the password or a key.
+export interface PhoneLanTarget {
+  host: string
+  trust_url: string
+  open_url: string
+}
+export interface PhoneLanInfo {
+  lan_login: boolean | null
+  https: boolean | null
+  dns: string | null
+  server_expires: string | null
+  ca_fingerprint: string | null
+  open_url: string | null
+  named_trust_url: string | null
+  targets: PhoneLanTarget[]
+}
+export type PhoneLan = { available: false } | { available: true; fetched_utc: string; host_only: boolean; lan: PhoneLanInfo | null; error: string | null }
+// A 404 (no provider) or a 403 (the provider does not authorise the lan action) means the card does not exist for this consumer.
+export const usePhoneLan = createLiveStore<PhoneLan>(async () => {
+  const res = await fetch(`${BASE}api/phone-access/lan`, { cache: 'no-cache' })
+  if (res.status === 404 || res.status === 403) return { available: false }
+  if (!res.ok && res.status !== 502) throw new Error(`api/phone-access/lan -> ${res.status}`)
+  return { available: true, ...((await res.json()) as Omit<Extract<PhoneLan, { available: true }>, 'available'>) }
+}, 30_000)
+
 // ---- Change approvals with a live write switch (server/modules/change_approvals.py, DESIGN.md 12.96) ----
 export interface ApprovalDecision {
   key: string

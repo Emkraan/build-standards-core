@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { httpsLine, LAN_HOST_ONLY, LAN_HTTPS_OFF, LAN_LIMITS, loginLine, showTrust, trustSteps } from '../src/lib/phoneLan.ts'
+
+const FP = Array.from({ length: 32 }, () => 'AB').join(':')
+const on = {
+  lan_login: true,
+  https: true,
+  dns: 'host.local',
+  server_expires: '2027-02-01',
+  ca_fingerprint: FP,
+  open_url: 'https://host.local:8443/',
+  named_trust_url: 'http://host.local:8080/lan-trust',
+  targets: [
+    { host: '192.0.2.10', trust_url: 'http://192.0.2.10:8080/lan-trust', open_url: 'https://192.0.2.10:8443/' },
+    { host: 'host.local', trust_url: 'http://host.local:8080/lan-trust', open_url: 'https://host.local:8443/' },
+  ],
+}
+
+test('the login line says who can reach the server, and an unknown fact never reads as on', () => {
+  assert.equal(loginLine(on), 'Phones and laptops on the network sign in with the username and password.')
+  assert.equal(loginLine({ ...on, lan_login: false }), 'No LAN login is set, so the server answers this Mac only.')
+  assert.equal(loginLine({ ...on, lan_login: null }), 'Whether a LAN login is set is not known.')
+})
+
+test('the https line names the host and the expiry, says what to run when off, and says unknown when it is', () => {
+  assert.equal(httpsLine(on), 'https is on (host.local). Plain http only redirects. Server certificate until 2027-02-01.')
+  assert.equal(httpsLine({ ...on, dns: null, server_expires: null }), 'https is on. Plain http only redirects. Server certificate until unknown.')
+  assert.equal(httpsLine({ ...on, https: false }), LAN_HTTPS_OFF)
+  assert.equal(httpsLine({ ...on, https: null }), 'Whether https is on is not known.')
+})
+
+test('the trust steps list every address, then the fingerprint and the named link only when they exist', () => {
+  const steps = trustSteps(on)
+  assert.equal(steps.length, 5)
+  assert.match(steps[1], /^Open https:\/\/192\.0\.2\.10:8443\/ or https:\/\/host\.local:8443\/ on the phone and sign in as the LAN user\.$/)
+  assert.equal(steps[2], 'Tick Trust this device. It then shows in the list below.')
+  assert.equal(steps[3], `Fingerprint to compare on the phone: ${FP}`)
+  assert.equal(trustSteps({ ...on, ca_fingerprint: null, named_trust_url: null }).length, 3)
+})
+
+test('the trust section needs https on and an address', () => {
+  assert.equal(showTrust(on), true)
+  assert.equal(showTrust({ ...on, https: false }), false)
+  assert.equal(showTrust({ ...on, https: null }), false)
+  assert.equal(showTrust({ ...on, targets: [] }), false)
+})
+
+test('the fixed copy states the limits and the host only rule, with no semicolon or em dash', () => {
+  assert.match(LAN_LIMITS, /no audit trail/)
+  assert.match(LAN_LIMITS, /bearer token/)
+  assert.match(LAN_LIMITS, /unencrypted/)
+  assert.match(LAN_HOST_ONLY, /^Device management only works from the Mac that runs the Ops Center\./)
+  for (const t of [LAN_LIMITS, LAN_HOST_ONLY, LAN_HTTPS_OFF, ...trustSteps(on)]) assert.ok(!t.includes(String.fromCharCode(59)) && !t.includes(String.fromCharCode(8212)))
+})
