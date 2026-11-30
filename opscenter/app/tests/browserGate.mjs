@@ -40,3 +40,63 @@ export function chromeArgs({ port, profile }) {
     'about:blank',
   ]
 }
+
+// Stops the Chrome a test started, so the browser removes what it made on the way up. On macOS Chrome
+// clones its whole app bundle into a code_sign_clone folder at every launch and deletes it only on a
+// normal exit, so a SIGKILL leaks a full copy of the app per run, and SIGTERM leaks it too. The order is:
+// Browser.close over the DevTools socket, wait for the exit (a browser that has been up a few seconds took
+// from 0.1 to 11 seconds to quit, so the wait is 20), SIGTERM, wait, SIGKILL as the last resort. It signals only the pid
+// the test spawned (or its process group, when the test spawned it detached and passes group: true),
+// never a process found by name. It returns how far it had to go: 'exited', 'closed', 'sigterm' or 'sigkill'.
+export async function stopChrome(child, { port, group = false, closeMs = 20000, termMs = 2000, killMs = 2000 } = {}) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return 'exited'
+  const gone = () => child.exitCode !== null || child.signalCode !== null
+  const exited = new Promise((resolve) => child.once('exit', resolve))
+  const within = (ms) =>
+    new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), ms)
+      exited.then(() => {
+        clearTimeout(timer)
+        resolve(true)
+      })
+    })
+  if (port) await browserClose(port).catch(() => {})
+  if (gone() || (await within(closeMs))) return 'closed'
+  signal(child, group, 'SIGTERM')
+  if (gone() || (await within(termMs))) return 'sigterm'
+  signal(child, group, 'SIGKILL')
+  await within(killMs)
+  return 'sigkill'
+}
+
+function signal(child, group, name) {
+  try {
+    if (group) process.kill(-child.pid, name)
+    else child.kill(name)
+  } catch {
+    // The process is already gone, or the group could not be signalled: the caller escalates or returns.
+    try {
+      child.kill(name)
+    } catch {}
+  }
+}
+
+// Asks the browser itself (not a page) to quit, through the websocket that /json/version names.
+async function browserClose(port, timeoutMs = 3000) {
+  const info = await (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(timeoutMs) })).json()
+  const ws = new WebSocket(info.webSocketDebuggerUrl)
+  await new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(done, timeoutMs)
+    ws.addEventListener('open', () => ws.send(JSON.stringify({ id: 1, method: 'Browser.close' })))
+    ws.addEventListener('message', done)
+    ws.addEventListener('close', done)
+    ws.addEventListener('error', done)
+  })
+  try {
+    ws.close()
+  } catch {}
+}

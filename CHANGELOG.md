@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-30 (v2.74.1, ops-center: the shared test browser quits gracefully)
+
+- Fixed: on macOS Chrome copies its whole app bundle into a code_sign_clone folder at every launch and removes it only on a normal exit. `tests/sharedBrowser.mjs` ended the shared browser with a SIGKILL of its process group, so every browser test run left one full copy of the app behind, and the folders pile up in the per-user temp area until something removes them. It now calls `stopChrome` from `tests/browserGate.mjs`: Browser.close over DevTools, a wait of up to 20 seconds, then SIGTERM, then SIGKILL only as the last resort. The synchronous exit hook stays as the crash path and runs only when the graceful stop never did.
+- Added: `stopChrome` in `tests/browserGate.mjs`. It signals only the pid or process group the test spawned and returns how far it had to go (`exited`, `closed`, `sigterm` or `sigkill`).
+- Tests: 5 unit tests on stand-in processes (the DevTools close first, the SIGTERM fallback, the SIGKILL last resort, a detached group, an already exited process), listed in `npm test`. In a local check the axe browser test left 0 new clones with the change and 1 new clone without it.
+- Remaining: clones that older builds already left are not removed by this change. A consumer sweeps its own.
+
 ## 2026-11-30 (v2.74.0, hermes: the core-improvement-pr skill covers driving several open pull requests)
 
 - Added: section 6 of the `core-improvement-pr` skill, for a contributor that has several pull requests open on the core at once. It names the traps seen in practice: `check-changelog` reads committed changes only, changelog entries conflict one landing at a time, the default merge message carries a non-ASCII conflicts block, a generated table needs regenerating after each merge of main, the AI review check is noisy and must be verified against the diff, the lanes suite needs a background run, a failure path is proved by injecting inside the function the script exits through, the review's failure text is saved before an owner approval rewrites it, evidence is dated against the reviewer deploy, and a description does not stack unverified claims.
