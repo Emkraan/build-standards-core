@@ -258,6 +258,19 @@ function fakeBackend(fx) {
       })
       return true
     }
+    if ((path === '/api/phone-access/trusted/signout' || path === '/api/phone-access/trusted/signout-all') && req.method === 'POST') {
+      let raw = ''
+      req.on('data', (c) => {
+        raw += c
+      })
+      req.on('end', () => {
+        const b = JSON.parse(raw || '{}')
+        fx.posts.push(`${path.split('/').pop()} ${JSON.stringify(b)}`)
+        if (fx.phoneTrusted) fx.phoneTrusted.devices = path.endsWith('-all') ? [] : fx.phoneTrusted.devices.filter((d) => d.id !== b.id)
+        json(res, 200, path.endsWith('-all') ? { ok: true, count: 2 } : { ok: true })
+      })
+      return true
+    }
     if (path === '/api/phone-access/pair' && req.method === 'POST') {
       fx.posts.push('pair')
       return json(res, 200, { link: 'app://pair?code=SECRETCODE123', expires_in: fx.expiresIn || 60 }), true
@@ -345,6 +358,7 @@ function fakeBackend(fx) {
       '/api/phone-access': fx.phone,
       '/api/phone-access/connection': fx.phoneConnection,
       '/api/phone-access/lan': fx.phoneLan,
+      '/api/phone-access/trusted': fx.phoneTrusted,
       '/api/status-files': fx.statusFiles,
       '/api/drafts': fx.drafts,
       '/api/doc-pipeline': fx.docPipeline,
@@ -784,6 +798,47 @@ test('the LAN sign in card shows the login and https facts, a trust QR per addre
   await withApp({ ...fixtures(), phone: PHONE }, async (s, origin) => {
     await visit(s, origin, '/platform/host/devices', 'light', hasText('Alerts while the app is closed'), 'a provider with no lan group')
     assert.equal(await s.evaluate(hasText('LAN sign-in and https')), false, 'the page is as it was')
+  })
+})
+
+const TRUSTED = () => ({
+  fetched_utc: '2026-11-30T12:00:00Z',
+  host_only: false,
+  truncated: 0,
+  error: null,
+  devices: [
+    { id: 't1', label: 'Device one', last_used: new Date(Date.now() - 3600_000).toISOString(), expires: '2027-05-29' },
+    { id: 't2', label: 'Device two', last_used: new Date(Date.now() - 86400_000).toISOString(), expires: '2027-05-28' },
+  ],
+})
+
+test('the Trusted devices card lists the devices with the capture columns, confirms Sign out and Sign out all, and hides without the group', { skip, timeout: 150000 }, async () => {
+  const fx = { ...fixtures(), phone: PHONE, phoneTrusted: TRUSTED() }
+  await withApp(fx, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Device one'), 'the list')
+    for (const t of ['Trusted devices', 'Device', 'Last used', 'Trusted until', 'Sign out all', 'Device two', 'May 29, 2027', 'A new password also signs every device out. Each use extends a device by 180 days.']) {
+      assert.equal(await s.evaluate(hasText(t)), true, `the card says: ${t}`)
+    }
+    assert.equal(await s.evaluate(`[...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Sign out').length`), 2, 'a Sign out per row')
+    await s.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Sign out').click(); true`)
+    await s.waitFor(hasText('Sign out Device one?'), 'the confirmation')
+    assert.deepEqual(fx.posts.filter((p) => p.startsWith('signout')), [], 'nothing before the confirmation')
+    await s.evaluate(`[...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Sign out').pop().click(); true`)
+    await s.waitFor(`!document.body.innerText.includes('Device one')`, 'the row is gone')
+    assert.ok(fx.posts.includes('signout {"id":"t1","confirm":true}'), JSON.stringify(fx.posts))
+    await s.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Sign out all').click(); true`)
+    await s.waitFor(hasText('Sign out every trusted device?'), 'the all confirmation')
+    await s.evaluate(`[...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Sign out').pop().click(); true`)
+    await s.waitFor(hasText('No trusted devices. Tick Trust this device when signing in over https.'), 'the empty state')
+    assert.ok(fx.posts.includes('signout-all {"confirm":true}'), JSON.stringify(fx.posts))
+  })
+  await withApp({ ...fixtures(), phone: PHONE, phoneTrusted: { ...TRUSTED(), host_only: true, devices: [] } }, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Device management only works from the Mac that runs the Ops Center. Open it there.'), 'the host only note')
+    assert.equal(await s.evaluate(hasText('Device two')), false, 'a LAN client sees no device')
+  })
+  await withApp({ ...fixtures(), phone: PHONE }, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Alerts while the app is closed'), 'a provider with no trusted group')
+    assert.equal(await s.evaluate(hasText('Trusted devices')), false, 'the page is as it was')
   })
 })
 

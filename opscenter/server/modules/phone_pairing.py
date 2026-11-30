@@ -18,7 +18,7 @@ Provider (`path/to/file.py:ClassName`), every method optional, a missing one is 
          pair_cancel() -> {ok}                              ends a pairing that is waiting for the phone
          test(device_id) -> {ok, detail?}
          remove(device_id) -> {ok}
-         authorize(headers, action, key) -> actor | falsy   actions phone.read, phone.pair, phone.test, phone.remove, host.read, host.connect, host.test, lan.read
+         authorize(headers, action, key) -> actor | falsy   actions phone.read, phone.pair, phone.test, phone.remove, host.read, host.connect, host.test, lan.read, lan.signout
                                                             (the first four are the notifications group, the next three the host connection group)
          The host connection group (the app connection QR, DESIGN 12.108) is separate from the notifications group above:
          connection() -> {state, api_up, front_up, front_port, alerts, alerts_plugin?, addresses, name?}
@@ -30,9 +30,17 @@ Provider (`path/to/file.py:ClassName`), every method optional, a missing one is 
          lan() -> {lan_login, https, dns?, server_expires?, ca_fingerprint?, open_url?, named_trust_url?, targets}   lan_login and https are true,
                   false or null. targets are [{host, trust_url, open_url}], one per address the phone can reach. The core draws a QR of each
                   trust_url and never holds a password, a cookie or a key: the gate and its login stay in the consumer.
+         The trusted devices group (the second card, DESIGN 12.111) is part of the same LAN group:
+         trusted() -> [{id, label, last_used, expires}]     a device signed in over https. last_used and expires are ISO 8601 times. The consumer
+                                                            keeps only a hash of each token, and the core never sees a token.
+         signout(device_id) -> {ok}                         ends one trusted device
+         signout_all() -> {ok, count?}                      ends every trusted device
 Routes:  GET  /api/phone-access           {fetched_utc, status, devices, truncated, error}
          GET  /api/phone-access/connection       {fetched_utc, host_only, connection, error}   host_only true and nothing else when it came through a proxy
          GET  /api/phone-access/lan              {fetched_utc, host_only, lan, error}          host_only true and nothing else when it came through a proxy
+         GET  /api/phone-access/trusted          {fetched_utc, host_only, devices, truncated, error}   host_only true and nothing else when it came through a proxy
+         POST /api/phone-access/trusted/signout  {id, confirm: true} -> {ok}                  loopback only, 403 otherwise
+         POST /api/phone-access/trusted/signout-all  {confirm: true} -> {ok, count}            loopback only, 403 otherwise
          POST /api/phone-access/connection/code  {address} -> {link, address, expires_in: 60}  loopback only, 403 otherwise
          POST /api/phone-access/connection/test  {} -> {ok, detail}                            loopback only, 403 otherwise
          POST /api/phone-access/pair      {link, expires_in: 60}                      loopback only, 403 otherwise
@@ -41,7 +49,7 @@ Routes:  GET  /api/phone-access           {fetched_utc, status, devices, truncat
          POST /api/phone-access/test-alert   {confirm: true} -> {total, sent, failed: [{id, detail}]}   a test to every listed device, loopback only
          POST /api/phone-access/test      {id, confirm: true} -> {ok, detail}   loopback only, 403 otherwise
          POST /api/phone-access/remove    {id, confirm: true} -> {ok}           loopback only, 403 otherwise
-API:     read(provider)  read_connection(provider)  read_lan(provider)  read_pair_status(provider)  register(registry, provider)
+API:     read(provider)  read_connection(provider)  read_lan(provider)  read_trusted(provider)  read_pair_status(provider)  register(registry, provider)
 """
 
 from __future__ import annotations
@@ -227,6 +235,53 @@ def read_lan(provider):
     return out
 
 
+TIME_PATTERN = re.compile(
+    r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?(\.\d{1,6})?(Z|[+-]\d{2}:?\d{2})?)?$"
+)
+MAX_TRUSTED = 25
+
+
+def _time(v):
+    v = str(v) if isinstance(v, str) else ""
+    return v if TIME_PATTERN.match(v) else None
+
+
+def _trusted(row):
+    if not isinstance(row, dict) or not ID_PATTERN.match(str(row.get("id", ""))):
+        return None
+    return {
+        "id": str(row["id"]),
+        "label": _text(row.get("label")) or str(row["id"]),
+        "last_used": _time(row.get("last_used")),
+        "expires": _time(row.get("expires")),
+    }
+
+
+def read_trusted(provider):
+    """The trusted devices list. No trusted method means an empty list and no card. A source that fails is an error, never an empty list."""
+    out = {
+        "fetched_utc": _now(),
+        "host_only": False,
+        "devices": [],
+        "truncated": 0,
+        "error": None,
+        "available": False,
+    }
+    fn = op.method(provider, "trusted")
+    if not fn:
+        return out
+    out["available"] = True
+    try:
+        rows = fn()
+        if not isinstance(rows, list):
+            raise TypeError("the trusted devices source did not return a list")
+        clean = [d for d in (_trusted(x) for x in rows) if d]
+        out["devices"], out["truncated"] = clean[:MAX_TRUSTED], max(0, len(clean) - MAX_TRUSTED)
+    except Exception as exc:  # noqa: BLE001
+        out["error"] = _text(f"the trusted devices source failed ({type(exc).__name__})")
+    return out
+
+
 def read_pair_status(provider):
     """Where the pairing in progress stands. A provider that cannot say gives state None, and a failing one is a failed state with its reason."""
     fn = op.method(provider, "pair_status")
@@ -295,6 +350,53 @@ def register(r, provider):
         except Refused:
             return {"fetched_utc": _now(), "host_only": True, "lan": None, "error": None}
         return read_lan(provider)
+
+    def trusted(q):
+        op.actor_of(q.headers, provider, "lan.read")
+        try:
+            loopback_only(q.headers)
+        except Refused:
+            return {
+                "fetched_utc": _now(),
+                "host_only": True,
+                "devices": [],
+                "truncated": 0,
+                "error": None,
+                "available": True,
+            }
+        out = read_trusted(provider)
+        if not out["available"]:
+            raise Refused("the provider has no trusted method", 404)
+        return out
+
+    def signout(q):
+        loopback_only(q.headers)
+        op.actor_of(q.headers, provider, "lan.signout")
+        ident = _id_of(q.payload())
+        if (q.payload() or {}).get("confirm") is not True:
+            raise ValueError("confirm must be true")
+        fn = op.method(provider, "signout")
+        if not fn:
+            raise Refused("the provider has no signout method", 501)
+        got = fn(ident)
+        return {"ok": bool(got.get("ok")) if isinstance(got, dict) else bool(got)}
+
+    def signout_all(q):
+        loopback_only(q.headers)
+        op.actor_of(q.headers, provider, "lan.signout")
+        if (q.payload() or {}).get("confirm") is not True:
+            raise ValueError("confirm must be true")
+        fn = op.method(provider, "signout_all")
+        if not fn:
+            raise Refused("the provider has no signout_all method", 501)
+        got = fn()
+        count = got.get("count") if isinstance(got, dict) else None
+        return {
+            "ok": bool(got.get("ok")) if isinstance(got, dict) else bool(got),
+            "count": count
+            if isinstance(count, int) and not isinstance(count, bool) and count >= 0
+            else None,
+        }
 
     def pair_status(q):
         op.actor_of(q.headers, provider, "phone.read")
@@ -391,6 +493,14 @@ def register(r, provider):
         "POST", "/api/phone-access/connection/test", connect_test, name="phone_pairing.connect_test"
     )
     r.add("GET", "/api/phone-access/lan", lan, name="phone_pairing.lan")
+    r.add("GET", "/api/phone-access/trusted", trusted, name="phone_pairing.trusted")
+    r.add("POST", "/api/phone-access/trusted/signout", signout, name="phone_pairing.signout")
+    r.add(
+        "POST",
+        "/api/phone-access/trusted/signout-all",
+        signout_all,
+        name="phone_pairing.signout_all",
+    )
     r.add("GET", "/api/phone-access/pair/status", pair_status, name="phone_pairing.pair_status")
     r.add("POST", "/api/phone-access/pair/cancel", pair_cancel, name="phone_pairing.pair_cancel")
     r.add("POST", "/api/phone-access/test-alert", test_alert, name="phone_pairing.test_alert")

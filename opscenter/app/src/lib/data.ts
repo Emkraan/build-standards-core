@@ -3075,6 +3075,26 @@ export const usePhoneLan = createLiveStore<PhoneLan>(async () => {
   return { available: true, ...((await res.json()) as Omit<Extract<PhoneLan, { available: true }>, 'available'>) }
 }, 30_000)
 
+// The trusted devices card of Device access (the lan group of the provider, DESIGN.md 12.111). The list and both sign out routes are loopback only.
+export interface PhoneTrustedDevice {
+  id: string
+  label: string
+  last_used: string | null
+  expires: string | null
+}
+export type PhoneTrusted =
+  | { available: false }
+  | { available: true; fetched_utc: string; host_only: boolean; devices: PhoneTrustedDevice[]; truncated: number; error: string | null }
+// A 404 (no provider, or no trusted method) or a 403 (the provider does not authorise the lan action) means the card does not exist for this consumer.
+export const usePhoneTrusted = createLiveStore<PhoneTrusted>(async () => {
+  const res = await fetch(`${BASE}api/phone-access/trusted`, { cache: 'no-cache' })
+  if (res.status === 404 || res.status === 403) return { available: false }
+  if (!res.ok && res.status !== 502) throw new Error(`api/phone-access/trusted -> ${res.status}`)
+  return { available: true, ...((await res.json()) as Omit<Extract<PhoneTrusted, { available: true }>, 'available'>) }
+}, 30_000)
+export const postPhoneSignOut = (id: string) => jiraPost<{ ok: boolean }>('api/phone-access/trusted/signout', { id, confirm: true })
+export const postPhoneSignOutAll = () => jiraPost<{ ok: boolean; count: number | null }>('api/phone-access/trusted/signout-all', { confirm: true })
+
 // ---- Change approvals with a live write switch (server/modules/change_approvals.py, DESIGN.md 12.96) ----
 export interface ApprovalDecision {
   key: string

@@ -457,5 +457,134 @@ class LanAccess(unittest.TestCase):
         self.assertNotIn("targets", str(out))
 
 
+TRUSTED = [
+    {
+        "id": "t1",
+        "label": "iPhone Safari from 192.0.2.7",
+        "last_used": "2026-11-30T12:00:00Z",
+        "expires": "2027-05-29T12:00:00Z",
+    },
+    {
+        "id": "t2",
+        "label": "Laptop Chrome from 192.0.2.8",
+        "last_used": "2026-11-29T08:00:00Z",
+        "expires": "2027-05-28",
+    },
+]
+
+
+class TrustSource:
+    def __init__(self, rows=None, boom=None, allow=True):
+        self.rows, self.boom, self.allow, self.asked, self.calls = rows, boom, allow, [], []
+
+    def authorize(self, headers, action, key):
+        self.asked.append(action)
+        return "me" if self.allow else None
+
+    def trusted(self):
+        if self.boom:
+            raise self.boom
+        return self.rows
+
+    def signout(self, ident):
+        self.calls.append(("signout", ident))
+        return {"ok": True}
+
+    def signout_all(self):
+        self.calls.append(("signout_all",))
+        return {"ok": True, "count": 2}
+
+
+class TrustedDevices(unittest.TestCase):
+    def test_the_list_keeps_clean_rows_with_known_times_and_caps_at_25(self):
+        dirty = TRUSTED + [
+            {"id": "bad id"},
+            "x",
+            {"id": "t3", "label": " ", "last_used": "yesterday", "expires": 5},
+        ]
+        got = pp.read_trusted(TrustSource(dirty))
+        self.assertEqual([d["id"] for d in got["devices"]], ["t1", "t2", "t3"])
+        self.assertEqual(
+            got["devices"][2], {"id": "t3", "label": "t3", "last_used": None, "expires": None}
+        )
+        many = [{"id": f"d{i}", "label": "x"} for i in range(30)]
+        out = pp.read_trusted(TrustSource(many))
+        self.assertEqual((len(out["devices"]), out["truncated"]), (25, 5))
+
+    def test_a_failing_source_is_an_error_never_an_empty_list_and_no_method_is_unavailable(self):
+        out = pp.read_trusted(TrustSource(boom=RuntimeError("x")))
+        self.assertTrue(out["error"])
+        self.assertEqual(pp.read_trusted(TrustSource("not a list"))["error"] is None, False)
+        self.assertFalse(pp.read_trusted(object())["available"])
+
+        class Bare:
+            def authorize(self, h, a, k):
+                return "me"
+
+        with self.assertRaises(pp.Refused) as e:
+            handler(Bare(), "trusted")(req())
+        self.assertEqual(e.exception.status, 404)
+
+    def test_the_list_asks_for_the_read_action_and_a_proxied_request_gets_host_only_and_no_rows(
+        self,
+    ):
+        src = TrustSource(TRUSTED)
+        self.assertEqual(len(handler(src, "trusted")(req())["devices"]), 2)
+        self.assertEqual(src.asked, ["lan.read"])
+        for h in PROXIED:
+            out = handler(src, "trusted")(req(headers={h: "192.0.2.7"}))
+            self.assertEqual((out["host_only"], out["devices"]), (True, []))
+
+    def test_sign_out_and_sign_out_all_are_host_only_and_a_forwarded_request_never_reaches_the_provider(
+        self,
+    ):
+        src = TrustSource(TRUSTED)
+        for name, body in (
+            ("signout", {"id": "t1", "confirm": True}),
+            ("signout_all", {"confirm": True}),
+        ):
+            for h in PROXIED:
+                with self.assertRaises(pp.Refused) as e:
+                    handler(src, name)(req(body, headers={h: "192.0.2.7"}))
+                self.assertEqual(e.exception.status, 403, (name, h))
+        self.assertEqual((src.calls, src.asked), ([], []))
+
+    def test_sign_out_needs_a_device_id_and_confirm_true_and_the_signout_action(self):
+        src = TrustSource(TRUSTED)
+        for bad in (
+            {},
+            {"id": "t1"},
+            {"id": "t1", "confirm": "yes"},
+            {"id": "../x", "confirm": True},
+        ):
+            with self.assertRaises(ValueError):
+                handler(src, "signout")(req(bad))
+        for bad in ({}, {"confirm": 1}):
+            with self.assertRaises(ValueError):
+                handler(src, "signout_all")(req(bad))
+        self.assertEqual(src.calls, [])
+        self.assertEqual(handler(src, "signout")(req({"id": "t1", "confirm": True})), {"ok": True})
+        self.assertEqual(
+            handler(src, "signout_all")(req({"confirm": True})), {"ok": True, "count": 2}
+        )
+        self.assertEqual(src.calls, [("signout", "t1"), ("signout_all",)])
+        self.assertEqual(set(src.asked[-2:]), {"lan.signout"})
+        with self.assertRaises(PermissionError):
+            handler(TrustSource(allow=False), "signout_all")(req({"confirm": True}))
+
+    def test_a_missing_method_is_a_501(self):
+        class Bare:
+            def authorize(self, h, a, k):
+                return "me"
+
+        for name, body in (
+            ("signout", {"id": "t1", "confirm": True}),
+            ("signout_all", {"confirm": True}),
+        ):
+            with self.assertRaises(pp.Refused) as e:
+                handler(Bare(), name)(req(body))
+            self.assertEqual(e.exception.status, 501)
+
+
 if __name__ == "__main__":
     unittest.main()
