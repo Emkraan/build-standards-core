@@ -85,6 +85,45 @@ curl --cacert <tls dir>/ca.crt https://<dns name>:9123/health
 curl https://<dns name>:9123/health   # must fail the certificate check
 ```
 
+## 4a. Let the core own the edge (rules hermes-api-access.9 and 11.1)
+
+```bash
+python3 hermes/phone_access.py install --dir <tls dir> --label <service name you choose> \
+  [--replace-label <older service>] [--override-file <KEY=value lines>] [--no-load]
+```
+
+Writes the service definition (starts at login and after a reboot, restarts when it dies), stages the
+key only when missing, removes any older service named with `--replace-label`, waits for an unloading
+agent to be gone, loads the new one and exits 1 when it is not loaded at the end. Run it again at any
+time: an unchanged definition that is loaded and running is left alone. `--no-load` writes the file
+only. The service name is a value you choose, the core holds none.
+
+The edge also answers the public trust page on its own ports, so a phone installs the certificate with
+no terminal step (rule hermes-api-access.11.3). `--trust-port` (default 9124, 0 turns it off) is plain
+http and serves only the page and the authority certificate, and redirects anything else to https on
+the host the client typed. The same two paths answer on the https port without a key. Every other
+path forwards as before.
+
+```bash
+curl http://<address>:9124/lan-trust                 # the page, no key
+curl -O http://<address>:9124/lan-trust/ca.crt       # the public authority certificate only
+```
+
+## 4b. Read the real state (rules hermes-api-access.11.1 and 11.2)
+
+```bash
+python3 hermes/phone_access.py status --dir <tls dir> --label <service name> \
+  --address <address the page offers> [--address ...]
+```
+
+Prints JSON read now from the platform's service manager, the listeners and the certificate files:
+`service` (`loaded`, `running`, `pid`, `port_open`, `trust_port_open`, each null when it cannot be read)
+and `certificate` (`ok`, `reasons`, `server_expires`, `ca_expires`, `names`, `ips`, `ca_fingerprint`,
+`uncovered`). `ok` is false for an unreadable file, an expired certificate, or an address the certificate
+does not cover. Exit 1 when the certificate is not ok or the service is not loaded or not running.
+A consumer's provider calls this to fill `https`, `server_expires` and `ca_fingerprint` of its
+ops center `lan()` group, so the page shows the file, not what a script once wrote.
+
 ## 5. Restart the gateway and prove the retired bot is gone (rule hermes-api-access.8)
 
 After the bot's config blocks, env keys and job delivery targets are removed, restart the gateway
@@ -115,6 +154,6 @@ QR for 60 seconds.
 
 ## Order for a new host
 
-1. `key`, 2. `tls`, 3. restart the gateway, 4. `edge` under the service manager, 5. `plugin`,
+1. `key`, 2. `tls`, 3. restart the gateway, 4. `install` (the edge under the service manager), 5. `plugin`,
 6. restart the gateway again so the plugin loads, 7. `gateway-check`, 8. `plugin --check`,
 9. `pair`.

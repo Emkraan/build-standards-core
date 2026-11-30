@@ -1,12 +1,22 @@
 # Changelog
 
-## 2026-11-30 (v2.76.0, ops-center: the LAN sign in card of Device access)
+## 2026-11-30 (v2.79.0, ops-center: the LAN sign in card of Device access)
 
 - Added: the first card of Device access, `LAN sign-in and https` (issue 395, card 1). It shows whether a LAN login exists and whether https is on with the certificate expiry, an `Open https address` link, one trust QR per address, the five trust steps and the limits that section 22 of the ops center standard requires. It draws only what the provider says. The core holds no password, cookie or key and makes no gate decision.
 - Added: a `lan` group on the phone provider (`lan()` and the action `lan.read`) and `GET /api/phone-access/lan`, which answers a proxied request with the host only note and nothing else. Every value is reduced to a boolean, a plain address or a plain http or https link first. A provider with no `lan` method has no card, so a consumer that does not offer LAN access sees no change.
 - Added: 4 unit tests for the reducer, the missing method, the action and the proxied request, 5 unit tests for the words, and a browser test that checks the card, the QR count, the off state, the host only note and a provider without the group.
 - Docs: DESIGN 12.110.
-- Remaining: Trusted devices with Sign out and Sign out all, the core-run https edge with the trust page, and the render tests against the capture of issue 395.
+- Remaining: Trusted devices with Sign out and Sign out all, and the render tests against the capture of issue 395. The core-run https edge landed in v2.78.0.
+
+## 2026-11-30 (v2.78.0, hermes: the core runs the phone edge and serves the trust page)
+
+- Added: `phone_access.py install`, which writes the edge's service definition (starts at login and after a reboot, restarts when it dies), stages the key only when missing, removes older services, waits for an unloading agent, loads the new one and exits 1 when it is not loaded. Run again it leaves an unchanged, running service alone. The service name, the older names and an override file of KEY=value lines are parameters, so the core names no consumer. Rules hermes-api-access.9 and 11.1.
+- Added: `phone_access.py status`, which prints the service state from the platform's service manager and the listeners (null when it cannot be read) and the certificate as it is on disk now: expiry, the names and addresses it covers, the authority SHA-256 fingerprint and any address it does not cover. An unreadable file, an expired certificate or an uncovered address reads as not ok. Rule hermes-api-access.11.2.
+- Added: the public trust page and the authority certificate, on a plain http `--trust-port` (default 9124) and on the https port without a key. The page has the fingerprint, the iPhone steps (install the profile, then switch trust on) and the Android steps, and one link per address with the default route first. Only the public certificate is ever read, by a fixed name. Plain http redirects every other path to https on the host the client typed and refuses a name the certificate lacks. Every other path on the https port forwards as before. Rule hermes-api-access.11.3.
+- Added: 15 tests: facts match an independent fingerprint, an uncovered address, a damaged or missing file and an expired certificate read as not ok, the trust page needs no key while another path still does, no key is ever served, the redirect and the refusal, the installer run twice leaves one definition and bounces nothing, a changed port waits for the unload, a failed load exits 1, an older definition is removed, the override merges, the key is staged once and never printed, and the service state reads unknown when the manager cannot be read.
+- Docs: `hermes/api-access-setup.md` sections 4a and 4b.
+- Remaining: the render tests against the capture of issue 395.
+
 
 ## 2026-11-30 (v2.75.1, ops-center: Test, Remove and Send a test alert are host only)
 
