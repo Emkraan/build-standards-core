@@ -260,7 +260,7 @@ function fakeBackend(fx) {
     }
     if (path === '/api/phone-access/pair' && req.method === 'POST') {
       fx.posts.push('pair')
-      return json(res, 200, { link: 'app://pair?code=SECRETCODE123', expires_in: 60 }), true
+      return json(res, 200, { link: 'app://pair?code=SECRETCODE123', expires_in: fx.expiresIn || 60 }), true
     }
     if (path === '/api/phone-access/connection/code' && req.method === 'POST') {
       let raw = ''
@@ -273,6 +273,18 @@ function fakeBackend(fx) {
         json(res, 200, { link: 'app://connect?key=SECRETKEY456', address, expires_in: 60 })
       })
       return true
+    }
+    if (path === '/api/phone-access/pair/status') {
+      const next = Array.isArray(fx.pairStates) && fx.pairStates.length > 1 ? fx.pairStates.shift() : (fx.pairStates || [{ state: 'waiting' }])[0]
+      return json(res, 200, next), true
+    }
+    if (path === '/api/phone-access/pair/cancel' && req.method === 'POST') {
+      fx.posts.push('cancel')
+      return json(res, 200, { ok: true }), true
+    }
+    if (path === '/api/phone-access/test-alert' && req.method === 'POST') {
+      fx.posts.push('test-alert')
+      return json(res, 200, fx.testAlert || { total: 1, sent: 1, failed: [] }), true
     }
     if (path === '/api/phone-access/connection/test' && req.method === 'POST') {
       fx.posts.push('connect-test')
@@ -636,7 +648,7 @@ test('every hub page has the accent chip and the header names a trail, and at ph
 const PHONE = {
   fetched_utc: '2026-11-21T12:00:00Z',
   status: { api_reachable: true, edge_covers_host: true, plugin_pinned: true, plugin_matches_pin: false, only_api_connected: null },
-  devices: [{ id: 'dev-1', name: 'Phone A', paired_at: '2026-11-01T00:00:00Z', last_seen: '2026-11-21T11:00:00Z' }],
+  devices: [{ id: 'dev-1', name: 'Phone A', kind: 'ios', paired_at: '2026-11-01T00:00:00Z', last_seen: '2026-11-21T11:00:00Z' }],
   truncated: 0,
   error: null,
 }
@@ -715,30 +727,82 @@ test('the app connection section reads down, not set up and host only, and a fai
     await visit(s, origin, '/platform/host/devices', 'light', hasText('Pairing only works from the Mac that runs the Ops Center'), 'the host only note')
   })
   await withApp({ ...fixtures(), phone: PHONE }, async (s, origin) => {
-    await visit(s, origin, '/platform/host/devices', 'light', hasText('Paired devices'), 'a provider with no connection group')
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Alerts while the app is closed'), 'a provider with no connection group')
     assert.equal(await s.evaluate(hasText('Mobile app')), false, 'the page is as it was')
   })
 })
 
-test('Device access pairs with a QR that is never text, lists devices, and confirms Remove', { skip, timeout: 150000 }, async () => {
-  const fx = { ...fixtures(), phone: PHONE }
+test('Device access pairs for alerts with a QR that is never text, waits, cancels, lists devices, and confirms Remove', { skip, timeout: 150000 }, async () => {
+  const fx = { ...fixtures(), phone: PHONE, phoneConnection: CONNECTION }
   await withApp(fx, async (s, origin) => {
-    await visit(s, origin, '/platform/host/devices', 'light', hasText('Paired devices') && hasText('Phone A'), 'the page')
+    await visit(s, origin, '/platform/host/devices', 'light', `${hasText('Alerts while the app is closed (1 paired)')} && ${hasText('Phone A')}`, 'the page')
     assert.equal(await s.evaluate(hasText('Not OK')), true, 'a failing check reads Not OK')
     assert.equal(await s.evaluate(hasText('Unknown')), true, 'an unknown check reads Unknown')
-    await s.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Show pairing QR').click(); true`)
+    assert.equal(await s.evaluate(hasText('[ios]')), true, 'the kind shows in brackets')
+    await s.evaluate(pressed('Pair a device for alerts'))
     await s.waitFor(`!!document.querySelector('.pair-qr-img svg')`, 'the QR')
     assert.equal(await s.evaluate(`document.documentElement.outerHTML.includes('SECRETCODE123')`), false, 'the link is nowhere in the page')
-    assert.equal(await s.evaluate(hasText('clears in')), true, 'the countdown shows')
+    assert.equal(await s.evaluate(hasText('Alerts pairing code, hides in')), true, 'the label names the code and the countdown')
+    assert.equal(await s.evaluate(hasText('Settings, Notifications, Alerts When the app Is Closed, then scan')), true, 'the scan line names the scanner')
+    assert.equal(await s.evaluate(hasText('Waiting for the phone to scan the code.')), true, 'the waiting message shows')
+    assert.equal(await s.evaluate(hasText('New pairing code')), true, 'the button reads New pairing code while waiting')
     assert.deepEqual(await axeFindings(s), [], 'no axe violation with the QR up')
-    await s.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Hide now').click(); true`)
+    await s.evaluate(pressed('Cancel pairing'))
     await s.waitFor(`!document.querySelector('.pair-qr-img')`, 'the QR clears')
+    assert.equal(await s.evaluate(hasText('Pairing was cancelled.')), true, 'the cancelled message shows')
+    assert.ok(fx.posts.includes('cancel'), JSON.stringify(fx.posts))
     await s.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Remove').click(); true`)
     await s.waitFor(hasText('Remove Phone A?'), 'the confirmation')
     assert.equal(fx.posts.some((p) => p.startsWith('remove')), false, 'nothing is removed before the confirmation')
     await s.evaluate(`[...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Remove').pop().click(); true`)
     await s.waitFor(hasText('Device removed.'), 'the removal')
     assert.ok(fx.posts.includes('remove {"id":"dev-1","confirm":true}'), JSON.stringify(fx.posts))
+  })
+})
+
+test('the alert pairing reads paired, failed and expired from the provider and the clock', { skip, timeout: 150000 }, async () => {
+  const paired = { ...fixtures(), phone: PHONE, phoneConnection: CONNECTION, pairStates: [{ state: 'waiting' }, { state: 'paired' }] }
+  await withApp(paired, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Pair a device for alerts'), 'the page')
+    await s.evaluate(pressed('Pair a device for alerts'))
+    await s.waitFor(hasText('The device is paired.'), 'the paired message', 20000)
+    assert.equal(await s.evaluate(`!!document.querySelector('.pair-qr-img')`), false, 'the QR is gone once paired')
+  })
+  const failed = { ...fixtures(), phone: PHONE, phoneConnection: CONNECTION, pairStates: [{ state: 'failed', detail: 'the relay refused the code' }] }
+  await withApp(failed, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Pair a device for alerts'), 'the page')
+    await s.evaluate(pressed('Pair a device for alerts'))
+    await s.waitFor(hasText('Pairing failed: the relay refused the code'), 'the failed message', 20000)
+  })
+  await withApp({ ...fixtures(), phone: PHONE, phoneConnection: CONNECTION, expiresIn: 2 }, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Pair a device for alerts'), 'the page')
+    await s.evaluate(pressed('Pair a device for alerts'))
+    await s.waitFor(hasText('The code expired. Press New pairing code to try again.'), 'the expired message', 15000)
+    assert.equal(await s.evaluate(`!!document.querySelector('.pair-qr-img')`), false, 'the QR is gone once expired')
+  })
+})
+
+test('a test alert goes to every device behind a confirmation and names what failed, and pairing is off while the plugin is not ready', { skip, timeout: 150000 }, async () => {
+  const fx = { ...fixtures(), phone: PHONE, testAlert: { total: 2, sent: 1, failed: [{ id: 'dev-1', detail: 'device offline' }] } }
+  await withApp(fx, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Send a test alert'), 'the page')
+    await s.evaluate(pressed('Send a test alert'))
+    await s.waitFor(hasText('Send a test alert to 1 device?'), 'the confirmation')
+    assert.equal(fx.posts.includes('test-alert'), false, 'nothing is sent before the confirmation')
+    await s.evaluate(pressed('Send test alert'))
+    await s.waitFor(hasText('Test alert delivered to 1 of 2 devices. Failed: Phone A (device offline).'), 'the delivery result')
+  })
+  const off = { ...CONNECTION, connection: { ...CONNECTION.connection, alerts: 'not_enabled' } }
+  await withApp({ ...fixtures(), phone: PHONE, phoneConnection: off }, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Pairing is off until the push plugin'), 'the off hint')
+    assert.equal(await s.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Pair a device for alerts').disabled`), true, 'no pairing while the plugin is not enabled')
+  })
+  await withApp({ ...fixtures(), phone: { ...PHONE, devices: [] } }, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Alerts while the app is closed (0 paired)'), 'no devices')
+    assert.equal(await s.evaluate(hasText('Send a test alert')), false, 'no test alert with nothing paired')
+  })
+  await withApp({ ...fixtures(), phone: { ...PHONE, devices: [], error: 'the phone access source failed (RuntimeError)' } }, async (s, origin) => {
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Alerts while the app is closed [the phone access source failed (RuntimeError)]'), 'the error in brackets')
   })
 })
 

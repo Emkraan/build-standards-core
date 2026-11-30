@@ -12,8 +12,10 @@ Notes:   Opt in: with no provider (`OPSCENTER_PHONE_PROVIDER` unset) there are n
 
 Provider (`path/to/file.py:ClassName`), every method optional, a missing one is the null default:
          status() -> {api_reachable, edge_covers_host, plugin_pinned, plugin_matches_pin, only_api_connected}   each true, false or null (not known)
-         devices() -> [{id, name, paired_at?, last_seen?}]
+         devices() -> [{id, name, kind?, paired_at?, last_seen?}]
          pair() -> {link}                                   one time link, a string
+         pair_status() -> {state, detail?}                  state is waiting, paired, expired, failed, cancelled or idle
+         pair_cancel() -> {ok}                              ends a pairing that is waiting for the phone
          test(device_id) -> {ok, detail?}
          remove(device_id) -> {ok}
          authorize(headers, action, key) -> actor | falsy   actions phone.read, phone.pair, phone.test, phone.remove, host.read, host.connect, host.test
@@ -29,9 +31,12 @@ Routes:  GET  /api/phone-access           {fetched_utc, status, devices, truncat
          POST /api/phone-access/connection/code  {address} -> {link, address, expires_in: 60}  loopback only, 403 otherwise
          POST /api/phone-access/connection/test  {} -> {ok, detail}                            loopback only, 403 otherwise
          POST /api/phone-access/pair      {link, expires_in: 60}                      loopback only, 403 otherwise
+         GET  /api/phone-access/pair/status  {state, detail?}   state is null when the provider cannot say
+         POST /api/phone-access/pair/cancel  {ok}               loopback only, 403 otherwise
+         POST /api/phone-access/test-alert   {confirm: true} -> {total, sent, failed: [{id, detail}]}   a test to every listed device
          POST /api/phone-access/test      {id, confirm: true} -> {ok, detail}
          POST /api/phone-access/remove    {id, confirm: true} -> {ok}
-API:     read(provider)  read_connection(provider)  register(registry, provider)
+API:     read(provider)  read_connection(provider)  read_pair_status(provider)  register(registry, provider)
 """
 
 from __future__ import annotations
@@ -54,6 +59,7 @@ STATUS_KEYS = (
     "only_api_connected",
 )
 PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-real-ip", "forwarded", "via")
+PAIR_STATES = ("waiting", "paired", "expired", "failed", "cancelled", "idle")
 MAX_ADDRESSES = 8
 ADDRESS_PATTERN = re.compile(r"^[A-Za-z0-9._:\[\]-]{1,80}$")
 CONNECTION_STATES = ("not_setup", "running", "down")
@@ -81,7 +87,7 @@ def _tri(v):
 def _device(d):
     if not isinstance(d, dict) or not ID_PATTERN.match(str(d.get("id", ""))):
         return None
-    return {k: (_text(d.get(k)) or None) for k in ("name", "paired_at", "last_seen")} | {
+    return {k: (_text(d.get(k)) or None) for k in ("name", "kind", "paired_at", "last_seen")} | {
         "id": str(d["id"])
     }
 
@@ -162,6 +168,25 @@ def read_connection(provider):
     return out
 
 
+def read_pair_status(provider):
+    """Where the pairing in progress stands. A provider that cannot say gives state None, and a failing one is a failed state with its reason."""
+    fn = op.method(provider, "pair_status")
+    if not fn:
+        return {"state": None}
+    try:
+        got = fn()
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "state": "failed",
+            "detail": _text(f"the pairing source failed ({type(exc).__name__})"),
+        }
+    got = got if isinstance(got, dict) else {}
+    out = {"state": got.get("state") if got.get("state") in PAIR_STATES else None}
+    if got.get("detail"):
+        out["detail"] = _text(got["detail"])
+    return out
+
+
 def loopback_only(headers):
     """The pairing link goes only to a client on the loopback itself. A forwarding header means a proxy relayed the request, so refuse it."""
     low = {str(k).lower() for k in (headers or {})}
@@ -203,6 +228,43 @@ def register(r, provider):
         except Refused:
             return {"fetched_utc": _now(), "host_only": True, "connection": None, "error": None}
         return read_connection(provider)
+
+    def pair_status(q):
+        op.actor_of(q.headers, provider, "phone.read")
+        return read_pair_status(provider)
+
+    def pair_cancel(q):
+        loopback_only(q.headers)
+        op.actor_of(q.headers, provider, "phone.pair")
+        fn = op.method(provider, "pair_cancel")
+        if not fn:
+            raise Refused("the provider has no pair_cancel method", 501)
+        got = fn()
+        return {"ok": bool(got.get("ok")) if isinstance(got, dict) else bool(got)}
+
+    def test_alert(q):
+        op.actor_of(q.headers, provider, "phone.test")
+        if (q.payload() or {}).get("confirm") is not True:
+            raise ValueError("confirm must be true")
+        devices, test = op.method(provider, "devices"), op.method(provider, "test")
+        if not devices or not test:
+            raise Refused("the provider cannot list devices and test them", 501)
+        rows = devices()
+        if not isinstance(rows, list):
+            raise TypeError("the devices source did not return a list")
+        sent, failed = 0, []
+        for dev in [d for d in (_device(x) for x in rows) if d][:MAX_DEVICES]:
+            try:
+                got = test(dev["id"])
+                ok = bool(got.get("ok")) if isinstance(got, dict) else bool(got)
+                detail = _text(got.get("detail")) if isinstance(got, dict) else ""
+            except Exception as exc:  # noqa: BLE001
+                ok, detail = False, _text(f"the test failed ({type(exc).__name__})")
+            if ok:
+                sent += 1
+            else:
+                failed.append({"id": dev["id"], "detail": detail or None})
+        return {"total": sent + len(failed), "sent": sent, "failed": failed}
 
     def connect(q):
         loopback_only(q.headers)
@@ -259,3 +321,6 @@ def register(r, provider):
     r.add(
         "POST", "/api/phone-access/connection/test", connect_test, name="phone_pairing.connect_test"
     )
+    r.add("GET", "/api/phone-access/pair/status", pair_status, name="phone_pairing.pair_status")
+    r.add("POST", "/api/phone-access/pair/cancel", pair_cancel, name="phone_pairing.pair_cancel")
+    r.add("POST", "/api/phone-access/test-alert", test_alert, name="phone_pairing.test_alert")

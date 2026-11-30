@@ -237,5 +237,119 @@ class Connection(unittest.TestCase):
         self.assertEqual(handler(Source(), "get")(req())["status"]["api_reachable"], True)
 
 
+class Alerts:
+    """A provider for the notifications group: pairing states, cancel, and a test that can fail for one device."""
+
+    def __init__(self, state=None, devices=None, fail=()):
+        self.state, self.devs, self.fail, self.calls, self.asked = (
+            state,
+            devices or [],
+            fail,
+            [],
+            [],
+        )
+
+    def authorize(self, headers, action, key):
+        self.asked.append(action)
+        return "me"
+
+    def devices(self):
+        return self.devs
+
+    def pair_status(self):
+        if isinstance(self.state, Exception):
+            raise self.state
+        return self.state
+
+    def pair_cancel(self):
+        self.calls.append("cancel")
+        return {"ok": True}
+
+    def test(self, ident):
+        self.calls.append(("test", ident))
+        if ident in self.fail:
+            raise RuntimeError("no route to the device")
+        return {"ok": ident != "d3", "detail": "sent" if ident != "d3" else "device offline"}
+
+
+TWO = [{"id": "d1", "name": "Phone A", "kind": " ios "}, {"id": "d2", "name": "Phone B"}]
+
+
+class AlertPairing(unittest.TestCase):
+    def test_a_device_keeps_its_kind(self):
+        out = pp.read(Source(TWO))
+        self.assertEqual([d["kind"] for d in out["devices"]], ["ios", None])
+
+    def test_the_pairing_state_is_one_of_the_known_words_or_unknown(self):
+        for word in pp.PAIR_STATES:
+            self.assertEqual(pp.read_pair_status(Alerts({"state": word}))["state"], word)
+        self.assertIsNone(pp.read_pair_status(Alerts({"state": "weird"}))["state"])
+        self.assertIsNone(pp.read_pair_status(Alerts("not a dict"))["state"])
+        self.assertEqual(
+            pp.read_pair_status(Alerts({"state": "failed", "detail": " no  code "}))["detail"],
+            "no code",
+        )
+
+    def test_a_provider_that_cannot_say_gives_unknown_and_a_failing_one_is_failed(self):
+        self.assertEqual(pp.read_pair_status(Source()), {"state": None})
+        out = pp.read_pair_status(Alerts(RuntimeError("x")))
+        self.assertEqual(out["state"], "failed")
+        self.assertTrue(out["detail"])
+
+    def test_the_status_route_needs_the_read_action(self):
+        src = Alerts({"state": "waiting"})
+        self.assertEqual(handler(src, "pair_status")(req())["state"], "waiting")
+        self.assertEqual(src.asked, ["phone.read"])
+
+    def test_cancel_is_host_only_and_a_proxied_request_gets_403_before_the_provider(self):
+        src = Alerts()
+        cancel = handler(src, "pair_cancel")
+        self.assertEqual(cancel(req()), {"ok": True})
+        for h in PROXIED:
+            with self.assertRaises(pp.Refused) as e:
+                cancel(req(headers={h: "192.0.2.7"}))
+            self.assertEqual(e.exception.status, 403)
+        self.assertEqual(src.calls, ["cancel"])
+
+    def test_cancel_without_a_provider_method_is_a_501(self):
+        with self.assertRaises(pp.Refused) as e:
+            handler(Source(), "pair_cancel")(req())
+        self.assertEqual(e.exception.status, 501)
+
+    def test_a_test_alert_goes_to_every_device_and_counts_what_failed(self):
+        src = Alerts(devices=[{"id": "d1"}, {"id": "d2"}, {"id": "d3"}], fail=("d2",))
+        out = handler(src, "test_alert")(req({"confirm": True}))
+        self.assertEqual((out["total"], out["sent"]), (3, 1))
+        self.assertEqual(
+            {f["id"]: f["detail"] for f in out["failed"]},
+            {"d2": "the test failed (RuntimeError)", "d3": "device offline"},
+        )
+        self.assertEqual(src.calls, [("test", "d1"), ("test", "d2"), ("test", "d3")])
+
+    def test_a_test_alert_needs_confirm_true_and_the_test_action(self):
+        src = Alerts(devices=TWO)
+        for bad in ({}, {"confirm": "yes"}, {"confirm": False}):
+            with self.assertRaises(ValueError):
+                handler(src, "test_alert")(req(bad))
+        self.assertEqual(src.calls, [], "nothing was sent")
+        handler(src, "test_alert")(req({"confirm": True}))
+        self.assertEqual(set(src.asked), {"phone.test"})
+
+    def test_a_test_alert_with_no_devices_is_zero_of_zero_and_a_missing_method_is_a_501(self):
+        out = handler(Alerts(devices=[]), "test_alert")(req({"confirm": True}))
+        self.assertEqual((out["total"], out["sent"], out["failed"]), (0, 0, []))
+
+        class NoTest:
+            def authorize(self, h, a, k):
+                return "me"
+
+            def devices(self):
+                return TWO
+
+        with self.assertRaises(pp.Refused) as e:
+            handler(NoTest(), "test_alert")(req({"confirm": True}))
+        self.assertEqual(e.exception.status, 501)
+
+
 if __name__ == "__main__":
     unittest.main()
