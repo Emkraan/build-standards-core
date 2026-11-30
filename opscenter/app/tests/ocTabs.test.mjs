@@ -624,10 +624,17 @@ const PHONE = {
   error: null,
 }
 
+test('the old Device access link redirects to the new one and keeps the query string', { skip, timeout: 120000 }, async () => {
+  await withApp({ ...fixtures(), phone: null }, async (s, origin) => {
+    await visit(s, origin, '/platform/host/device-access?from=bookmark', 'light', hasText('Device pairing is not set up'), 'the redirect')
+    assert.equal(await s.evaluate('location.hash'), '#/platform/host/devices?from=bookmark', 'the new address keeps the query string')
+  })
+})
+
 test('Device access shows the setup steps while no phone provider is configured, in both themes', { skip, timeout: 120000 }, async () => {
   await withApp({ ...fixtures(), phone: null }, async (s, origin) => {
     for (const theme of ['light', 'dark']) {
-      await visit(s, origin, '/platform/host/device-access', theme, hasText('Device pairing is not set up'), 'the setup steps')
+      await visit(s, origin, '/platform/host/devices', theme, hasText('Device pairing is not set up'), 'the setup steps')
       assert.equal(await s.evaluate(hasText('hermes/phone_access.py plugin')), true, 'the steps name the installer')
       assert.deepEqual(await axeFindings(s), [], `${theme}: no axe violation`)
     }
@@ -637,7 +644,7 @@ test('Device access shows the setup steps while no phone provider is configured,
 test('Device access pairs with a QR that is never text, lists devices, and confirms Remove', { skip, timeout: 150000 }, async () => {
   const fx = { ...fixtures(), phone: PHONE }
   await withApp(fx, async (s, origin) => {
-    await visit(s, origin, '/platform/host/device-access', 'light', hasText('Paired devices') && hasText('Phone A'), 'the page')
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('Paired devices') && hasText('Phone A'), 'the page')
     assert.equal(await s.evaluate(hasText('Not OK')), true, 'a failing check reads Not OK')
     assert.equal(await s.evaluate(hasText('Unknown')), true, 'an unknown check reads Unknown')
     await s.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Show pairing QR').click(); true`)

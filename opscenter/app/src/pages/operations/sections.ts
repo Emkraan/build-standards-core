@@ -18,7 +18,7 @@ const AUTOMATION = [
 // Host and access: the engine the agents run on. The pairing and device screens join it as items of this section.
 const HOST = [
   { key: 'hermes', label: 'Hermes' },
-  { key: 'device-access', label: 'Device access' },
+  { key: 'devices', label: 'Device access' },
   { key: 'status-files', label: 'Status files' },
 ]
 const COST = [

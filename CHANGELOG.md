@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-30 (v2.71.0, ops-center: Device access moves to the devices slug)
+
+- Changed: the Device access item of Host and access is now `/platform/host/devices`, the slug the reference ops center uses, so links and bookmarks match. The old `/platform/host/device-access` redirects to it and keeps its query string and hash (`renamedItem` in `routes.ts`, layout rule 9).
+- Added: a unit test for the redirect and for the hub listing the new key only, and a browser test that follows the old link and checks the new address and the query string. Both fail with the rename map emptied.
+- Docs: DESIGN 12.77 names the new slug and the redirect.
+- Remaining: the app connection section (a second QR, its own provider action group) and the notifications section parity of issue 376 are separate changes.
+
 ## 2026-11-25 (v2.70.0, ops-center: the lanes suite starts its slow check scripts together)
 
 - Changed: `opscenter/lanes/checkrun.py` registers the check scripts that the review lane, core merge lane, sync lane, destroy follow-up and auto-fix wrapper tests launch, and `tests/test_opscenter_lanes.py` starts them all once every module is loaded. They run slowest first, beside the in-process tests, and each wrapper reads the finished result of its own command. The full run went from 342.6 to 252.7 seconds on one machine at a similar load. Running one module or one test still runs its script inline.

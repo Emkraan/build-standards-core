@@ -100,6 +100,23 @@ test('every old route redirects and keeps its tab, query string and hash', () =>
   assert.equal(r('/reviews'), null)
 })
 
+test('a renamed hub item redirects with its query string and hash, and nothing else does', () => {
+  assert.equal(routes.renamedItem('host', 'device-access'), '/platform/host/devices')
+  assert.equal(routes.renamedItem('host', 'device-access', '?a=1', '#pair'), '/platform/host/devices?a=1#pair')
+  assert.equal(routes.renamedItem('host', 'devices'), null)
+  assert.equal(routes.renamedItem('automation', 'device-access'), null)
+  assert.equal(routes.renamedItem('host', undefined), null)
+  assert.equal(routes.renamedItem(undefined, undefined), null)
+})
+
+test('the renamed item lands on a real item and the old key is gone from the hub', () => {
+  const secs = sections.operationsSections(builds, problems)
+  const host = secs.find((s) => s.key === 'host')
+  assert.ok(host.items.some((i) => i.key === 'devices'), 'the hub lists devices')
+  assert.ok(!host.items.some((i) => i.key === 'device-access'), 'the old key is not listed')
+  assert.equal(kit.resolveHubRoute('/platform', secs, 'host', 'devices').kind, 'item')
+})
+
 test('an old route ends on an item or the overview within one more hop, with its query string', () => {
   const secs = sections.operationsSections(builds, problems)
   for (const [path, search] of [['/builds', '?a=1'], ['/core', '?a=1'], ['/infra', '?a=1'], ['/infra/spend', '?a=1'], ['/infra/jobs', '?a=1'], ['/infra/ci', '?a=1'], ['/infra/live', '?a=1'], ['/infra/github', '?a=1']]) {
