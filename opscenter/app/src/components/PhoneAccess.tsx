@@ -3,9 +3,12 @@
 // setup steps while no phone provider is configured. The link is held only long enough to draw the QR: it is never kept in state, stored,
 // logged or put in a URL, and the QR clears when the time is up or the page goes away.
 import { Alert, Button, Card, CardHead, EmptyState, Pill, Skeleton, useConfirm } from '@kit'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import type { PhoneStatus } from '../lib/data'
 import { postPhonePair, postPhoneRemove, postPhoneTest, relTime, usePhoneAccess } from '../lib/data'
+import { INSTALL_STEP } from '../lib/phoneConnection'
+import PhoneConnection from './PhoneConnection'
+import { usePairQr } from './usePairQr'
 
 const CHECKS: { key: keyof PhoneStatus; label: string }[] = [
   { key: 'api_reachable', label: 'API server reachable' },
@@ -16,47 +19,21 @@ const CHECKS: { key: keyof PhoneStatus; label: string }[] = [
 ]
 
 export const SETUP_STEPS = [
-  'Install the push plugin from its pinned commit: python3 hermes/phone_access.py plugin',
+  INSTALL_STEP,
   'Stage the API server key once and create the private certificate authority and the edge certificate (hermes/api-access-setup.md).',
   'Set OPSCENTER_PHONE_PROVIDER to a provider file for the plugin (opscenter/DESIGN.md 12.77), then reload this page.',
 ]
 
 function QrPair() {
-  const [svg, setSvg] = useState<string | null>(null)
-  const [left, setLeft] = useState(0)
+  const { svg, left, show, clear } = usePairQr()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const timer = useRef<number | null>(null)
-  const clear = () => {
-    if (timer.current) window.clearInterval(timer.current)
-    timer.current = null
-    setSvg(null)
-    setLeft(0)
-  }
-  useEffect(() => () => {
-    if (timer.current) window.clearInterval(timer.current)
-  }, [])
   const pair = async () => {
     setBusy(true)
     setErr('')
     try {
       const { link, expires_in } = await postPhonePair()
-      const { default: qrcode } = await import('qrcode-generator')
-      const qr = qrcode(0, 'M')
-      qr.addData(link)
-      qr.make()
-      setSvg(qr.createSvgTag({ cellSize: 5, margin: 4, scalable: true }))
-      setLeft(expires_in)
-      if (timer.current) window.clearInterval(timer.current)
-      timer.current = window.setInterval(() => {
-        setLeft((n) => {
-          if (n <= 1) {
-            window.setTimeout(clear, 0)
-            return 0
-          }
-          return n - 1
-        })
-      }, 1000)
+      await show(link, expires_in)
     } catch (e) {
       setErr(String(e).replace(/^Error: /, ''))
     } finally {
@@ -146,6 +123,7 @@ export default function PhoneAccess() {
   return (
     <div className="infra-stack">
       {data.error && <Alert tone="danger">{data.error}. This is not the same as nothing being paired.</Alert>}
+      <PhoneConnection />
       <Status status={data.status} />
       <QrPair />
       <Card>

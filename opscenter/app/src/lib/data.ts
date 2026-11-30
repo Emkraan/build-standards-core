@@ -3008,6 +3008,33 @@ export const postPhonePair = () => jiraPost<{ link: string; expires_in: number }
 export const postPhoneTest = (id: string) => jiraPost<{ ok: boolean; detail?: string }>('api/phone-access/test', { id, confirm: true })
 export const postPhoneRemove = (id: string) => jiraPost<{ ok: boolean }>('api/phone-access/remove', { id, confirm: true })
 
+// The app connection section (the host connection group of the provider, DESIGN.md 12.108). Its own routes, loopback only.
+export type PhoneConnectionState = 'not_setup' | 'running' | 'down'
+export type PhoneAlertState = 'not_installed' | 'not_enabled' | 'not_pinned' | 'ready'
+export interface PhoneConnectionInfo {
+  name: string | null
+  state: PhoneConnectionState
+  api_up: boolean | null
+  front_up: boolean | null
+  front_port: number | null
+  alerts: PhoneAlertState | null
+  alerts_plugin: string | null
+  addresses: string[]
+}
+export type PhoneConnection =
+  | { available: false }
+  | { available: true; fetched_utc: string; host_only: boolean; connection: PhoneConnectionInfo | null; error: string | null }
+// A 404 (no provider) or a 403 (the provider does not authorise the host group) means the section does not exist for this consumer.
+export const usePhoneConnection = createLiveStore<PhoneConnection>(async () => {
+  const res = await fetch(`${BASE}api/phone-access/connection`, { cache: 'no-cache' })
+  if (res.status === 404 || res.status === 403) return { available: false }
+  if (!res.ok && res.status !== 502) throw new Error(`api/phone-access/connection -> ${res.status}`)
+  return { available: true, ...((await res.json()) as Omit<Extract<PhoneConnection, { available: true }>, 'available'>) }
+}, 30_000)
+/** The one time app connection link for one address. It lives only in the memory of the caller. */
+export const postPhoneConnect = (address: string) => jiraPost<{ link: string; address: string; expires_in: number }>('api/phone-access/connection/code', { address })
+export const postPhoneConnectTest = () => jiraPost<{ ok: boolean; detail?: string }>('api/phone-access/connection/test', {})
+
 // ---- Change approvals with a live write switch (server/modules/change_approvals.py, DESIGN.md 12.96) ----
 export interface ApprovalDecision {
   key: string

@@ -111,5 +111,131 @@ class Pairing(unittest.TestCase):
         self.assertEqual(e.exception.status, 501)
 
 
+class Host:
+    """A provider for the host connection group only. It records the actions it was asked to authorise."""
+
+    def __init__(self, conn=None, allow=True, boom=None):
+        self.conn, self.allow, self.boom, self.asked, self.codes = conn, allow, boom, [], []
+
+    def authorize(self, headers, action, key):
+        self.asked.append(action)
+        return "me" if self.allow else None
+
+    def connection(self):
+        if self.boom:
+            raise self.boom
+        return self.conn
+
+    def connect(self, address):
+        self.codes.append(address)
+        return {"link": "app://connect?key=SECRET"}
+
+    def connect_test(self):
+        return {"ok": True, "detail": "reached from the phone network"}
+
+
+RUNNING = {
+    "state": "running",
+    "api_up": True,
+    "front_up": True,
+    "front_port": 8443,
+    "alerts": "ready",
+    "alerts_plugin": "push-plugin",
+    "addresses": ["host.example.test", "192.0.2.10"],
+}
+PROXIED = ("X-Forwarded-For", "x-real-ip", "Forwarded", "Via")
+
+
+class Connection(unittest.TestCase):
+    def test_the_answer_keeps_known_words_and_clean_addresses_only(self):
+        dirty = dict(
+            RUNNING,
+            state="weird",
+            alerts="nope",
+            front_port=70000,
+            addresses=["ok.test", "ok.test", "bad address", 5, "x" * 90],
+        )
+        got = pp.read_connection(Host(dirty))["connection"]
+        self.assertEqual((got["state"], got["alerts"], got["front_port"]), ("down", None, None))
+        self.assertEqual(got["addresses"], ["ok.test", "5"])
+        self.assertEqual(pp.read_connection(Host(RUNNING))["connection"]["front_port"], 8443)
+
+    def test_a_provider_with_no_connection_method_adds_nothing(self):
+        out = pp.read_connection(Source())
+        self.assertEqual((out["connection"], out["error"], out["host_only"]), (None, None, False))
+
+    def test_a_failing_connection_source_is_an_error_never_a_quiet_not_set_up(self):
+        out = pp.read_connection(Host(boom=RuntimeError("x")))
+        self.assertTrue(out["error"])
+        self.assertIsNone(out["connection"])
+
+    def test_the_connection_read_gives_a_proxied_request_nothing_but_host_only(self):
+        read = handler(Host(RUNNING), "connection")
+        out = read(req(headers={"X-Forwarded-For": "192.0.2.7"}))
+        self.assertEqual((out["host_only"], out["connection"], out["error"]), (True, None, None))
+        self.assertEqual(read(req())["connection"]["state"], "running")
+
+    def test_the_code_goes_to_the_host_only_with_no_store_and_a_proxied_request_gets_403(self):
+        src = Host(RUNNING)
+        code = handler(src, "connect")
+        status, body, ctype, headers = code(req({"address": "192.0.2.10"}))
+        self.assertEqual(
+            (status, headers["Cache-Control"], src.codes), (200, "no-store", ["192.0.2.10"])
+        )
+        self.assertIn(b'"expires_in": 60', body)
+        self.assertIn(b'"address": "192.0.2.10"', body)
+        for h in PROXIED:
+            with self.assertRaises(pp.Refused) as e:
+                code(req({"address": "192.0.2.10"}, headers={h: "192.0.2.7"}))
+            self.assertEqual(e.exception.status, 403)
+        self.assertEqual(src.codes, ["192.0.2.10"], "a refused request never reached the provider")
+
+    def test_the_test_is_host_only_and_a_proxied_request_gets_403(self):
+        run = handler(Host(RUNNING), "connect_test")
+        self.assertEqual(run(req())["ok"], True)
+        self.assertEqual(run(req())["detail"], "reached from the phone network")
+        for h in PROXIED:
+            with self.assertRaises(pp.Refused) as e:
+                run(req(headers={h: "192.0.2.7"}))
+            self.assertEqual(e.exception.status, 403)
+
+    def test_a_code_needs_a_listed_address_and_a_running_connection(self):
+        code = handler(Host(RUNNING), "connect")
+        for bad in ({}, {"address": ""}, {"address": "other.test"}, {"address": "../x"}):
+            with self.assertRaises(ValueError):
+                code(req(bad))
+        with self.assertRaises(pp.Refused) as e:
+            handler(Host(dict(RUNNING, state="down")), "connect")(req({"address": "192.0.2.10"}))
+        self.assertEqual(e.exception.status, 409)
+
+    def test_the_group_asks_for_its_own_actions_and_is_refused_until_authorised(self):
+        src = Host(RUNNING)
+        handler(src, "connection")(req())
+        handler(src, "connect")(req({"address": "192.0.2.10"}))
+        handler(src, "connect_test")(req())
+        self.assertEqual(src.asked, ["host.read", "host.connect", "host.test"])
+        for name, body in (
+            ("connection", None),
+            ("connect", {"address": "192.0.2.10"}),
+            ("connect_test", None),
+        ):
+            with self.assertRaises(PermissionError):
+                handler(Host(RUNNING, allow=False), name)(req(body))
+
+    def test_missing_methods_are_a_501_and_the_notifications_group_is_unchanged(self):
+        class Bare:
+            def authorize(self, h, a, k):
+                return "me"
+
+            def connection(self):
+                return RUNNING
+
+        for name, body in (("connect", {"address": "192.0.2.10"}), ("connect_test", None)):
+            with self.assertRaises(pp.Refused) as e:
+                handler(Bare(), name)(req(body))
+            self.assertEqual(e.exception.status, 501)
+        self.assertEqual(handler(Source(), "get")(req())["status"]["api_reachable"], True)
+
+
 if __name__ == "__main__":
     unittest.main()
