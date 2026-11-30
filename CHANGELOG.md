@@ -1,6 +1,17 @@
 # Changelog
 
+## 2026-11-30 (v2.80.0, ops-center: the trusted devices card of Device access)
+
+- Added: the second card of Device access, `Trusted devices` (issue 395, card 2). A table of Device, Last used and Trusted until with a `Sign out` per row and `Sign out all` top right, each confirmed, the footnote about the 180 day slide and a new password, and an empty state. The core never sees a token. It draws the rows the provider returns.
+- Added: `trusted()`, `signout(id)` and `signout_all()` on the phone provider, the actions `lan.read` and `lan.signout`, and the routes `GET /api/phone-access/trusted`, `POST /api/phone-access/trusted/signout` and `/trusted/signout-all`. The two sign outs answer 403 to a forwarded request before the provider is asked or called, and need `confirm: true`. A provider with no `trusted` method has no card.
+- Added: 6 unit tests (reducer and caps, failing source, host only list, host only sign outs that never reach the provider, confirm and action, missing methods), 3 node tests for the words and dates, and a browser test that signs one device and then all out through the confirmations.
+- Docs: DESIGN 12.111.
+- Remaining: the render tests against the capture of issue 395. The core-run https edge landed in v2.78.0.
+
+## 2026-11-30 (v2.76.0, ops-center: the LAN sign in card of Device access)
+
 ## 2026-11-30 (v2.79.0, ops-center: the LAN sign in card of Device access)
+
 
 - Added: the first card of Device access, `LAN sign-in and https` (issue 395, card 1). It shows whether a LAN login exists and whether https is on with the certificate expiry, an `Open https address` link, one trust QR per address, the five trust steps and the limits that section 22 of the ops center standard requires. It draws only what the provider says. The core holds no password, cookie or key and makes no gate decision.
 - Added: a `lan` group on the phone provider (`lan()` and the action `lan.read`) and `GET /api/phone-access/lan`, which answers a proxied request with the host only note and nothing else. Every value is reduced to a boolean, a plain address or a plain http or https link first. A provider with no `lan` method has no card, so a consumer that does not offer LAN access sees no change.

@@ -2350,6 +2350,15 @@ The reference ops center opens Device access with a card for the network side: w
 - **Card.** Titled `LAN sign-in and https`, first on the page. An `Open https address` link (`http` while https is off), one line for the login and one for https, and, only when https is on and an address exists, one static QR per address labelled `Trust page on <host>` with five steps: scan and install, open the address and sign in, tick Trust this device, the fingerprint to compare, and the link by name. The trust QR carries a public link only, so it has no timer. The card ends with the limits of section 22, rule 7,: no audit trail from one shared login, a trusted device is a bearer token, and plain http before https is set up.
 - **Not here.** The trusted device list with Sign out and Sign out all (the next change), the core-run https edge and the trust page served on it, and the render tests against the capture of issue 395.
 
+### 12.111 The trusted devices card of Device access (issue 395, card 2)
+
+The second card of the reference view lists the devices that stay signed in over https and lets the owner end one or all. The standard is `standards/local-ops-app.md` section 22, rule 5. This is the drawing half: the consumer keeps the token hash, the 180 day slide, the 25 device cap and the sign out on a new password. The core never sees a token.
+
+- **Provider group.** Part of the lan group: `trusted()` returns `[{id, label, last_used, expires}]` with ISO 8601 times, `signout(id)` ends one and `signout_all()` ends every device. Actions are `lan.read` for the list and `lan.signout` for both sign outs. A row needs a plain id. A label that is empty reads as the id, a time that is not ISO 8601 reads as unknown, and at most 25 rows are kept with the dropped count shown. A provider with no `trusted` method has no card.
+- **Routes.** `GET /api/phone-access/trusted` answers `{host_only: true, devices: []}` and nothing else to a request that carries a forwarding header. `POST /api/phone-access/trusted/signout` and `/trusted/signout-all` answer 403 to a forwarded request before the provider is asked for an actor or called (section 22, rule 6), and need `confirm: true` in the body. A failing list source is an error line, never an empty list.
+- **Card.** `Trusted devices`, with `Sign out all` top right while a device exists. The table columns are Device, Last used (relative time), Trusted until (a date) and a `Sign out` button per row, as in the capture. Each sign out asks first (`Sign out <device>?` and `Sign out every trusted device?`) and a result line says how many devices were signed out. The footnote reads: A new password also signs every device out. Each use extends a device by 180 days. The empty state reads: No trusted devices. Tick Trust this device when signing in over https.
+- **Not here.** The core-run https edge with the trust page, and the render tests against the capture of issue 395.
+
 ### 12.71 Two test rules: wait for transitions, and run a class alone
 
 Two defects in the core's own tests showed up while building 12.70. Neither was a product bug, and each is now a rule the tests enforce.
