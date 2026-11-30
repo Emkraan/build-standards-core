@@ -8,7 +8,12 @@ account value: every machine-only value is a parameter.
                    nothing and exits 1 when the installed plugin differs from the pin
   key              stage the API server flag and a bearer key in the agent env file, only when missing
   tls              create the private certificate authority and the edge certificate, only when missing
-  edge             run the reference TLS edge in front of the loopback API server
+  edge             run the reference TLS edge in front of the loopback API server. It also serves the public
+                   trust page and the authority certificate (rule hermes-api-access.11.3)
+  install          write the edge's service definition, load it and keep it running after a reboot, safe
+                   to run again (rules hermes-api-access.9 and 11.1)
+  status           read the service state and the certificate as they are now, never from a file the
+                   installer wrote (rules hermes-api-access.11.1 and 11.2). Prints JSON
   pair             run the plugin's own pair command on this host (it shows the one-time link as a QR)
   gateway-check    prove the gateway log lists only the API server as connected (rule hermes-api-access.8)
 
@@ -26,9 +31,11 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import html
 import http.client
 import json
 import os
+import plistlib
 import re
 import secrets
 import select
@@ -38,9 +45,12 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 REGISTRY = ROOT / "hermes" / "tools.json"
@@ -331,10 +341,213 @@ def cmd_tls(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---- certificate facts and the trust page (rules hermes-api-access.11.2 and 11.3) -----------------
+
+TRUST_PATH = "/lan-trust"
+CA_PATH = "/lan-trust/ca.crt"
+DEFAULT_PORT = 9123
+DEFAULT_TRUST_PORT = 9124
+
+
+def _openssl_text(*args: str) -> str | None:
+    """The output of one openssl call, or None for any failure: an unreadable file never reads as fine."""
+    try:
+        r = subprocess.run(["openssl", *args], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def _not_after(text: str) -> str | None:
+    m = re.search(r"notAfter=(.+)", text)
+    if not m:
+        return None
+    try:
+        when = datetime.strptime(" ".join(m.group(1).split()), "%b %d %H:%M:%S %Y GMT")
+    except ValueError:
+        return None
+    return when.replace(tzinfo=timezone.utc).strftime("%Y-%m-%d")
+
+
+def _fingerprint(text: str) -> str | None:
+    m = re.search(r"Fingerprint=([0-9A-Fa-f:]{95})\b", text)
+    return m.group(1).upper() if m else None
+
+
+def certificate_facts(tls_dir: Path, addresses: list[str] | None = None) -> dict:
+    """What the certificate files say right now: expiry, the names and addresses it covers, the authority
+    fingerprint. ok is false for an unreadable file, an expired certificate, or an address in
+    `addresses` that the certificate does not cover. Never raises."""
+    out = {
+        "ok": False,
+        "reasons": [],
+        "server_expires": None,
+        "ca_expires": None,
+        "names": [],
+        "ips": [],
+        "ca_fingerprint": None,
+        "uncovered": [],
+    }
+    leaf, ca = tls_dir / "edge.crt", tls_dir / "ca.crt"
+    end = _openssl_text("x509", "-in", str(leaf), "-noout", "-enddate")
+    full = _openssl_text("x509", "-in", str(leaf), "-noout", "-text")
+    ca_end = _openssl_text("x509", "-in", str(ca), "-noout", "-enddate", "-fingerprint", "-sha256")
+    if end is None or full is None:
+        out["reasons"].append("the edge certificate cannot be read")
+    else:
+        out["server_expires"] = _not_after(end)
+        m = re.search(r"Subject Alternative Name:[^\n]*\n\s*([^\n]+)", full)
+        for part in (m.group(1) if m else "").split(","):
+            kind, _, value = part.strip().partition(":")
+            if kind == "DNS" and value:
+                out["names"].append(value)
+            elif kind == "IP Address" and value:
+                out["ips"].append(value)
+        expired = subprocess.run(
+            ["openssl", "x509", "-checkend", "0", "-noout", "-in", str(leaf)], capture_output=True
+        ).returncode
+        if expired != 0:
+            out["reasons"].append("the edge certificate has expired")
+    if ca_end is None:
+        out["reasons"].append("the authority certificate cannot be read")
+    else:
+        out["ca_expires"] = _not_after(ca_end)
+        out["ca_fingerprint"] = _fingerprint(ca_end)
+        if not out["ca_fingerprint"]:
+            out["reasons"].append("the authority fingerprint cannot be read")
+    covered = {x.lower() for x in out["names"]} | set(out["ips"])
+    out["uncovered"] = [a for a in (addresses or []) if a.lower() not in covered]
+    if out["uncovered"]:
+        out["reasons"].append("the certificate does not cover: " + ", ".join(out["uncovered"]))
+    out["ok"] = not out["reasons"] and out["server_expires"] is not None
+    return out
+
+
+def default_route_address() -> str | None:
+    """The address of this host on its default route, found without sending a packet."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))
+            return s.getsockname()[0]
+    except OSError:
+        return None
+
+
+def trust_addresses(facts: dict) -> list[str]:
+    """Every address in the certificate, the default route first, then the other addresses, then names."""
+    first = default_route_address()
+    ips = sorted(facts["ips"], key=lambda ip: (ip != first, ip))
+    return ips + sorted(facts["names"])
+
+
+def trust_page(facts: dict, trust_port: int, edge_port: int) -> bytes:
+    """The public trust page: the authority fingerprint, steps for iPhone and Android and one link per address."""
+    esc = html.escape
+    base = (lambda a: f"http://{a}:{trust_port}{TRUST_PATH}") if trust_port else (
+        lambda a: f"https://{a}:{edge_port}{TRUST_PATH}"
+    )  # fmt: skip
+    links = "".join(
+        f'<li><a href="{esc(base(a))}">{esc(a)}</a></li>' for a in trust_addresses(facts)
+    )
+    fp = esc(facts.get("ca_fingerprint") or "unknown")
+    body = (
+        "<!doctype html><html lang=en><head><meta charset=utf-8>"
+        '<meta name=viewport content="width=device-width,initial-scale=1">'
+        "<title>Trust this host</title></head><body>"
+        "<h1>Trust this host</h1>"
+        f'<p><a href="{CA_PATH}">Download the authority certificate</a> (ca.crt, public).</p>'
+        f"<p>SHA-256 fingerprint to compare after installing: <code>{fp}</code></p>"
+        "<h2>iPhone</h2><ol>"
+        "<li>Open the download, then Settings, Profile Downloaded, and install the profile.</li>"
+        "<li>Switch trust on: Settings, General, About, Certificate Trust Settings, "
+        "then enable full trust for this certificate.</li></ol>"
+        "<h2>Android</h2><ol>"
+        "<li>Open Settings, Security, Encryption and credentials, Install a certificate.</li>"
+        "<li>Choose CA certificate (not VPN and app user certificate) and select the download.</li>"
+        "</ol>"
+        f"<h2>Addresses</h2><p>Use the address your phone can reach.</p><ul>{links}</ul>"
+        "</body></html>"
+    )
+    return body.encode("ascii", "replace")
+
+
+def serve_trust(handler, trust: dict) -> bool:
+    """Answer the two public trust paths on a request handler. True when it answered, so the caller stops.
+    Only the authority's public certificate is ever read, by a fixed name, and never the key."""
+    path = handler.path.split("?", 1)[0]
+    if handler.command not in ("GET", "HEAD") or path not in (TRUST_PATH, CA_PATH):
+        return False
+    d = Path(trust["dir"])
+    if path == CA_PATH:
+        try:
+            data = (d / "ca.crt").read_bytes()
+        except OSError:
+            handler.send_error(404, "no authority certificate")
+            return True
+        if b"BEGIN CERTIFICATE" not in data or b"PRIVATE KEY" in data:
+            handler.send_error(404, "no authority certificate")
+            return True
+        ctype = "application/x-x509-ca-cert"
+        extra = [("Content-Disposition", 'attachment; filename="ca.crt"')]
+    else:
+        data = trust_page(
+            certificate_facts(d), trust.get("trust_port") or 0, trust.get("edge_port") or 0
+        )
+        ctype, extra = "text/html; charset=utf-8", []
+    handler.send_response(200)
+    handler.send_header("Content-Type", ctype)
+    handler.send_header("Content-Length", str(len(data)))
+    handler.send_header("Cache-Control", "no-store")
+    for k, v in extra:
+        handler.send_header(k, v)
+    handler.end_headers()
+    if handler.command != "HEAD":
+        handler.wfile.write(data)
+    return True
+
+
+def make_trust_handler(trust: dict):
+    """The plain http listener: the trust page and the authority certificate, and a redirect to https on the
+    host the client typed for anything else. The sign in and the API are never served over it."""
+
+    class Trust(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        server_version = "edge"
+
+        def log_message(self, format, *args):
+            sys.stderr.write(f"edge-trust: {self.command} {self.path.split('?', 1)[0]}\n")
+
+        def _go(self):
+            if serve_trust(self, trust):
+                return
+            facts = certificate_facts(Path(trust["dir"]))
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
+            if host not in {x.lower() for x in facts["names"]} | set(facts["ips"]):
+                self.send_error(
+                    400, "unknown host"
+                )  # never redirect to a name the certificate lacks
+                return
+            to = f"https://{host}:{trust['edge_port']}{quote(self.path, safe='/?=&%:')}"
+            self.send_response(308)
+            self.send_header("Location", to)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        do_GET = do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = _go
+
+    return Trust
+
+
+def serve_trust_listener(bind: str, port: int, trust: dict) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer((bind, port), make_trust_handler(trust))
+    server.daemon_threads = True
+    return server
+
+
 # ---- edge: the reference TLS front ---------------------------------------------------------------
 
 
-def make_handler(upstream: str):
+def make_handler(upstream: str, trust: dict | None = None):
     parts = urlsplit(upstream)
     host, port = parts.hostname or "127.0.0.1", parts.port or 80
 
@@ -370,6 +583,8 @@ def make_handler(upstream: str):
             up.close()
 
         def _proxy(self):
+            if trust and serve_trust(self, trust):
+                return  # the public trust page needs no key and never reaches the upstream
             if "websocket" in self.headers.get("Upgrade", "").lower():
                 return self._tunnel()
             length = int(self.headers.get("Content-Length") or 0)
@@ -404,8 +619,10 @@ def make_handler(upstream: str):
     return Edge
 
 
-def serve_edge(bind: str, port: int, upstream: str, tls_dir: Path) -> ThreadingHTTPServer:
-    server = ThreadingHTTPServer((bind, port), make_handler(upstream))
+def serve_edge(
+    bind: str, port: int, upstream: str, tls_dir: Path, trust: dict | None = None
+) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer((bind, port), make_handler(upstream, trust))
     server.daemon_threads = True
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -421,11 +638,175 @@ def cmd_edge(args: argparse.Namespace) -> int:
     up = urlsplit(args.upstream)
     if up.hostname not in ("127.0.0.1", "localhost", "::1"):
         raise UsageError("the upstream must be the loopback API server (rule hermes-api-access.1)")
-    server = serve_edge(args.bind, args.port, args.upstream, tls_dir)
+    trust = {"dir": str(tls_dir), "trust_port": args.trust_port, "edge_port": args.port}
+    server = serve_edge(args.bind, args.port, args.upstream, tls_dir, trust)
     print(f"edge listening on {args.bind}:{args.port} for {args.upstream}", flush=True)
+    if args.trust_port:
+        plain = serve_trust_listener(args.bind, args.trust_port, trust)
+        threading.Thread(target=plain.serve_forever, daemon=True).start()
+        print(f"trust page on {args.bind}:{args.trust_port}", flush=True)
     with contextlib.suppress(KeyboardInterrupt):
         server.serve_forever()
     return 0
+
+
+# ---- install and status: the edge as a service the core owns (rules hermes-api-access.9 and 11.1) ----
+
+SERVICE_WAIT = 15.0
+
+
+def launchctl(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["launchctl", *args], capture_output=True, text=True, timeout=60)
+
+
+def _domain() -> str:
+    return f"gui/{os.getuid()}"
+
+
+def service_state(label: str, port: int | None = None, trust_port: int | None = None) -> dict:
+    """The state the platform reports now. None means it cannot be read, never a guess."""
+    out = {"loaded": None, "running": None, "pid": None, "port_open": None, "trust_port_open": None}
+    try:
+        r = launchctl("print", f"{_domain()}/{label}")
+    except (OSError, subprocess.SubprocessError):
+        r = None
+    if r is not None:
+        out["loaded"] = r.returncode == 0
+        if r.returncode == 0:
+            m = re.search(r"\bpid = (\d+)", r.stdout)
+            out["pid"] = int(m.group(1)) if m else None
+            out["running"] = bool(m) or bool(re.search(r"state = running", r.stdout))
+        else:
+            out["running"] = False
+
+    def listening(n):
+        if not n:
+            return None
+        try:
+            with socket.create_connection(("127.0.0.1", n), timeout=2):
+                return True
+        except OSError:
+            return False
+
+    out["port_open"], out["trust_port_open"] = listening(port), listening(trust_port)
+    return out
+
+
+def read_override(path: str | None) -> dict:
+    """KEY=value lines a consumer keeps beside the service. They are merged into the environment, never replaced."""
+    env = {}
+    if path:
+        try:
+            lines = Path(path).expanduser().read_text(encoding="utf8").splitlines()
+        except OSError:
+            lines = []
+        for line in lines:
+            k, sep, v = line.partition("=")
+            if sep and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k.strip()):
+                env[k.strip()] = v.strip()
+    return env
+
+
+def edge_plist(args: argparse.Namespace, log: Path) -> bytes:
+    cmd = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "edge",
+        "--dir", str(Path(args.dir).expanduser().resolve()),
+        "--port", str(args.port),
+        "--trust-port", str(args.trust_port),
+        "--bind", args.bind,
+        "--upstream", args.upstream,
+    ]  # fmt: skip
+    plist = {
+        "Label": args.label,
+        "ProgramArguments": cmd,
+        "RunAtLoad": True,
+        "KeepAlive": True,
+        "ThrottleInterval": 10,
+        "StandardOutPath": str(log),
+        "StandardErrorPath": str(log),
+    }
+    env = read_override(args.override_file)
+    if env:
+        plist["EnvironmentVariables"] = env
+    return plistlib.dumps(plist)
+
+
+def _wait(label: str, want_loaded: bool, wait: float) -> bool:
+    end = time.monotonic() + wait
+    while True:
+        if (launchctl("print", f"{_domain()}/{label}").returncode == 0) == want_loaded:
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.5)
+
+
+def cmd_install(args: argparse.Namespace) -> int:
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{2,100}", args.label):
+        raise UsageError("install needs --label, a reverse DNS style service name you choose")
+    tls_dir = Path(args.dir).expanduser()
+    if not (tls_dir / "edge.crt").is_file():
+        raise UsageError(f"no edge certificate in {tls_dir}: run the tls command first")
+    if urlsplit(args.upstream).hostname not in ("127.0.0.1", "localhost", "::1"):
+        raise UsageError("the upstream must be the loopback API server (rule hermes-api-access.1)")
+    if not args.no_key:
+        cmd_key(argparse.Namespace(env_file=args.env_file, home=args.home))
+    agents = Path(args.agents_dir).expanduser()
+    agents.mkdir(parents=True, exist_ok=True)
+    log = agent_home(args.home) / "logs" / f"{args.label}.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    target = agents / f"{args.label}.plist"
+    for old in args.replace_label:
+        if old == args.label:
+            continue
+        gone = agents / f"{old}.plist"
+        if gone.exists() and not args.no_load:
+            launchctl("bootout", f"{_domain()}/{old}")
+            _wait(old, False, SERVICE_WAIT)
+        if gone.exists():
+            gone.unlink()
+            print(f"older service definition removed: {old}")
+    want = edge_plist(args, log)
+    same = target.is_file() and target.read_bytes() == want
+    if not same:
+        tmp = target.with_suffix(".plist.tmp")
+        tmp.write_bytes(want)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, target)
+    print("service definition " + ("unchanged" if same else "written") + f": {target}")
+    if args.no_load:
+        return 0
+    state = service_state(args.label)
+    if same and state["loaded"] and state["running"]:
+        print("service loaded and running, kept")
+        return 0
+    if state["loaded"]:
+        launchctl("bootout", f"{_domain()}/{args.label}")
+        if not _wait(args.label, False, SERVICE_WAIT):
+            print("error: the old agent did not unload", file=sys.stderr)
+            return 1
+    r = launchctl("bootstrap", _domain(), str(target))
+    if r.returncode != 0 or not _wait(args.label, True, SERVICE_WAIT):
+        print(
+            f"error: the service is not loaded: {(r.stderr or '').strip()[-200:]}", file=sys.stderr
+        )
+        return 1
+    print("service loaded")
+    return 0
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    facts = certificate_facts(Path(args.dir).expanduser(), args.address)
+    svc = service_state(args.label, args.port, args.trust_port) if args.label else None
+    print(
+        json.dumps({"certificate": facts, "service": svc, "trust_port": args.trust_port}, indent=2)
+    )
+    bad = not facts["ok"] or (
+        svc is not None and (svc["loaded"] is False or svc["running"] is False)
+    )
+    return 1 if bad else 0
 
 
 # ---- pair: the plugin's own command --------------------------------------------------------------
@@ -523,7 +904,38 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--port", type=int, default=9123)
     s.add_argument("--bind", default="0.0.0.0")
     s.add_argument("--upstream", default="http://127.0.0.1:8642")
+    s.add_argument(
+        "--trust-port",
+        type=int,
+        default=DEFAULT_TRUST_PORT,
+        help="plain http port for the public trust page, 0 turns it off",
+    )
     s.set_defaults(fn=cmd_edge)
+
+    s = sub.add_parser("install", help="write, load and verify the edge service, safe to repeat")
+    s.add_argument("--dir", required=True, help="the directory of the tls command")
+    s.add_argument("--label", required=True, help="the service name, a value you choose")
+    s.add_argument("--agents-dir", default="~/Library/LaunchAgents")
+    s.add_argument("--port", type=int, default=DEFAULT_PORT)
+    s.add_argument("--trust-port", type=int, default=DEFAULT_TRUST_PORT)
+    s.add_argument("--bind", default="0.0.0.0")
+    s.add_argument("--upstream", default="http://127.0.0.1:8642")
+    s.add_argument("--override-file", help="KEY=value lines merged into the service environment")
+    s.add_argument(
+        "--replace-label", action="append", default=[], help="an older service to remove"
+    )
+    s.add_argument("--env-file")
+    s.add_argument("--no-key", action="store_true", help="do not stage the API key")
+    s.add_argument("--no-load", action="store_true", help="write the definition only")
+    s.set_defaults(fn=cmd_install)
+
+    s = sub.add_parser("status", help="the service and the certificate as they are now, as JSON")
+    s.add_argument("--dir", required=True)
+    s.add_argument("--label", help="the service name, to read its state")
+    s.add_argument("--port", type=int, default=DEFAULT_PORT)
+    s.add_argument("--trust-port", type=int, default=DEFAULT_TRUST_PORT)
+    s.add_argument("--address", action="append", default=[], help="an address the page offers")
+    s.set_defaults(fn=cmd_status)
 
     s = sub.add_parser("pair", help="run the plugin's own pair command")
     pin_args(s)

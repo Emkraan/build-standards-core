@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-30 (v2.78.0, hermes: the core runs the phone edge and serves the trust page)
+
+- Added: `phone_access.py install`, which writes the edge's service definition (starts at login and after a reboot, restarts when it dies), stages the key only when missing, removes older services, waits for an unloading agent, loads the new one and exits 1 when it is not loaded. Run again it leaves an unchanged, running service alone. The service name, the older names and an override file of KEY=value lines are parameters, so the core names no consumer. Rules hermes-api-access.9 and 11.1.
+- Added: `phone_access.py status`, which prints the service state from the platform's service manager and the listeners (null when it cannot be read) and the certificate as it is on disk now: expiry, the names and addresses it covers, the authority SHA-256 fingerprint and any address it does not cover. An unreadable file, an expired certificate or an uncovered address reads as not ok. Rule hermes-api-access.11.2.
+- Added: the public trust page and the authority certificate, on a plain http `--trust-port` (default 9124) and on the https port without a key. The page has the fingerprint, the iPhone steps (install the profile, then switch trust on) and the Android steps, and one link per address with the default route first. Only the public certificate is ever read, by a fixed name. Plain http redirects every other path to https on the host the client typed and refuses a name the certificate lacks. Every other path on the https port forwards as before. Rule hermes-api-access.11.3.
+- Added: 15 tests: facts match an independent fingerprint, an uncovered address, a damaged or missing file and an expired certificate read as not ok, the trust page needs no key while another path still does, no key is ever served, the redirect and the refusal, the installer run twice leaves one definition and bounces nothing, a changed port waits for the unload, a failed load exits 1, an older definition is removed, the override merges, the key is staged once and never printed, and the service state reads unknown when the manager cannot be read.
+- Docs: `hermes/api-access-setup.md` sections 4a and 4b.
+- Remaining: the render tests against the capture of issue 395.
+
 ## 2026-11-30 (v2.75.1, ops-center: Test, Remove and Send a test alert are host only)
 
 - Fixed: `POST /api/phone-access/test`, `/remove` and `/test-alert` answered a request that came through a forwarding proxy, which is what a LAN client looks like. They now answer 403 before the provider is asked for an actor and before it is called, the same as the codes, Cancel and the connection test (`local-ops-app.22.6`). The 2.73.0 entry listed the test alert as host only and the code did not do it.
