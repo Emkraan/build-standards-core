@@ -24,8 +24,8 @@ test('the login line says who can reach the server, and an unknown fact never re
 })
 
 test('the https line names the host and the expiry, says what to run when off, and says unknown when it is', () => {
-  assert.equal(httpsLine(on), 'https is on (host.local). Plain http only redirects. Server certificate until 2027-02-01.')
-  assert.equal(httpsLine({ ...on, dns: null, server_expires: null }), 'https is on. Plain http only redirects. Server certificate until unknown.')
+  assert.equal(httpsLine(on), 'https is on (host.local). Plain http only redirects. Server certificate valid until 2027-02-01.')
+  assert.equal(httpsLine({ ...on, dns: null, server_expires: null }), 'https is on. Plain http only redirects. Server certificate valid until unknown.')
   assert.equal(httpsLine({ ...on, https: false }), LAN_HTTPS_OFF)
   assert.equal(httpsLine({ ...on, https: null }), 'Whether https is on is not known.')
 })
@@ -35,7 +35,7 @@ test('the trust steps list every address, then the fingerprint and the named lin
   assert.equal(steps.length, 5)
   assert.match(steps[1], /^Open https:\/\/192\.0\.2\.10:8443\/ or https:\/\/host\.local:8443\/ on the phone and sign in as the LAN user\.$/)
   assert.equal(steps[2], 'Tick Trust this device. It then shows in the list below.')
-  assert.equal(steps[3], `Fingerprint to compare on the phone: ${FP}`)
+  assert.equal(steps[3], `Fingerprint to compare on the phone (SHA-256 of the certificate): ${FP}`)
   assert.equal(trustSteps({ ...on, ca_fingerprint: null, named_trust_url: null }).length, 3)
 })
 
@@ -50,6 +50,6 @@ test('the fixed copy states the limits and the host only rule, with no semicolon
   assert.match(LAN_LIMITS, /no audit trail/)
   assert.match(LAN_LIMITS, /bearer token/)
   assert.match(LAN_LIMITS, /unencrypted/)
-  assert.match(LAN_HOST_ONLY, /^Device management only works from the Mac that runs the Ops Center\./)
+  assert.equal(LAN_HOST_ONLY, 'LAN access unavailable. Device management only works from the Mac that runs the Ops Center. Open it there.')
   for (const t of [LAN_LIMITS, LAN_HOST_ONLY, LAN_HTTPS_OFF, ...trustSteps(on)]) assert.ok(!t.includes(String.fromCharCode(59)) && !t.includes(String.fromCharCode(8212)))
 })

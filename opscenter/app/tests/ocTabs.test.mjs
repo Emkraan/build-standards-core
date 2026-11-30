@@ -739,7 +739,7 @@ test('the app connection section reads down, not set up and host only, and a fai
     assert.equal(await s.evaluate(hasText('Show pairing code')), false, 'no code button before set up')
   })
   await withApp({ ...fixtures(), phone: PHONE, phoneConnection: { ...CONNECTION, host_only: true, connection: null } }, async (s, origin) => {
-    await visit(s, origin, '/platform/host/devices', 'light', hasText('Pairing only works from the Mac that runs the Ops Center'), 'the host only note')
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('LAN access unavailable. Device management only works from the Mac that runs the Ops Center. Open it there.'), 'the host only note')
   })
   await withApp({ ...fixtures(), phone: PHONE }, async (s, origin) => {
     await visit(s, origin, '/platform/host/devices', 'light', hasText('Alerts while the app is closed'), 'a provider with no connection group')
@@ -772,11 +772,11 @@ test('the LAN sign in card shows the login and https facts, a trust QR per addre
     await visit(s, origin, '/platform/host/devices', 'light', hasText('LAN sign-in and https'), 'the card')
     for (const t of [
       'Phones and laptops on the network sign in with the username and password.',
-      'https is on (host.example.test). Plain http only redirects. Server certificate until 2027-02-01.',
+      'https is on (host.example.test). Plain http only redirects. Server certificate valid until 2027-02-01.',
       'Trust page on 192.0.2.10',
       'Trust page on host.example.test',
       'Tick Trust this device. It then shows in the list below.',
-      `Fingerprint to compare on the phone: ${FP}`,
+      `Fingerprint to compare on the phone (SHA-256 of the certificate): ${FP}`,
       'Link by name, for a phone that resolves it: http://host.example.test:8080/lan-trust',
       'One shared login gives no audit trail of who signed in.',
     ]) {
@@ -840,6 +840,47 @@ test('the Trusted devices card lists the devices with the capture columns, confi
     await visit(s, origin, '/platform/host/devices', 'light', hasText('Alerts while the app is closed'), 'a provider with no trusted group')
     assert.equal(await s.evaluate(hasText('Trusted devices')), false, 'the page is as it was')
   })
+})
+
+test('the Device access page renders the capture of issue 395: card order, titles, columns, buttons and step text, and a LAN client sees only the host only note', { skip, timeout: 180000 }, async () => {
+  const capture = JSON.parse(readFileSync(new URL('./fixtures/deviceAccessCapture.json', import.meta.url), 'utf8'))
+  const fp = LAN.lan.ca_fingerprint
+  const fx = { ...fixtures(), phone: PHONE, phoneLan: LAN, phoneTrusted: TRUSTED(), phoneConnection: { ...CONNECTION, connection: { ...CONNECTION.connection, name: 'Example phone app' } } }
+  await withApp(fx, async (s, origin) => {
+    await visit(s, origin, capture.route.slice(1), 'light', hasText('Example phone app'), 'the page')
+    const heads = await s.evaluate(`(() => [...document.querySelectorAll('h2, h3, [class*="card-title"], [class*="CardHead"] *')].map((e) => e.textContent.trim()))()`)
+    let last = -1
+    for (const card of capture.cards) {
+      const at = heads.findIndex((h, i) => i > last && h === card.title)
+      assert.ok(at > last, `card ${card.title} is on the page after the one before it (${JSON.stringify(heads)})`)
+      last = at
+    }
+    for (const card of capture.cards) {
+      const root = JSON.stringify(card.title)
+      const text = await s.evaluate(`(() => {
+        const head = [...document.querySelectorAll('*')].find((e) => e.children.length === 0 && e.textContent.trim() === ${root})
+        let box = head
+        while (box && !(box.classList && box.classList.contains('card'))) box = box.parentElement
+        return box ? box.innerText : ''
+      })()`)
+      assert.ok(text, `the card ${card.title} has a box`)
+      for (const t of card.text ?? []) assert.ok(text.replace(/\s+/g, ' ').includes(t.replace('SHA-256 of the certificate): ', `SHA-256 of the certificate): ${card.title.startsWith('LAN') ? fp : ''}`).trim()), `${card.title} says: ${t}`)
+      for (const b of card.buttons ?? []) assert.ok(text.includes(b), `${card.title} has the button ${b}`)
+      for (const c of card.columns ?? []) assert.ok(text.includes(c), `${card.title} has the column ${c}`)
+      for (const r of card.rows ?? []) assert.ok(text.includes(r), `${card.title} has the row ${r}`)
+      if (card.badge) assert.ok(text.includes(card.badge), `${card.title} has the badge ${card.badge}`)
+      if (card.qrCodes !== undefined) assert.equal(await s.evaluate(`document.querySelectorAll('.trust-qr svg').length`), card.qrCodes, `${card.title} draws a QR per address`)
+    }
+    assert.equal(await s.evaluate(hasText(capture.hostOnly)), false, 'the host sees the cards, not the note')
+  })
+  for (const which of ['phoneLan', 'phoneTrusted', 'phoneConnection']) {
+    const off = { ...fx, [which]: { ...fx[which], host_only: true } }
+    await withApp(off, async (s, origin) => {
+      await visit(s, origin, capture.route.slice(1), 'light', hasText(capture.hostOnly), `the host only note from ${which}`)
+      for (const card of capture.cards) assert.equal(await s.evaluate(hasText(card.title)), false, `a LAN client sees no card: ${card.title} (${which})`)
+      assert.equal(await s.evaluate(hasText('192.0.2.')), false, 'a LAN client sees no address')
+    })
+  }
 })
 
 test('Device access pairs for alerts with a QR that is never text, waits, cancels, lists devices, and confirms Remove', { skip, timeout: 150000 }, async () => {

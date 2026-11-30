@@ -2359,6 +2359,14 @@ The second card of the reference view lists the devices that stay signed in over
 - **Card.** `Trusted devices`, with `Sign out all` top right while a device exists. The table columns are Device, Last used (relative time), Trusted until (a date) and a `Sign out` button per row, as in the capture. Each sign out asks first (`Sign out <device>?` and `Sign out every trusted device?`) and a result line says how many devices were signed out. The footnote reads: A new password also signs every device out. Each use extends a device by 180 days. The empty state reads: No trusted devices. Tick Trust this device when signing in over https.
 - **Not here.** The core-run https edge with the trust page, and the render tests against the capture of issue 395.
 
+### 12.112 The render test against the capture of issue 395, and one host only note
+
+Issue 395 holds the capture of the reference Device access view. `app/tests/fixtures/deviceAccessCapture.json` is that capture as data, with documentation addresses only: the four cards in order, their titles, the table columns, the buttons, the badge, the QR count and every line of step text. One browser test renders the page against a fixture provider and fails when any of it drifts, so a reworded step or a missing button fails in the core CI. A second test checks the fixture is ASCII with no organisation data.
+
+- **One note for a LAN client.** section 22 of the ops center standard (rule 6) says a LAN client sees only `LAN access unavailable. Device management only works from the Mac that runs the Ops Center. Open it there.` The page now shows that one note and no card, no status and no device when any of the page, the LAN, the trusted devices or the connection answer carries `host_only`. `GET /api/phone-access` answers `host_only` with empty status and devices to a forwarded request, and does not read the provider. The cards no longer carry their own host only notes.
+- **Words matched to the capture.** The https line reads `Server certificate valid until <date>` and the fingerprint step reads `Fingerprint to compare on the phone (SHA-256 of the certificate): <fingerprint>`.
+- **Name.** The mobile app card shows the provider's `name`. The capture's product name is a consumer value, so the fixture uses `Example phone app`.
+
 ### 12.71 Two test rules: wait for transitions, and run a class alone
 
 Two defects in the core's own tests showed up while building 12.70. Neither was a product bug, and each is now a rule the tests enforce.

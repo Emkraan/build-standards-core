@@ -3,8 +3,9 @@
 // provider is configured.
 import { Alert, Card, CardHead, EmptyState, Pill, Skeleton } from '@kit'
 import type { PhoneStatus } from '../lib/data'
-import { usePhoneAccess } from '../lib/data'
+import { usePhoneAccess, usePhoneConnection, usePhoneLan, usePhoneTrusted } from '../lib/data'
 import { INSTALL_STEP } from '../lib/phoneConnection'
+import { LAN_HOST_ONLY } from '../lib/phoneLan'
 import PhoneAlerts from './PhoneAlerts'
 import PhoneConnection from './PhoneConnection'
 import PhoneLan from './PhoneLan'
@@ -43,8 +44,17 @@ function Status({ status }: { status: PhoneStatus }) {
   )
 }
 
+/** True when any answer came through a proxy, which is a LAN client: the page then shows the one host only note and nothing else (section 22 of the ops center standard, rule 6). */
+function useHostOnly(base: boolean | undefined): boolean {
+  const lan = usePhoneLan().data
+  const trusted = usePhoneTrusted().data
+  const conn = usePhoneConnection().data
+  return base === true || [lan, trusted, conn].some((d) => d?.available === true && d.host_only)
+}
+
 export default function PhoneAccess() {
   const { data, error, refresh } = usePhoneAccess()
+  const hostOnly = useHostOnly(data && data.configured ? data.host_only : undefined)
   if (!data) return error ? <Alert tone="danger">The phone access page did not load: {error}</Alert> : <Skeleton variant="lines" count={4} label="Loading device access" />
   if (!data.configured) {
     return (
@@ -61,6 +71,7 @@ export default function PhoneAccess() {
       />
     )
   }
+  if (hostOnly) return <Alert tone="info">{LAN_HOST_ONLY}</Alert>
   return (
     <div className="infra-stack">
       {data.error && <Alert tone="danger">{data.error}. This is not the same as nothing being paired.</Alert>}

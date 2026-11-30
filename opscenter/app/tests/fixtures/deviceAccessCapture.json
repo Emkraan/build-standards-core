@@ -1,0 +1,49 @@
+{
+  "source": "issue 395: the capture of the reference Device access view, taken on the host. Hosts, addresses and names below are documentation values, not the reference's.",
+  "route": "#/platform/host/devices",
+  "hostOnly": "LAN access unavailable. Device management only works from the Mac that runs the Ops Center. Open it there.",
+  "cards": [
+    {
+      "title": "LAN sign-in and https",
+      "buttons": ["Open https address"],
+      "text": [
+        "Phones and laptops on the network sign in with the username and password.",
+        "https is on (host.example.test). Plain http only redirects. Server certificate valid until 2027-02-01.",
+        "Trust page on 192.0.2.10",
+        "Trust page on host.example.test",
+        "Scan the code for the address the phone can reach (the phone must be on a network that routes to it) and install the certificate. The page has steps for iPhone and Android.",
+        "Open https://192.0.2.10:8443/ or https://host.example.test:8443/ on the phone and sign in as the LAN user.",
+        "Tick Trust this device. It then shows in the list below.",
+        "Fingerprint to compare on the phone (SHA-256 of the certificate): ",
+        "Link by name, for a phone that resolves it: http://host.example.test:8080/lan-trust"
+      ],
+      "qrCodes": 2
+    },
+    {
+      "title": "Trusted devices",
+      "buttons": ["Sign out all", "Sign out"],
+      "columns": ["Device", "Last used", "Trusted until"],
+      "rows": ["Device one", "Device two"],
+      "text": ["A new password also signs every device out. Each use extends a device by 180 days."]
+    },
+    {
+      "title": "Example phone app",
+      "badge": "Running",
+      "buttons": ["Show pairing code for host.example.test", "Show pairing code for 192.0.2.10"],
+      "text": [
+        "Chat connection (Hermes API server): is up on this Mac, https front is up on port 8443. The app only lists sessions the desktop app shows.",
+        "Alerts while the app is closed: plugin push-plugin is installed and enabled. Pair the phone in the app, Settings, Notifications.",
+        "The phone must trust the Ops Center certificate first, then scan the pairing code.",
+        "Pick the address the phone can reach. A phone on another subnet or VPN cannot resolve a .local name, so use the IP address.",
+        "Scan with the Camera app or the app (Settings, add server, scan a code). The address and API key fill in.",
+        "The code carries the API key and hides itself after 60 seconds.",
+        "Anyone who scans a code can use Hermes on this Mac. To revoke it, change API_SERVER_KEY in ~/.hermes/.env and restart the gateway."
+      ]
+    },
+    {
+      "title": "Alerts while the app is closed (1 paired)",
+      "buttons": ["Remove", "Pair a device for alerts", "Send a test alert"],
+      "text": ["Phone A"]
+    }
+  ]
+}

@@ -4,7 +4,7 @@
 import { Alert, Button, Card, CardHead, Pill } from '@kit'
 import { useState } from 'react'
 import { postPhoneConnect, postPhoneConnectTest, usePhoneConnection } from '../lib/data'
-import { alertsLine, chatLine, HOST_ONLY, INSTALL_STEP, REVOKE, STEPS } from '../lib/phoneConnection'
+import { alertsLine, chatLine, INSTALL_STEP, REVOKE, STEPS } from '../lib/phoneConnection'
 import { usePairQr } from './usePairQr'
 
 export default function PhoneConnection() {
@@ -16,14 +16,7 @@ export default function PhoneConnection() {
   const [test, setTest] = useState<{ ok: boolean; detail?: string } | null>(null)
   if (!data) return error ? <Alert tone="danger">The app connection section did not load: {error}</Alert> : null
   if (!data.available) return null
-  if (data.host_only) {
-    return (
-      <Card>
-        <CardHead title="Mobile app" />
-        <p className="infra-muted">{HOST_ONLY}</p>
-      </Card>
-    )
-  }
+  if (data.host_only) return null // the page shows the one host only note
   if (data.error) return <Alert tone="danger">{data.error}. This is not the same as the app being not set up.</Alert>
   const c = data.connection
   if (!c) return null
