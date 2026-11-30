@@ -2996,7 +2996,7 @@ export interface PhoneStatus {
   plugin_matches_pin: boolean | null
   only_api_connected: boolean | null
 }
-export type PhoneAccess = { configured: false } | ({ configured: true; fetched_utc: string; status: PhoneStatus; devices: PhoneDevice[]; truncated: number; error: string | null })
+export type PhoneAccess = { configured: false } | ({ configured: true; fetched_utc: string; host_only?: boolean; status: PhoneStatus; devices: PhoneDevice[]; truncated: number; error: string | null })
 // GET /api/phone-access exists only when the consumer configured a provider, so a 404 means none and the page shows the setup steps.
 export const usePhoneAccess = createLiveStore<PhoneAccess>(async () => {
   const res = await fetch(`${BASE}api/phone-access`, { cache: 'no-cache' })

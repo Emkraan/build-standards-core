@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { alertsLine, chatLine, HOST_ONLY, INSTALL_STEP, REVOKE, STEPS } from '../src/lib/phoneConnection.ts'
+import { alertsLine, chatLine, INSTALL_STEP, REVOKE, STEPS } from '../src/lib/phoneConnection.ts'
 
 const up = { name: null, state: 'running', api_up: true, front_up: true, front_port: 8443, alerts: 'ready', alerts_plugin: 'push-plugin', addresses: [] }
 
@@ -26,8 +26,7 @@ test('the fixed copy says what to do, what the code carries, and how to revoke i
   assert.equal(STEPS.length, 3)
   assert.match(STEPS[0], /use the IP address/)
   assert.match(STEPS[2], /hides itself after 60 seconds/)
-  assert.match(HOST_ONLY, /Pairing only works from the Mac that runs the Ops Center/)
   assert.match(REVOKE, /API_SERVER_KEY/)
   assert.match(INSTALL_STEP, /^Install the push plugin/)
-  for (const t of [HOST_ONLY, REVOKE, INSTALL_STEP, ...STEPS]) assert.ok(!t.includes(String.fromCharCode(59)) && !t.includes(String.fromCharCode(8212)), 'no semicolon or em dash in the copy')
+  for (const t of [REVOKE, INSTALL_STEP, ...STEPS]) assert.ok(!t.includes(String.fromCharCode(59)) && !t.includes(String.fromCharCode(8212)), 'no semicolon or em dash in the copy')
 })

@@ -3,7 +3,6 @@ import type { PhoneAlertState, PhoneConnectionInfo } from './data'
 
 export const INSTALL_STEP = 'Install the push plugin from its pinned commit: python3 hermes/phone_access.py plugin'
 
-export const HOST_ONLY = 'Pairing only works from the Mac that runs the Ops Center. Open it there.'
 export const REVOKE = 'Anyone who scans a code can use Hermes on this Mac. To revoke it, change API_SERVER_KEY in ~/.hermes/.env and restart the gateway.'
 export const STEPS = [
   'Pick the address the phone can reach. A phone on another subnet or VPN cannot resolve a .local name, so use the IP address.',

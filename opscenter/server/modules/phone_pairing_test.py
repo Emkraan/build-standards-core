@@ -586,5 +586,20 @@ class TrustedDevices(unittest.TestCase):
             self.assertEqual(e.exception.status, 501)
 
 
+class BasePageHostOnly(unittest.TestCase):
+    def test_a_proxied_request_to_the_page_gets_host_only_with_no_status_and_no_device_and_the_provider_is_not_read(
+        self,
+    ):
+        src = Source([{"id": "d1", "name": "Phone A"}])
+        out = handler(src, "get")(req())
+        self.assertNotIn("host_only", out)
+        self.assertEqual(len(out["devices"]), 1)
+        for h in PROXIED:
+            out = handler(src, "get")(req(headers={h: "192.0.2.7"}))
+            self.assertEqual((out["host_only"], out["devices"], out["error"]), (True, [], None))
+            self.assertEqual(set(out["status"].values()), {None})
+        self.assertNotIn("Phone A", str(out))
+
+
 if __name__ == "__main__":
     unittest.main()

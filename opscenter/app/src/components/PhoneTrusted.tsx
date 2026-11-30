@@ -6,7 +6,6 @@ import { Alert, Button, Card, CardHead, EmptyState, Table, useConfirm } from '@k
 import { useState } from 'react'
 import type { PhoneTrustedDevice } from '../lib/data'
 import { postPhoneSignOut, postPhoneSignOutAll, relTime, usePhoneTrusted } from '../lib/data'
-import { LAN_HOST_ONLY } from '../lib/phoneLan'
 import {
   SIGN_OUT_ALL_BODY,
   SIGN_OUT_ALL_TITLE,
@@ -27,14 +26,7 @@ export default function PhoneTrusted() {
   const [msg, setMsg] = useState('')
   if (!data) return error ? <Alert tone="danger">The trusted devices section did not load: {error}</Alert> : null
   if (!data.available) return null
-  if (data.host_only) {
-    return (
-      <Card>
-        <CardHead title={TRUSTED_TITLE} />
-        <p className="infra-muted">{LAN_HOST_ONLY}</p>
-      </Card>
-    )
-  }
+  if (data.host_only) return null // the page shows the one host only note
   if (data.error) return <Alert tone="danger">{data.error}. This is not the same as no device being trusted.</Alert>
   const out = async (title: string, body: string, run: () => Promise<number | null>) => {
     const ok = await confirm({ title, body, confirmLabel: 'Sign out', danger: true })

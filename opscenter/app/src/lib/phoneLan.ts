@@ -3,7 +3,7 @@
 import type { PhoneLanInfo } from './data'
 
 export const LAN_TITLE = 'LAN sign-in and https'
-export const LAN_HOST_ONLY = 'Device management only works from the Mac that runs the Ops Center. Open it there.'
+export const LAN_HOST_ONLY = 'LAN access unavailable. Device management only works from the Mac that runs the Ops Center. Open it there.'
 export const LAN_LIMITS =
   'One shared login gives no audit trail of who signed in. A trusted device is a bearer token, so anyone holding the unlocked device has access. Before https is set up the password and cookie cross the network unencrypted.'
 export const LAN_HTTPS_OFF = 'https is off. Run the LAN https setup command on this Mac, then restart the server.'
@@ -19,7 +19,7 @@ export function loginLine(lan: PhoneLanInfo): string {
 export function httpsLine(lan: PhoneLanInfo): string {
   if (lan.https === true) {
     const name = lan.dns ? ` (${lan.dns})` : ''
-    return `https is on${name}. Plain http only redirects. Server certificate until ${lan.server_expires ?? 'unknown'}.`
+    return `https is on${name}. Plain http only redirects. Server certificate valid until ${lan.server_expires ?? 'unknown'}.`
   }
   if (lan.https === false) return LAN_HTTPS_OFF
   return 'Whether https is on is not known.'
@@ -32,7 +32,7 @@ export function trustSteps(lan: PhoneLanInfo): string[] {
     `Open ${lan.targets.map((t) => t.open_url).join(' or ')} on the phone and sign in as the LAN user.`,
     'Tick Trust this device. It then shows in the list below.',
   ]
-  if (lan.ca_fingerprint) steps.push(`Fingerprint to compare on the phone: ${lan.ca_fingerprint}`)
+  if (lan.ca_fingerprint) steps.push(`Fingerprint to compare on the phone (SHA-256 of the certificate): ${lan.ca_fingerprint}`)
   if (lan.named_trust_url) steps.push(`Link by name, for a phone that resolves it: ${lan.named_trust_url}`)
   return steps
 }

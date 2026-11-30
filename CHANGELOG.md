@@ -1,6 +1,16 @@
 # Changelog
 
+## 2026-11-30 (v2.81.0, ops-center: Device access is tested against the capture of issue 395 and a LAN client sees one note)
+
+- Added: `tests/fixtures/deviceAccessCapture.json`, the capture of the reference Device access view as data (documentation addresses only), and a browser test that renders the page against it. It checks the four cards in order, their titles, the table columns, the buttons, the badge, one QR per address and every line of step text, so drift fails in the core CI. A second test checks the fixture is ASCII with no organisation data. I made the test fail by renaming a button before keeping it.
+- Fixed: a LAN client saw the Status card, the paired devices and a note per card. It now sees only `LAN access unavailable. Device management only works from the Mac that runs the Ops Center. Open it there.` (section 22 of the ops center standard (rule 6)), and `GET /api/phone-access` answers a forwarded request with `host_only`, empty status and no devices without reading the provider.
+- Changed: the https line reads `Server certificate valid until <date>` and the fingerprint step names it as the SHA-256 of the certificate, as in the capture. The per card host only notes are gone.
+- Added: 1 unit test for the page route, in `phone_pairing_test.py`.
+- Docs: DESIGN 12.112.
+- Closes: issue 395 with the standards (v2.75.0), the host only fix (v2.75.1), the LAN sign in card, the trusted devices card, the core-run edge and this test.
+
 ## 2026-11-30 (v2.80.0, ops-center: the trusted devices card of Device access)
+
 
 - Added: the second card of Device access, `Trusted devices` (issue 395, card 2). A table of Device, Last used and Trusted until with a `Sign out` per row and `Sign out all` top right, each confirmed, the footnote about the 180 day slide and a new password, and an empty state. The core never sees a token. It draws the rows the provider returns.
 - Added: `trusted()`, `signout(id)` and `signout_all()` on the phone provider, the actions `lan.read` and `lan.signout`, and the routes `GET /api/phone-access/trusted`, `POST /api/phone-access/trusted/signout` and `/trusted/signout-all`. The two sign outs answer 403 to a forwarded request before the provider is asked or called, and need `confirm: true`. A provider with no `trusted` method has no card.

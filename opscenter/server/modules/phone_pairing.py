@@ -320,6 +320,27 @@ def _id_of(body):
 def register(r, provider):
     def get(q):
         op.actor_of(q.headers, provider, "phone.read")
+        try:
+            loopback_only(q.headers)
+        except Refused:  # a LAN client sees the host only note and no status or device (section 22 of the ops center standard, rule 6)
+            empty = {
+                k: None
+                for k in (
+                    "api_reachable",
+                    "edge_covers_host",
+                    "plugin_pinned",
+                    "plugin_matches_pin",
+                    "only_api_connected",
+                )
+            }
+            return {
+                "fetched_utc": _now(),
+                "host_only": True,
+                "status": empty,
+                "devices": [],
+                "truncated": 0,
+                "error": None,
+            }
         return read(provider)
 
     def pair(q):
