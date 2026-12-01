@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bring a consumer's Hermes setup in line with the core decisions in hermes/tools.json.
 
-    python3 hermes/apply_setup.py [--hermes-home DIR] [--check] [--no-binaries] [--safe-restart] [--quiet]
+    python3 hermes/apply_setup.py [--hermes-home DIR] [--check] [--no-binaries] [--safe-restart] [--no-update-watch] [--quiet]
 
 For every required tool it checks the consumer and, unless --check is given, installs what is
 missing with the registry's own commands:
@@ -20,6 +20,9 @@ missing with the registry's own commands:
            installed on that run.
   skill    hermes skills install <source> --yes (Hermes scans it before install)
   setting  hermes config set <key> <value> when the current value differs
+The update watch (hermes/update-watch/) is installed by default and skipped with --no-update-watch: a
+read-only script and an hourly no-agent job that stay silent while the Desktop update hand-off and the
+install are healthy and fail when they are not. A job that already runs the script is left as it is.
 The safe restart job (hermes/safe-restart/) is installed only with --safe-restart: it adds a launchd
 agent and a paused cron job, which a consumer must ask for. It never hand-edits config.yaml, never
 removes anything and never restarts Hermes. A change to a
@@ -78,11 +81,19 @@ def install_tree(src: Path, dest: Path) -> None:
 
 
 class Setup:
-    def __init__(self, home: Path, apply: bool, binaries: bool, safe_restart: bool = False):
+    def __init__(
+        self,
+        home: Path,
+        apply: bool,
+        binaries: bool,
+        safe_restart: bool = False,
+        update_watch: bool = True,
+    ):
         self.home = home
         self.apply = apply
         self.binaries = binaries
         self.safe_restart = safe_restart
+        self.update_watch = update_watch
         self.changed: list[str] = []
         self.missing: list[str] = []
         self.skipped: list[str] = []
@@ -371,6 +382,51 @@ class Setup:
                 else f"safe restart job create failed: {out[-200:]}"
             )
 
+    def ensure_update_watch(self) -> None:
+        """Keep the update watch (hermes/update-watch/) installed and current: the script, and one
+        hourly no-agent job that runs it. A job that already names the script is never touched, so a
+        consumer may rename it or change where its notices go. Read-only on the install and the log."""
+        name = "hermes_update_watch.py"
+        want = (ROOT / "hermes" / "update-watch" / name).read_text(encoding="utf8")
+        dst = self.home / "scripts" / name
+        have = dst.read_text(encoding="utf8") if dst.exists() else None
+        if have != want:
+            if not self.apply:
+                self.missing.append(f"update watch script is {'stale' if have else 'absent'}")
+            else:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_text(want, encoding="utf8")
+                self.changed.append("update watch script installed")
+        rc, out = self.run(["hermes", "cron", "list"])
+        if rc != 0:
+            self.missing.append(f"update watch job: hermes cron list failed: {out[-200:]}")
+            return
+        if re.search(r"^\s*Script:\s+" + re.escape(name) + r"\s*$", out, re.M):
+            return
+        if not self.apply:
+            self.missing.append("update watch job is absent")
+            return
+        rc, out = self.run(
+            [
+                "hermes",
+                "cron",
+                "create",
+                "--name",
+                "hermes-update-watch",
+                "--no-agent",
+                "--script",
+                name,
+                "--deliver",
+                "all",
+                "7 * * * *",
+            ]
+        )
+        (self.changed if rc == 0 else self.missing).append(
+            "update watch job created"
+            if rc == 0
+            else f"update watch job create failed: {out[-200:]}"
+        )
+
     def run_all(self) -> Setup:
         reg = json.loads(REGISTRY.read_text(encoding="utf8"))
         self.load_opt_out(
@@ -395,6 +451,8 @@ class Setup:
             self.ensure_setting(s)
         if self.safe_restart:
             self.ensure_safe_restart()
+        if self.update_watch:
+            self.ensure_update_watch()
         return self
 
     def lines(self) -> list[str]:
@@ -428,11 +486,20 @@ def main() -> int:
         action="store_true",
         help="also keep the safe restart job and its launchd agent installed (off by default)",
     )
+    ap.add_argument(
+        "--no-update-watch",
+        action="store_true",
+        help="do not install the update watch script and its hourly job (on by default)",
+    )
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
     home = Path(a.hermes_home).expanduser() if a.hermes_home else default_home()
     s = Setup(
-        home, apply=not a.check, binaries=not a.no_binaries, safe_restart=a.safe_restart
+        home,
+        apply=not a.check,
+        binaries=not a.no_binaries,
+        safe_restart=a.safe_restart,
+        update_watch=not a.no_update_watch,
     ).run_all()
     lines = s.lines()
     if lines:

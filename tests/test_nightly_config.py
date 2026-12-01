@@ -46,6 +46,7 @@ class Migration(Work):
                 "ui": True,
                 "claude": False,
                 "safe_restart": False,
+                "update_watch": True,
                 "report": True,
                 "consumption": True,
             },

@@ -461,3 +461,29 @@ Rules:
    Finished or Failed and not only Gone.
 5. Whoever starts background work tells the owner which section to look in. If the pane says
    nothing is running, nothing is, and that is the answer to "is anything still going".
+
+## 20. Update health
+
+An agent that fails to update fails quietly: the Desktop update hand-off logs its result, the install
+stays on the old release, and the failure repeats on every attempt until someone reads the log. Watch it
+with a script job, never by hand.
+
+- **Read the hand-off log and the install's age, with no model.** `hermes/update-watch/hermes_update_watch.py`
+  fails when the newest hand-off ended with a non-zero exit code, when a hand-off never reported an exit
+  code for 60 minutes, or when the install's current commit is older than 14 days (a parameter). It
+  prints nothing while healthy. Run it as an hourly no-agent job. The nightly installs it by default.
+- **Alert on the first failure.** There is no grace period for a failed hand-off: the same defect
+  fails every attempt, so a streak is the normal shape, not noise. The message carries the streak and
+  the last good time so the size of the problem is visible at once.
+- **Fail closed.** A log or checkout that cannot be read is a failure, never a pass. A missing log is
+  the one healthy absence (no hand-off has run).
+- **Exit code 2 from a hand-off is the updater refusing to start.** It saw another update holding the
+  install. When the process it names is young and is the hand-off's own delegate, the updater did not
+  recognise itself: the marker records the delegate's start time to the whole second and an exact
+  comparison against a sub-second start time never matches. Update to a release that accepts a
+  whole-second record for its own process. Where a local patch is needed first, keep it marker-tagged and
+  idempotent (section 7 style) and retire it once the release carries the fix.
+
+Prevents: an install that stays weeks behind with every attempt refused, a hand-off that dies and
+leaves its marker so every later attempt is refused too, and a consumer that learns it is behind only
+when a fix it needs is missing.
