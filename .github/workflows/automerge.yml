@@ -13,6 +13,11 @@ on:
   workflow_run:
     workflows: ["checks", "kit", "visual"]
     types: [completed]
+  # The Eir review App's `eir-review` check is required by the eir-review-gate ruleset and
+  # completes after the workflows above, with no workflow_run of its own. The reusable
+  # workflow runs only for that check (its job `if`), so this wakes a PR that was BLOCKED on it.
+  check_run:
+    types: [completed]
   schedule:
     - cron: "7 6,18 * * *"
   workflow_dispatch: {}
@@ -26,12 +31,12 @@ permissions:
   actions: read
 
 concurrency:
-  group: automerge-${{ github.event.pull_request.number || github.event.workflow_run.id }}
+  group: automerge-${{ github.event.pull_request.number || github.event.workflow_run.id || github.event.check_run.id }}
   cancel-in-progress: false
 
 jobs:
   automerge:
-    uses: Emkraan/.github/.github/workflows/reusable-automerge.yml@29667da5b18e403df304de18455a8cb091e10b53 # 2026-10-24 main
+    uses: Emkraan/.github/.github/workflows/reusable-automerge.yml@53855252330d5cb80c1bf6a023969b57cbdb9eca # 2026-12-01 main
     with:
       runs-on: '"ubuntu-latest"'
       app-client-id: ${{ vars.DEPLOY_APP_ID }}
