@@ -386,11 +386,12 @@ code) works through these steps in order. Each step's key lives in the `apply` o
 | ui | every registered repo, per its mode (section 3) | `apply.ui` (on) |
 | claude | the coding-agent CLI layer: hooks, plugins, MCP servers, context compression | `apply.claude` (off; also skipped quietly when the CLI is not installed) |
 | safe-restart | the safe-restart agent and the paused restart jobs | `apply.safe_restart` (off) |
+| update-watch | the read-only update watch script and one hourly no-agent job that fails when the Desktop update hand-off failed or the install is more than 14 days behind (`hermes/update-watch/README.md`) | `apply.update_watch` (on) |
 | report | the optional report sections, only when `report_repo` is set; without it the step logs "no report_repo configured; nothing filed" (section 7) | `apply.report` (on) |
 | consumption | writes `~/.config/build-standards-core/consumption.json`, the feed every ops center's Core consumption panel renders (section 5); read-only on every remote | `apply.consumption` (on) |
 
 Turn the off-by-default steps on (or any step back off) without editing the file:
-`python3 hermes/setup.py --claude` or `--safe-restart`, and `--no-claude` or `--no-safe-restart`.
+`python3 hermes/setup.py --claude` or `--safe-restart`, and `--no-claude`, `--no-safe-restart` or `--no-update-watch`.
 A rerun keeps every other setting.
 
 The job is silent when nothing changed. A line starting `RESTART` means restart the Hermes desktop
@@ -418,6 +419,7 @@ Version 2 is the current shape:
     "ui": true,
     "claude": false,
     "safe_restart": false,
+    "update_watch": true,
     "report": true,
     "consumption": true
   },
@@ -441,6 +443,7 @@ Version 2 is the current shape:
 | `apply.hermes`, `apply.binaries`, `apply.ui` | the nightly's opt-outs (section 4), on when missing | v0.36.0 |
 | `apply.safe_restart` | the safe-restart step, off when missing | v0.44.0 (off by default from v0.49.0) |
 | `apply.claude` | the coding-agent CLI step, off when missing | v0.45.0 (off by default from v0.49.0) |
+| `apply.update_watch` | the update watch step, on when missing | v2.82.0 |
 | `apply.report` | the upward report step, on when missing | v0.49.0 |
 | `apply.consumption` | the consumption feed `consumption.json` (standards/local-ops-app.md section 19), on when missing | v0.59.0 |
 | `ui_consumers[].repo` | the repo as `OWNER/REPO` on GitHub | v0.36.0 |

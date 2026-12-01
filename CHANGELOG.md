@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-01 (v2.82.0, hermes: an update watch that fails when the agent stops updating)
+
+- Added: `hermes/update-watch/hermes_update_watch.py`, a read-only script with no model and no network call. It reads the Desktop update hand-off log and fails when the newest hand-off ended with a non-zero exit code (naming the code, the streak, the last good time and the refusal text the updater printed), when a hand-off opened and never reported an exit code for 60 minutes, or when the install's current commit is older than 14 days. A healthy install prints nothing, a missing log is healthy, an unreadable log or checkout fails closed. Paths and the day limit are parameters.
+- Added: `Setup.ensure_update_watch` in `hermes/apply_setup.py`: installs the script into the agent home and creates one hourly no-agent job, `hermes-update-watch`. A job that already runs the script is never touched. On by default, off with `--no-update-watch` or `apply.update_watch`. `--check` reports and changes nothing.
+- Added: `--update-watch` and `--no-update-watch` in `hermes/setup.py`, and `apply.update_watch` (default on) in the nightly config.
+- Added: `hermes/update-watch/README.md`, `hermes/configurations.md` section 20 (Update health), `hermes/README.md` section 8, and the CONSUMING step and key rows.
+- Added: 25 unit tests in `tests/test_update_watch.py`: the hand-off check (good, empty, streak, last good, cause scoping, mid-run tail, open and stuck runs, ASCII output), the age check, the entry point through a subprocess against scratch repositories (healthy, missing log, failed run, old checkout, both, unreadable log), and the installer against a fake CLI.
+- Changed: `tests/test_nightly_config.py` expects the new default key.
+- Why: on one consumer, every Desktop update hand-off over several weeks ended with exit code 2 (the updater refusing its own hand-off) and nothing read the log, so the install fell far behind with no signal.
+- Adoption risk: low. One extra hourly job per consumer that is silent while healthy. A consumer that does not want it sets `apply.update_watch` to false.
+
 ## 2026-11-30 (v2.81.0, ops-center: Device access is tested against the capture of issue 395 and a LAN client sees one note)
 
 - Added: `tests/fixtures/deviceAccessCapture.json`, the capture of the reference Device access view as data (documentation addresses only), and a browser test that renders the page against it. It checks the four cards in order, their titles, the table columns, the buttons, the badge, one QR per address and every line of step text, so drift fails in the core CI. A second test checks the fixture is ASCII with no organisation data. I made the test fail by renaming a button before keeping it.

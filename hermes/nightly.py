@@ -48,7 +48,7 @@ Configuration is the consumer's own file, written by hermes/setup.py and kept ou
 ~/.config/build-standards-core/consumer.json (override with --config or CORE_CONSUMER_CONFIG).
 Without a file the job still does steps 1 to 3 for ~/.hermes. A version 1 file is migrated in place to
 version 2 (backup beside it as consumer.json.v1.bak) and one line says so. apply.claude and
-apply.safe_restart default off; the claude step is skipped quietly when the claude CLI is absent.
+apply.safe_restart default off, apply.update_watch default on; the claude step is skipped quietly when the claude CLI is absent.
 
 Output: what changed goes to stdout, problems to stderr. Silent when nothing changed. Exit 0 when
 everything is in line (changes included), 1 when something needs the operator, 2 bad arguments.
@@ -91,6 +91,7 @@ APPLY_DEFAULTS = {
     "ui": True,
     "claude": False,
     "safe_restart": False,
+    "update_watch": True,
     "report": True,
     "consumption": True,
 }
@@ -415,6 +416,7 @@ class Run:
             apply=not self.check,
             binaries=ap.get("binaries", True),
             safe_restart=ap.get("safe_restart", False),
+            update_watch=ap.get("update_watch", True),
         ).run_all()
         for line in s.lines():
             (self.info if line.startswith(("CHANGED", "RESTART")) else self.problems).append(

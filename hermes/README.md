@@ -194,3 +194,12 @@ A consumer opts out of a shipped plugin in `<agent home>/core-opt-out.json`, a r
 (`{"plugins": {"<id>": "<reason>"}}`). The job leaves an opted-out plugin as it is and prints
 `SKIPPED`. A missing reason, an unknown id or an unreadable file is `MISSING` and installs no core
 plugin on that run. `configurations.md` section 18 has the detail.
+
+## 8. Update watch
+
+`hermes/update-watch/` ships a read-only check that the agent still updates: the newest Desktop update
+hand-off must have ended with exit code 0, and the install's current commit must be no older than 14
+days. It runs as an hourly job with no agent, prints nothing while healthy, and fails with the exit
+code, the streak, the last good time and the updater's refusal text when not. The nightly installs it
+by default (`apply.update_watch`, off with `--no-update-watch`) and leaves any job that already runs the
+script alone. Design, parameters and how to read a failure are in `hermes/update-watch/README.md`.
