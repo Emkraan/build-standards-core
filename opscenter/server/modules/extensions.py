@@ -15,7 +15,8 @@ Provider (`path/to/file.py:ClassName`):
          extension_rows(page_id, now) -> [<row>]          the rows of a `list` page, asked only for a page the manifest named
          extension_action(page_id, row_id, action_id) -> {ok, detail?}   one action a row declared; optional, a missing method is a 501
          authorize(headers, action, key) -> actor | falsy actions extensions.read and extensions.act, the null default refuses everything
-Page:    {id, title, group, kind, url?, lede?, count?}
+Page:    {id, title, group, kind, url?, lede?, count?, icon?}
+         icon    one name from ICONS (the rail icon of the page); an unknown or missing name is none and the app draws the link icon
          count   a whole number 0 to 999: the badge the rail shows beside the page (zero draws none); anything else is dropped
          id      lower case letters, digits and hyphens, 2 to 40 characters, and not a name the core already uses
          group   Operate | People | Knowledge | Platform, anything else becomes Platform
@@ -52,6 +53,10 @@ MAX_TEXT = 200
 TIMEOUT_SECONDS = 8
 GROUPS = ("Operate", "People", "Knowledge", "Platform")
 KINDS = ("list", "link")
+# The rail icons a page may name (issue 404, item 2h). The app maps each name to its own inline icon, so a manifest never carries markup.
+ICONS = (
+    "link", "zap", "kanban", "pull-request", "wrench", "message", "chart", "book", "server", "package", "file", "user", "palette",
+)  # fmt: skip
 ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$")
 # Every first path segment the core app already serves. A consumer page under one of these would shadow a core page, so it is refused.
 RESERVED_IDS = frozenset(
@@ -97,6 +102,12 @@ def _count(v):
     return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 999 else None
 
 
+def _icon(v):
+    """The rail icon name a page declared, only when the core has it, else None."""
+    name = _clip(v, 20).lower()
+    return name if name in ICONS else None
+
+
 def _page(raw):
     """One declared page as the client draws it, or None when the core cannot draw it safely."""
     if not isinstance(raw, dict):
@@ -120,6 +131,7 @@ def _page(raw):
         "url": url if kind == "link" else None,
         "lede": _clip(raw.get("lede")) or None,
         "count": _count(raw.get("count")),
+        "icon": _icon(raw.get("icon")),
     }
 
 

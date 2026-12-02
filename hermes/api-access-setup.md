@@ -124,6 +124,22 @@ does not cover. Exit 1 when the certificate is not ok or the service is not load
 A consumer's provider calls this to fill `https`, `server_expires` and `ca_fingerprint` of its
 ops center `lan()` group, so the page shows the file, not what a script once wrote.
 
+## 4c. Start, stop, restart and health (rule hermes-api-access.11.1)
+
+The supported way to run the edge is the service `install` wrote. These commands act on it and write no definition:
+
+```bash
+python3 hermes/phone_access.py start   --label <service name>
+python3 hermes/phone_access.py stop    --label <service name>
+python3 hermes/phone_access.py restart --label <service name>
+python3 hermes/phone_access.py health  --label <service name> --dir <tls dir>
+```
+
+`start` loads the definition, or kicks a loaded service that is not running, and waits until it runs. `stop` unloads it and keeps the definition, so it
+stays down until `start` or the next login. `restart` kicks a loaded service and waits for it to run again. `health` prints JSON and exits 1 when any
+check is not ok: the service is running, the edge port is open, a TLS handshake completes (checked against the authority when `ca.crt` is there), the
+trust port is open (`--trust-port 0` skips it) and the certificate is ok. The same `--agents-dir`, `--port` and `--trust-port` as `install` apply.
+
 ## 5. Restart the gateway and prove the retired bot is gone (rule hermes-api-access.8)
 
 After the bot's config blocks, env keys and job delivery targets are removed, restart the gateway

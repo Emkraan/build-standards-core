@@ -41,6 +41,20 @@ jobs:
           SHA: ${{ inputs.sha || github.sha }}
           BACKFILL: ${{ inputs.backfill }}
         run: python3 checks/auto-release.py --sha "$SHA" ${BACKFILL:+--backfill "$BACKFILL"}
+      # The routes with and without a golden image go in the notes (opscenter/app/parity/README.md): a route with no golden image is not declared at parity.
+      - if: steps.decide.outputs.action == 'tag'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: List the visual parity coverage in the notes
+        if: steps.decide.outputs.action == 'tag'
+        env:
+          NOTES: ${{ steps.decide.outputs.notes_file }}
+        run: |
+          {
+            echo
+            node opscenter/app/tools/parity.mjs list
+          } >> "$NOTES"
       - name: Tag and publish the release
         if: steps.decide.outputs.action == 'tag'
         env:

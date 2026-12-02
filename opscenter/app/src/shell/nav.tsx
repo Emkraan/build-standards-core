@@ -18,6 +18,7 @@ import {
   IconServer,
   IconWrench,
   IconZap,
+  extensionIcon,
 } from '../components/icons'
 
 export type BadgeKey = 'action' | 'oneonone' | 'reviews' | 'jira' | 'knowledge' | 'debt' | 'operations' | 'links'
@@ -152,7 +153,8 @@ export function groupsFor(people: boolean, tracker = true, extra: ExtensionPage[
 
 /** A consumer page as a rail item. It comes after the core items of its group, so it never moves one, and it takes no G shortcut. */
 function extensionItem(p: ExtensionPage): NavDef {
-  return { to: extensionPath(p.id), label: p.title, icon: <IconLink />, hue: 'blue', key: '', extension: true, count: p.count ?? 0 }
+  const Icon = extensionIcon(p.icon)
+  return { to: extensionPath(p.id), label: p.title, icon: <Icon />, hue: 'blue', key: '', extension: true, count: p.count ?? 0 }
 }
 
 /** The rail entry that owns a path (for the active marker and the header title). */

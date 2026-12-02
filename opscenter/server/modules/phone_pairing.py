@@ -21,10 +21,15 @@ Provider (`path/to/file.py:ClassName`), every method optional, a missing one is 
          authorize(headers, action, key) -> actor | falsy   actions phone.read, phone.pair, phone.test, phone.remove, host.read, host.connect, host.test, lan.read, lan.signout
                                                             (the first four are the notifications group, the next three the host connection group)
          The host connection group (the app connection QR, DESIGN 12.108) is separate from the notifications group above:
-         connection() -> {state, api_up, front_up, front_port, alerts, alerts_plugin?, addresses, name?}
+         connection() -> {state, api_up, front_up, front_port, alerts, alerts_plugin?, addresses, name?, version?, local_name?, connect_blocker?}
                          state is not_setup, running or down. alerts is not_installed, not_enabled, not_pinned or ready. addresses are the
-                         hosts or IPs the phone can reach. api_up and front_up are true, false or null.
-         connect(address) -> {link}                         one time link for one of the listed addresses, a string
+                         hosts or IPs the phone can reach. api_up and front_up are true, false or null. version is the plugin version, shown
+                         in the status line. local_name is the host's .local name: the core offers it as one more address only when it resolves
+                         (issue 404, 2b). connect_blocker says what the consumer has not set up (what is missing and what to set), for example
+                         that no connection link command exists: while it is set the page disables every code button and shows it up front, and
+                         a code request answers 409 with that text, never a generic read failure (issue 404, 2e).
+         connect(address) -> {link}                         one time link for one of the listed addresses, a string. It may raise: the message
+                         (at most 120 characters, never the link) is shown to the operator as the reason, with status 502.
          connect_test() -> {ok, detail?}                    whether the app can reach this host from the phone network
          The LAN sign in group (the first card of Device access, DESIGN 12.110, standards/local-ops-app.md section 22) is a third group:
          lan() -> {lan_login, https, dns?, server_expires?, ca_fingerprint?, open_url?, named_trust_url?, targets}   lan_login and https are true,
@@ -49,14 +54,18 @@ Routes:  GET  /api/phone-access           {fetched_utc, status, devices, truncat
          POST /api/phone-access/test-alert   {confirm: true} -> {total, sent, failed: [{id, detail}]}   a test to every listed device, loopback only
          POST /api/phone-access/test      {id, confirm: true} -> {ok, detail}   loopback only, 403 otherwise
          POST /api/phone-access/remove    {id, confirm: true} -> {ok}           loopback only, 403 otherwise
-API:     read(provider)  read_connection(provider)  read_lan(provider)  read_trusted(provider)  read_pair_status(provider)  register(registry, provider)
+API:     link_blocker(env)  build_link(host, env)  read(provider)  read_connection(provider)  read_lan(provider)  read_trusted(provider)  read_pair_status(provider)  register(registry, provider)
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import re
+import socket
+from pathlib import Path
+from urllib.parse import quote
 
 import optional_provider as op
 
@@ -77,6 +86,16 @@ MAX_ADDRESSES = 8
 ADDRESS_PATTERN = re.compile(r"^[A-Za-z0-9._:\[\]-]{1,80}$")
 CONNECTION_STATES = ("not_setup", "running", "down")
 ALERT_STATES = ("not_installed", "not_enabled", "not_pinned", "ready")
+LOCAL_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,62}(\.[A-Za-z0-9-]{1,63})*\.local$")
+VERSION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}$")
+
+
+def resolves(name):
+    """True when the name resolves from this host now. A name that does not resolve is never offered as an address (issue 404, 2b)."""
+    try:
+        return bool(socket.getaddrinfo(name, None, proto=socket.IPPROTO_TCP))
+    except (OSError, UnicodeError):
+        return False
 
 
 class Refused(Exception):
@@ -145,7 +164,7 @@ def _port(v):
     return v if isinstance(v, int) and not isinstance(v, bool) and 0 < v < 65536 else None
 
 
-def _connection(got):
+def _connection(got, resolver=None):
     """The provider's connection answer reduced to known words and clean addresses, so the page never draws a value it did not expect."""
     got = got if isinstance(got, dict) else {}
     seen = []
@@ -153,8 +172,17 @@ def _connection(got):
         a = str(a)
         if ADDRESS_PATTERN.match(a) and a not in seen:
             seen.append(a)
+    local = str(got.get("local_name") or "")
+    if (
+        LOCAL_NAME_PATTERN.match(local)
+        and local not in seen
+        and len(seen) < MAX_ADDRESSES
+        and (resolver or resolves)(local)
+    ):
+        seen.append(local)
     state = got.get("state")
     alerts = got.get("alerts")
+    version = str(got.get("version") or "")
     return {
         "name": _text(got.get("name")) or None,
         "state": state if state in CONNECTION_STATES else "down",
@@ -163,8 +191,72 @@ def _connection(got):
         "front_port": _port(got.get("front_port")),
         "alerts": alerts if alerts in ALERT_STATES else None,
         "alerts_plugin": _text(got.get("alerts_plugin")) or None,
+        "version": version if VERSION_PATTERN.match(version) else None,
+        "connect_blocker": _text(got.get("connect_blocker")) or None,
         "addresses": seen[:MAX_ADDRESSES],
     }
+
+
+# ---- the connection link: format and the provider hook (issue 404, 2f) ----------------------------------------------------------
+LINK_TEMPLATE_ENV = "OPSCENTER_CONNECTION_LINK_TEMPLATE"
+LINK_KEY_FILE_ENV = "OPSCENTER_CONNECTION_KEY_FILE"
+LINK_PORT_ENV = "OPSCENTER_CONNECTION_PORT"
+LINK_KEY_NAME_ENV = "OPSCENTER_CONNECTION_KEY_NAME"
+LINK_FIELDS = ("host", "port", "key")
+
+
+def link_blocker(env=None):
+    """What a consumer has not set for the connection link, as one sentence that says what is missing and what to set, or None when the link can be built.
+    A provider returns it as `connect_blocker` so the page disables the code buttons and says why before anyone presses one (issue 404, 2e)."""
+    env = os.environ if env is None else env
+    tpl = env.get(LINK_TEMPLATE_ENV) or ""
+    if not tpl:
+        return f"No connection link format is set. Set {LINK_TEMPLATE_ENV} to the link the app scans, using {{host}}, {{port}} and {{key}}."
+    fields = re.findall(r"\{(\w*)\}", tpl)
+    stray = re.sub(r"\{\w*\}", "", tpl)
+    if "key" not in fields or set(fields) - set(LINK_FIELDS) or "{" in stray or "}" in stray:
+        return f"{LINK_TEMPLATE_ENV} must contain {{key}} and may use only {{host}}, {{port}} and {{key}}."
+    if not env.get(LINK_KEY_FILE_ENV):
+        return f"No key file is set. Set {LINK_KEY_FILE_ENV} to the env file that holds the API server key."
+    if "{port}" in tpl and not _port(_int(env.get(LINK_PORT_ENV))):
+        return f"No port is set. Set {LINK_PORT_ENV} to the port the app reaches the host on."
+    return None
+
+
+def _int(v):
+    try:
+        return int(str(v))
+    except (TypeError, ValueError):
+        return None
+
+
+def build_link(host, env=None):
+    """The one time connection link for one address: the template with the host, the port and the API key filled in, each percent encoded.
+    The key is read from the key file at the moment of the request and is never logged or kept. A missing piece raises with the same sentence
+    link_blocker gives, so the page shows what to set."""
+    env = os.environ if env is None else env
+    blocked = link_blocker(env)
+    if blocked:
+        raise RuntimeError(blocked)
+    if not ADDRESS_PATTERN.match(str(host)):
+        raise ValueError("the address is not a plain host")
+    key = ""
+    name = env.get(LINK_KEY_NAME_ENV) or "API_SERVER_KEY"
+    try:
+        lines = Path(env[LINK_KEY_FILE_ENV]).read_text(encoding="utf8").splitlines()
+    except OSError as exc:
+        raise RuntimeError(f"The key file named by {LINK_KEY_FILE_ENV} cannot be read.") from exc
+    for line in lines:
+        k, sep, v = line.partition("=")
+        if sep and k.strip() == name:
+            key = v.strip().strip("\"'")
+    if not key:
+        raise RuntimeError(f"The key file has no {name}. Stage the key first.")
+    return env[LINK_TEMPLATE_ENV].format(
+        host=quote(str(host), safe=""),
+        port=_int(env.get(LINK_PORT_ENV)) or "",
+        key=quote(key, safe=""),
+    )
 
 
 def read_connection(provider):
@@ -469,7 +561,13 @@ def register(r, provider):
             raise ValueError("address must be one of the listed addresses")
         if now.get("state") != "running":
             raise Refused("the app connection is not running", 409)
-        got = fn(address)
+        if now.get("connect_blocker"):
+            raise Refused(now["connect_blocker"], 409)
+        try:
+            got = fn(address)
+        except Exception as exc:  # noqa: BLE001 - the provider's own reason is the answer, never a generic read failure (issue 404, 2e)
+            reason = _text(exc) or type(exc).__name__
+            raise Refused(f"the connection link could not be made: {reason}", 502) from exc
         link = got.get("link") if isinstance(got, dict) else None
         if not isinstance(link, str) or not link:
             raise Refused("the provider returned no link", 502)
@@ -481,7 +579,12 @@ def register(r, provider):
         fn = op.method(provider, "connect_test")
         if not fn:
             raise Refused("the provider has no connect_test method", 501)
-        got = fn()
+        try:
+            got = fn()
+        except Exception as exc:  # noqa: BLE001 - the provider's own reason, as for the code (issue 404, 2e)
+            raise Refused(
+                f"the connection test could not run: {_text(exc) or type(exc).__name__}", 502
+            ) from exc
         out = {"ok": bool(got.get("ok")) if isinstance(got, dict) else bool(got)}
         if isinstance(got, dict) and got.get("detail"):
             out["detail"] = _text(got["detail"])

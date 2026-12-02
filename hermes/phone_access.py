@@ -12,6 +12,10 @@ account value: every machine-only value is a parameter.
                    trust page and the authority certificate (rule hermes-api-access.11.3)
   install          write the edge's service definition, load it and keep it running after a reboot, safe
                    to run again (rules hermes-api-access.9 and 11.1)
+  start, stop, restart, health
+                   run the installed edge service from the command line: start loads it (or kicks a loaded one that is
+                   not running), stop unloads it, restart kicks it and waits until it runs again, health reads the
+                   service, both listeners and a TLS handshake and exits 1 when any of them is not ok
   status           read the service state and the certificate as they are now, never from a file the
                    installer wrote (rules hermes-api-access.11.1 and 11.2). Prints JSON
   pair             run the plugin's own pair command on this host (it shows the one-time link as a QR)
@@ -809,6 +813,120 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 1 if bad else 0
 
 
+# ---- start, stop, restart and health: the supported way to run the installed edge (issue 404, item 3) ----------------------------
+
+
+def _plist_path(args: argparse.Namespace) -> Path:
+    return Path(args.agents_dir).expanduser() / f"{args.label}.plist"
+
+
+def _running(args: argparse.Namespace) -> bool:
+    st = service_state(args.label)
+    return st["loaded"] is True and st["running"] is True
+
+
+def _wait_running(args: argparse.Namespace, wait: float) -> bool:
+    end = time.monotonic() + wait
+    while True:
+        if _running(args):
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.5)
+
+
+def cmd_start(args: argparse.Namespace) -> int:
+    """Load the installed service, or kick a loaded one that is not running. Never writes a definition: install does that."""
+    state = service_state(args.label)
+    if state["loaded"] and state["running"]:
+        print("service already running")
+        return 0
+    if state["loaded"]:
+        launchctl("kickstart", f"{_domain()}/{args.label}")
+    else:
+        target = _plist_path(args)
+        if not target.is_file():
+            raise UsageError(f"no service definition at {target}: run the install command first")
+        r = launchctl("bootstrap", _domain(), str(target))
+        if r.returncode != 0:
+            print(
+                f"error: the service did not load: {(r.stderr or '').strip()[-200:]}",
+                file=sys.stderr,
+            )
+            return 1
+    if not _wait_running(args, SERVICE_WAIT):
+        print("error: the service is not running", file=sys.stderr)
+        return 1
+    print("service running")
+    return 0
+
+
+def cmd_stop(args: argparse.Namespace) -> int:
+    """Unload the service. It stays unloaded until start or the next login, because the definition is kept."""
+    if service_state(args.label)["loaded"] is False:
+        print("service already stopped")
+        return 0
+    launchctl("bootout", f"{_domain()}/{args.label}")
+    if not _wait(args.label, False, SERVICE_WAIT):
+        print("error: the service did not unload", file=sys.stderr)
+        return 1
+    print("service stopped")
+    return 0
+
+
+def cmd_restart(args: argparse.Namespace) -> int:
+    """Kick a loaded service so it starts again at once, or start it when it is not loaded."""
+    if service_state(args.label)["loaded"]:
+        launchctl("kickstart", "-k", f"{_domain()}/{args.label}")
+        if not _wait_running(args, SERVICE_WAIT):
+            print("error: the service did not come back", file=sys.stderr)
+            return 1
+        print("service restarted")
+        return 0
+    return cmd_start(args)
+
+
+def tls_handshake(port: int, ca: Path | None) -> bool | None:
+    """True when the edge completes a TLS handshake on the loopback, checked against the authority when its certificate is there. None when
+    the port is closed (a different fact from a failed handshake, and service_state already says it)."""
+    try:
+        raw = socket.create_connection(("127.0.0.1", port), timeout=3)
+    except OSError:
+        return None
+    with raw:
+        if ca and ca.is_file():
+            ctx = ssl.create_default_context(cafile=str(ca))
+            ctx.verify_flags &= (
+                ~ssl.VERIFY_X509_STRICT
+            )  # the private authority is not a public CA, so the strict profile does not apply
+        else:
+            ctx = ssl._create_unverified_context()
+        ctx.check_hostname = False
+        try:
+            with ctx.wrap_socket(raw):
+                return True
+        except (ssl.SSLError, OSError):
+            return False
+
+
+def cmd_health(args: argparse.Namespace) -> int:
+    """One JSON answer for the edge: the service, both ports, the handshake and the certificate. Exit 1 when anything is not ok."""
+    tls_dir = Path(args.dir).expanduser() if args.dir else None
+    svc = service_state(args.label, args.port, args.trust_port or None)
+    handshake = tls_handshake(args.port, (tls_dir / "ca.crt") if tls_dir else None)
+    facts = certificate_facts(tls_dir) if tls_dir else None
+    checks = {
+        "service_running": svc["loaded"] is True and svc["running"] is True,
+        "edge_port_open": svc["port_open"] is True,
+        "tls_handshake": handshake is True,
+        "trust_port_open": True if not args.trust_port else svc["trust_port_open"] is True,
+        "certificate_ok": True if facts is None else bool(facts.get("ok")),
+    }
+    ok = all(checks.values())
+    print(json.dumps({"ok": ok, "checks": checks, "service": svc}, indent=2))
+    return 0 if ok else 1
+
+
 # ---- pair: the plugin's own command --------------------------------------------------------------
 
 
@@ -936,6 +1054,26 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--trust-port", type=int, default=DEFAULT_TRUST_PORT)
     s.add_argument("--address", action="append", default=[], help="an address the page offers")
     s.set_defaults(fn=cmd_status)
+
+    def svc_args(s, with_dir=False):
+        s.add_argument("--label", required=True, help="the service name used at install")
+        s.add_argument("--agents-dir", default="~/Library/LaunchAgents")
+        s.add_argument("--port", type=int, default=DEFAULT_PORT)
+        s.add_argument("--trust-port", type=int, default=DEFAULT_TRUST_PORT)
+        if with_dir:
+            s.add_argument(
+                "--dir", help="the directory of the tls command, to read the certificate"
+            )
+
+    for name, fn, text in (
+        ("start", cmd_start, "start the installed edge service"),
+        ("stop", cmd_stop, "stop the edge service, keeping its definition"),
+        ("restart", cmd_restart, "restart the edge service and wait until it runs"),
+        ("health", cmd_health, "service, ports, TLS handshake and certificate, exit 1 when not ok"),
+    ):
+        s = sub.add_parser(name, help=text)
+        svc_args(s, with_dir=name == "health")
+        s.set_defaults(fn=fn)
 
     s = sub.add_parser("pair", help="run the plugin's own pair command")
     pin_args(s)

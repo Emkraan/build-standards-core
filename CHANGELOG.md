@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-02 (v2.83.0, ops-center: Device access parity items, the LAN login store and the visual parity gate)
+
+- Added: the visual parity gate (issue 404, item 1). `opscenter/app/parity/` holds the golden set folder (empty until the owner supplies the reference images), `routes.json`, the fixture provider `fixtures/api.json` and the README with the file naming. `tools/parity.mjs` has `list`, `run` and `capture`. `run` renders every route in both themes at a wide and a narrow viewport with a frozen clock and compares pixels (0.5 percent tolerance) and structure (card titles, columns, buttons, badge, text, QR count). The `opscenter-app` workflow runs the coverage list into the job summary, a repeatability self test and the compare. The release workflow appends the routes with and without a golden image to the notes. A route with no golden image is not declared at parity.
+- Added: on Device access, one button per address plus the host's `.local` name when it resolves (`local_name`), the plugin `version` in the status line, and `connect_blocker` that disables the code buttons with what to set. Added `phone_pairing.link_blocker()` and `build_link()` with the documented template (`OPSCENTER_CONNECTION_LINK_TEMPLATE`, `OPSCENTER_CONNECTION_KEY_FILE`, `OPSCENTER_CONNECTION_PORT`).
+- Added: `icon` on an extension manifest page, one of 13 names, drawn in the rail.
+- Added: `server/modules/lan_login.py`, the login file, lockout, gate decision, trusted device records and sign outs of section 22 (rules 1, 2 and 5), with 13 tests. It binds nothing and serves no form.
+- Added: `phone_access.py start`, `stop`, `restart` and `health`, with 5 tests, and api-access-setup.md section 4c.
+- Fixed: the numbered steps now sit beside the pairing buttons, and the buttons wrap so `Test connection` does not overlap the one above it.
+- Fixed: a provider that raises while making a code or running the test now shows its own reason with 502, not `read failed`, and an error under the card names the failed action.
+- Docs: DESIGN 12.113, hermes-api-access.md section 5.
+- Remaining on issue 404: the reference images and structure files (the owner's), the LAN login's bind, sign in form, cookie and Host list in `app.py` and the provider class that wires the store, and the reference app's exact connection link format (a consumer sets the template).
+- Adoption risk: low. Every addition is optional. A provider that sets nothing new sees the same page, except that the steps move beside the buttons.
+
 ## 2026-12-01 (v2.82.0, hermes: an update watch that fails when the agent stops updating)
 
 - Added: `hermes/update-watch/hermes_update_watch.py`, a read-only script with no model and no network call. It reads the Desktop update hand-off log and fails when the newest hand-off ended with a non-zero exit code (naming the code, the streak, the last good time and the refusal text the updater printed), when a hand-off opened and never reported an exit code for 60 minutes, or when the install's current commit is older than 14 days. A healthy install prints nothing, a missing log is healthy, an unreadable log or checkout fails closed. Paths and the day limit are parameters.

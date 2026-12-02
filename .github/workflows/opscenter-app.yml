@@ -62,3 +62,37 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
           # Ubuntu 24.04 restricts the user namespaces Chromium's sandbox needs; the job runs only this repo's own code.
           CHROME_NO_SANDBOX: '1'
+      # The visual parity gate (opscenter/app/parity/README.md): every route is rendered against the fixture provider and compared to the golden set, a pixel
+      # diff with a tolerance and a structural diff. A route with no golden image is listed in the job summary and is not declared at parity.
+      - name: Visual parity, coverage
+        run: node tools/parity.mjs list --summary "$GITHUB_STEP_SUMMARY"
+        working-directory: opscenter/app
+      - name: Visual parity, render is repeatable
+        run: |
+          CHROME_BIN="$(node -e "console.log(require('playwright-core').chromium.executablePath())")"
+          export CHROME_BIN
+          node tools/parity.mjs capture --out "$RUNNER_TEMP/parity-self"
+          node tools/parity.mjs run --golden "$RUNNER_TEMP/parity-self" --out "$RUNNER_TEMP/parity-self-run"
+        working-directory: opscenter/app
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
+          CHROME_NO_SANDBOX: '1'
+      - name: Visual parity, compare to the golden set
+        run: |
+          CHROME_BIN="$(node -e "console.log(require('playwright-core').chromium.executablePath())")"
+          export CHROME_BIN
+          node tools/parity.mjs run --out "$RUNNER_TEMP/parity-out"
+        working-directory: opscenter/app
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
+          CHROME_NO_SANDBOX: '1'
+      - name: Upload the parity renders
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parity-renders
+          path: |
+            ${{ runner.temp }}/parity-out
+            ${{ runner.temp }}/parity-self-run
+          if-no-files-found: ignore
+          retention-days: 7

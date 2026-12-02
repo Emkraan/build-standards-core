@@ -152,3 +152,16 @@ test('state tabs appear only when rows carry two or more states, most rows first
   assert.equal(rowsInState(rows, '').length, 4)
   assert.equal(rowsInState(rows, 'Gone').length, 0)
 })
+
+test('a page names its rail icon, and the app draws exactly the names the server accepts (issue 404, 2h)', () => {
+  const icons = readFileSync(new URL('../src/components/icons.tsx', import.meta.url), 'utf8')
+  const server = readFileSync(new URL('../../server/modules/extensions.py', import.meta.url), 'utf8')
+  const nav = readFileSync(new URL('../src/shell/nav.tsx', import.meta.url), 'utf8')
+  const block = (icons.match(/EXTENSION_ICONS[^{]*\{([\s\S]*?)\n\}/) || [])[1] || ''
+  const app = [...block.matchAll(/^\s*'?([a-z-]+)'?:/gm)].map((m) => m[1]).sort()
+  const core = [...((server.match(/ICONS = \(([\s\S]*?)\)  # fmt/) || [])[1] || '').matchAll(/"([a-z-]+)"/g)].map((m) => m[1]).sort()
+  assert.ok(core.length > 5)
+  assert.deepEqual(app, core, 'the app and the server name the same icons')
+  assert.match(nav, /extensionIcon\(p\.icon\)/, 'the rail item takes the page icon')
+  assert.match(icons, /\|\| IconLink/, 'a page with no icon keeps the link icon')
+})

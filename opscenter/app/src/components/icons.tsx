@@ -125,3 +125,25 @@ export const IconPalette = icon(
     <path d="m19.1 4.9-1.4 1.4" />
   </>,
 )
+
+/** The icons an extension page may name in its manifest (`icon`), keyed by the names the server accepts (server/modules/extensions.py ICONS). */
+export const EXTENSION_ICONS: Record<string, (props: IconProps) => ReactElement> = {
+  link: IconLink,
+  zap: IconZap,
+  kanban: IconKanban,
+  'pull-request': IconPullRequest,
+  wrench: IconWrench,
+  message: IconMessage,
+  chart: IconChart,
+  book: IconBook,
+  server: IconServer,
+  package: IconPackage,
+  file: IconFile,
+  user: IconUser,
+  palette: IconPalette,
+}
+
+/** The icon of an extension page: the one it names, else the link icon. */
+export function extensionIcon(name: string | null | undefined): (props: IconProps) => ReactElement {
+  return (name && EXTENSION_ICONS[name]) || IconLink
+}

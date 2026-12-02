@@ -14,6 +14,8 @@ export interface ExtensionPage {
   lede: string | null
   /** The badge the rail shows beside the page; absent from an older server. */
   count?: number | null
+  /** The rail icon the page names (a name the server accepts); absent or null draws the link icon. */
+  icon?: string | null
 }
 
 export interface ExtensionRow {

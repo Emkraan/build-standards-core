@@ -601,5 +601,128 @@ class BasePageHostOnly(unittest.TestCase):
         self.assertNotIn("Phone A", str(out))
 
 
+class ConnectionIssue404(unittest.TestCase):
+    """Issue 404, items 2b, 2d, 2e and 2f: the .local name, the version, provider errors that say what is missing, and the link format."""
+
+    def test_the_local_name_is_one_more_address_only_when_it_resolves(self):
+        got = pp._connection(dict(RUNNING, local_name="host.local"), resolver=lambda n: True)
+        self.assertEqual(got["addresses"], ["host.example.test", "192.0.2.10", "host.local"])
+        got = pp._connection(dict(RUNNING, local_name="host.local"), resolver=lambda n: False)
+        self.assertEqual(got["addresses"], ["host.example.test", "192.0.2.10"])
+        for bad in ("host", "bad name.local", "../x.local", "", None, 5):
+            got = pp._connection(dict(RUNNING, local_name=bad), resolver=lambda n: True)
+            self.assertEqual(len(got["addresses"]), 2, repr(bad))
+        got = pp._connection(dict(RUNNING, local_name="192.0.2.10"), resolver=lambda n: True)
+        self.assertEqual(len(got["addresses"]), 2, "a name that is already listed is kept once")
+
+    def test_a_resolver_that_raises_means_not_resolved(self):
+        self.assertFalse(pp.resolves("nonexistent-host.invalid.local"))
+
+    def test_the_version_is_kept_only_as_a_plain_token(self):
+        self.assertEqual(pp._connection(dict(RUNNING, version="1.4.2"))["version"], "1.4.2")
+        for bad in ("<b>1</b>", "x" * 50, "", None):
+            self.assertIsNone(pp._connection(dict(RUNNING, version=bad))["version"])
+
+    def test_a_provider_that_raises_shows_its_own_reason_with_502_and_never_the_generic_read_failure(
+        self,
+    ):
+        class Boom(Host):
+            def connect(self, address):
+                raise RuntimeError("no connection link command is set for this host")
+
+        with self.assertRaises(pp.Refused) as e:
+            handler(Boom(RUNNING), "connect")(req({"address": "192.0.2.10"}))
+        self.assertEqual(e.exception.status, 502)
+        self.assertIn("no connection link command is set for this host", str(e.exception))
+        self.assertNotIn("read failed", str(e.exception))
+
+    def test_a_connect_test_that_raises_shows_its_own_reason(self):
+        class Boom(Host):
+            def connect_test(self):
+                raise RuntimeError("the probe port is not set")
+
+        with self.assertRaises(pp.Refused) as e:
+            handler(Boom(RUNNING), "connect_test")(req())
+        self.assertEqual(e.exception.status, 502)
+        self.assertIn("the probe port is not set", str(e.exception))
+
+    def test_a_connect_blocker_is_shown_up_front_and_a_code_request_answers_409_with_it(self):
+        src = Host(dict(RUNNING, connect_blocker="No connection link format is set. Set X."))
+        got = pp.read_connection(src)["connection"]
+        self.assertEqual(got["connect_blocker"], "No connection link format is set. Set X.")
+        with self.assertRaises(pp.Refused) as e:
+            handler(src, "connect")(req({"address": "192.0.2.10"}))
+        self.assertEqual((e.exception.status, str(e.exception)), (409, got["connect_blocker"]))
+        self.assertEqual(src.codes, [], "the provider was never asked")
+        self.assertIsNone(pp.read_connection(Host(RUNNING))["connection"]["connect_blocker"])
+
+
+class ConnectionLink(unittest.TestCase):
+    """Issue 404, item 2f: the documented link format and the hook a provider calls."""
+
+    def setUp(self):
+        import tempfile
+
+        self.dir = tempfile.mkdtemp()
+        self.keyfile = f"{self.dir}/env"
+        with open(self.keyfile, "w", encoding="utf8") as fh:
+            fh.write('OTHER=1\nAPI_SERVER_KEY="k e/y+1"\n')
+        self.env = {
+            pp.LINK_TEMPLATE_ENV: "app://connect?host={host}&port={port}&key={key}",
+            pp.LINK_KEY_FILE_ENV: self.keyfile,
+            pp.LINK_PORT_ENV: "8443",
+        }
+
+    def test_every_missing_piece_has_a_sentence_that_says_what_to_set(self):
+        self.assertIsNone(pp.link_blocker(self.env))
+        for drop, name in (
+            (pp.LINK_TEMPLATE_ENV, pp.LINK_TEMPLATE_ENV),
+            (pp.LINK_KEY_FILE_ENV, pp.LINK_KEY_FILE_ENV),
+            (pp.LINK_PORT_ENV, pp.LINK_PORT_ENV),
+        ):
+            env = {k: v for k, v in self.env.items() if k != drop}
+            self.assertIn(name, pp.link_blocker(env))
+        self.assertIn(
+            "{key}", pp.link_blocker({**self.env, pp.LINK_TEMPLATE_ENV: "app://x?h={host}"})
+        )
+        self.assertIn(
+            "only {host}", pp.link_blocker({**self.env, pp.LINK_TEMPLATE_ENV: "a://{key}{other}"})
+        )
+        self.assertIn(
+            "only {host}", pp.link_blocker({**self.env, pp.LINK_TEMPLATE_ENV: "a://{key}{0.x}"})
+        )
+        no_port = {k: v for k, v in self.env.items() if k != pp.LINK_PORT_ENV}
+        self.assertIsNone(
+            pp.link_blocker({**no_port, pp.LINK_TEMPLATE_ENV: "a://{host}?key={key}"}),
+            "a template with no port needs none",
+        )
+
+    def test_the_link_is_the_template_with_host_port_and_key_percent_encoded(self):
+        self.assertEqual(
+            pp.build_link("192.0.2.10", self.env),
+            "app://connect?host=192.0.2.10&port=8443&key=k%20e%2Fy%2B1",
+        )
+
+    def test_a_missing_key_or_file_raises_a_sentence_and_never_a_partial_link(self):
+        with open(self.keyfile, "w", encoding="utf8") as fh:
+            fh.write("OTHER=1\n")
+        with self.assertRaises(RuntimeError) as e:
+            pp.build_link("192.0.2.10", self.env)
+        self.assertIn("API_SERVER_KEY", str(e.exception))
+        with self.assertRaises(RuntimeError):
+            pp.build_link("192.0.2.10", {**self.env, pp.LINK_KEY_FILE_ENV: f"{self.dir}/none"})
+        with self.assertRaises(RuntimeError):
+            pp.build_link("192.0.2.10", {})
+
+    def test_an_address_that_is_not_a_plain_host_is_refused(self):
+        with self.assertRaises(ValueError):
+            pp.build_link("a b&key=x", self.env)
+
+    def test_the_link_never_reaches_a_message(self):
+        with self.assertRaises(RuntimeError) as e:
+            pp.build_link("192.0.2.10", {**self.env, pp.LINK_PORT_ENV: "0"})
+        self.assertNotIn("k e", str(e.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
