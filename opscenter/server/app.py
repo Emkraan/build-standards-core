@@ -252,8 +252,14 @@ def main():
 
     import lan_access
 
-    host = lan_access.bind_host()  # 127.0.0.1 unless a valid LAN login file exists; OPSCENTER_HOST wins (section 22 rule 1)
-    lan = lan_access.LanGate(https=lan_access.https_on()) if host != lan_access.LOOPBACK_BIND else None
+    host = (
+        lan_access.bind_host()
+    )  # 127.0.0.1 unless a valid LAN login file exists; OPSCENTER_HOST wins (section 22 rule 1)
+    lan = (
+        lan_access.LanGate(https=lan_access.https_on())
+        if host != lan_access.LOOPBACK_BIND
+        else None
+    )
     port = int(os.environ.get("OPSCENTER_PORT") or 8766)
     dist = os.environ.get("OPSCENTER_DIST")
     registry = routes.build()
