@@ -34,7 +34,7 @@ Provider (`path/to/file.py:ClassName`), every method optional, a missing one is 
          The LAN sign in group (the first card of Device access, DESIGN 12.110, standards/local-ops-app.md section 22) is a third group:
          lan() -> {lan_login, https, dns?, server_expires?, ca_fingerprint?, open_url?, named_trust_url?, targets}   lan_login and https are true,
                   false or null. targets are [{host, trust_url, open_url}], one per address the phone can reach. The core draws a QR of each
-                  trust_url and never holds a password, a cookie or a key: the gate and its login stay in the consumer.
+                  trust_url. The login store and the gate are the core's (lan_access.LanProvider, DESIGN 12.114); this page only draws the facts.
          The trusted devices group (the second card, DESIGN 12.111) is part of the same LAN group:
          trusted() -> [{id, label, last_used, expires}]     a device signed in over https. last_used and expires are ISO 8601 times. The consumer
                                                             keeps only a hash of each token, and the core never sees a token.

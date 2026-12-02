@@ -246,6 +246,16 @@ class LanLogin:
         self._save(st)
         return {"ok": len(st["devices"]) < before}
 
+    def sign_out_token(self, token):
+        """End the session or device that holds this token (the browser's own sign out). Nothing else is touched."""
+        want = _hash_token(token)
+        st = self._state()
+        st["sessions"] = [
+            s for s in st["sessions"] if not hmac.compare_digest(s["token_hash"], want)
+        ]
+        st["devices"] = [d for d in st["devices"] if not hmac.compare_digest(d["token_hash"], want)]
+        self._save(st)
+
     def sign_out_all(self):
         st = self._state()
         count = len(st["devices"])

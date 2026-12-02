@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-02 (v2.84.0, ops-center: the LAN login gate, issue 404 item 2g)
+
+- Added: `opscenter/server/lan_access.py`, the rest of the LAN login of `standards/local-ops-app.md` section 22 by operator decision (this reverses the earlier design note that the core holds no login): the bind decision (`127.0.0.1` unless a valid login file exists, `OPSCENTER_HOST` wins), the gate by the socket's peer address, the sign in form, the HttpOnly SameSite=Strict session cookie (12 hours, or 180 days for a trusted device over https), `POST /logout`, 429 with `Retry-After` on a lockout, and `LanProvider` (`lan`, `trusted`, `signout`, `signout_all`) for the Device access page. `python3 lan_access.py set-password` sets the login from a hidden prompt.
+- Changed: `gate.py` takes a `lan` flag. With it on, a Host may also be the host's `.local` name or an IPv4 literal on the server port. Off, nothing changes. `app.make_server` and `make_handler` take an optional `lan` gate, and `main` builds it only when it binds off the loopback.
+- Added: `LanLogin.sign_out_token`, and 24 tests in `lan_access_test.py` (bind with no, damaged and valid file, forged headers and Host, redirect and 401, only health open, lockout at the sixth attempt, cookie flags, trust only over https, hash only in the state file, logout, new password signs out, provider).
+- Docs: section 22 of the local ops app standard (where it lives), DESIGN 12.114, and 12.110 and 12.113 corrected.
+- Remaining on issue 404: the reference images and structure files per route, and the real connection link format, both the owner's.
+- Adoption risk: low. Nothing changes until a valid login file exists. A consumer that wrote its own gate can switch to this one or keep binding loopback.
+
 ## 2026-12-02 (v2.83.1, automerge: wake on the opscenter-app workflow)
 
 - Fixed: the automerge `workflow_run.workflows` list now includes `opscenter-app`, so a pull request that only changes ops center files is merged when that workflow finishes instead of waiting for a manual dispatch or the schedule.
