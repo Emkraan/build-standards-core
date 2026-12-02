@@ -7,7 +7,9 @@
 Responses carry ETag with 304, gzip when the client takes it, the security headers and the cache class of gate.py. A write answers
 before its body is read when the gate refuses it, so a refused POST never reuses its connection.
 
-Config (environment): OPSCENTER_HOST (default 127.0.0.1), OPSCENTER_PORT (default 8766), OPSCENTER_DIST (the built app folder, default
+LAN access (section 22, lan_access.py) is off until a valid login file exists: the server then binds 127.0.0.1 and the gate is not built.
+
+Config (environment): OPSCENTER_HOST (default 127.0.0.1, or 0.0.0.0 when a valid LAN login file exists), OPSCENTER_PORT (default 8766), OPSCENTER_DIST (the built app folder, default
 <state>/../app/dist), and everything the modules read (OPSCENTER_STATE_DIR and so on).
 """
 
@@ -43,7 +45,7 @@ CONTENT_TYPES = {
 }
 
 
-def make_handler(registry, dist, port):
+def make_handler(registry, dist, port, lan=None):
     dist = Path(dist).resolve() if dist else None
 
     class Handler(BaseHTTPRequestHandler):
@@ -154,9 +156,11 @@ def make_handler(registry, dist, port):
             path = self.path.split("?", 1)[0]
             if method == "POST":
                 self.close_connection = True  # a refusal answers before the body is read
-            refused = gate.check_request(method, path, self.headers, port)
+            refused = gate.check_request(method, path, self.headers, port, lan is not None)
             if refused:
                 return self._error(*refused)
+            if lan is not None and lan.handle(self, method, path):
+                return  # the gate answered: the form, a redirect, 401, 429 or a refusal (section 22 rule 2)
             route, groups = registry.match(method, path)
             if route is None:
                 if path.startswith("/api/"):
@@ -218,7 +222,7 @@ def make_handler(registry, dist, port):
 
         def do_OPTIONS(self):
             origin = gate.preflight_origin(self.headers)
-            if not gate.host_ok(self.headers, port) or not origin:
+            if not gate.host_ok(self.headers, port, lan is not None) or not origin:
                 self.send_response(403)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
@@ -234,22 +238,31 @@ def make_handler(registry, dist, port):
     return Handler
 
 
-def make_server(registry, dist=None, host="127.0.0.1", port=0):
-    """A ThreadingHTTPServer on host:port (port 0 picks a free one); the handler knows the final port for the Host check."""
+def make_server(registry, dist=None, host="127.0.0.1", port=0, lan=None):
+    """A ThreadingHTTPServer on host:port (port 0 picks a free one); the handler knows the final port for the Host check. `lan` is a
+    lan_access.LanGate when LAN access is on (section 22)."""
     srv = ThreadingHTTPServer((host, port), BaseHTTPRequestHandler)
-    srv.RequestHandlerClass = make_handler(registry, dist, srv.server_address[1])
+    srv.RequestHandlerClass = make_handler(registry, dist, srv.server_address[1], lan)
     srv.daemon_threads = True
     return srv
 
 
 def main():
+    import lan_access
     import routes
 
-    host = os.environ.get("OPSCENTER_HOST") or "127.0.0.1"
+    host = (
+        lan_access.bind_host()
+    )  # 127.0.0.1 unless a valid LAN login file exists; OPSCENTER_HOST wins (section 22 rule 1)
+    lan = (
+        lan_access.LanGate(https=lan_access.https_on())
+        if host != lan_access.LOOPBACK_BIND
+        else None
+    )
     port = int(os.environ.get("OPSCENTER_PORT") or 8766)
     dist = os.environ.get("OPSCENTER_DIST")
     registry = routes.build()
-    srv = make_server(registry, dist, host, port)
+    srv = make_server(registry, dist, host, port, lan)
     import live_routes
 
     registry.background.append(

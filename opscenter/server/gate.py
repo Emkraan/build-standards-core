@@ -9,7 +9,9 @@ Config (environment): OPSCENTER_ALLOWED_HOSTS (extra Host names, comma separated
 (bytes, default 1048576).
 """
 
+import ipaddress
 import os
+import socket
 
 MAX_BODY = int(os.environ.get("OPSCENTER_MAX_BODY") or 1_048_576)
 # Responses under these prefixes carry personal data and are never cached by the browser.
@@ -39,11 +41,35 @@ def allowed_hosts(port):
     return hosts
 
 
-def host_ok(headers, port):
-    return (headers.get("Host") or "") in allowed_hosts(port)
+def local_names():
+    """The host's own local name (section 22, rule 2): `<hostname>.local`, lower case, plus the bare host name."""
+    short = socket.gethostname().split(".")[0].lower()
+    return {short, f"{short}.local"} if short else set()
 
 
-def origin_ok(headers, port):
+def _lan_host_ok(value, port):
+    """With LAN access on, a Host is also the host's local name or an IPv4 literal, on the server port. A name that only resolves to the
+    host (a rebinding name) is none of those and stays refused."""
+    name, sep, given = (value or "").lower().rpartition(":")
+    if not sep or given != str(port) or not name:
+        return False
+    if name in local_names():
+        return True
+    try:
+        return isinstance(ipaddress.ip_address(name), ipaddress.IPv4Address)
+    except ValueError:
+        return False
+
+
+def host_value_ok(value, port, lan=False):
+    return value in allowed_hosts(port) or (lan and _lan_host_ok(value, port))
+
+
+def host_ok(headers, port, lan=False):
+    return host_value_ok(headers.get("Host") or "", port, lan)
+
+
+def origin_ok(headers, port, lan=False):
     """A write passes when it carries no Origin (a non browser client on the loopback) or an Origin whose host is an allowed Host.
     A browser also sends Sec-Fetch-Site: a cross site value is refused."""
     if (headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin", "none", "same-site"):
@@ -51,8 +77,7 @@ def origin_ok(headers, port):
     origin = headers.get("Origin")
     if not origin:
         return True
-    host = origin.split("://", 1)[-1]
-    return host in allowed_hosts(port)
+    return host_value_ok(origin.split("://", 1)[-1], port, lan)
 
 
 def preflight_origin(headers):
@@ -67,10 +92,10 @@ def cache_control(method, path):
     return "no-cache"
 
 
-def check_request(method, path, headers, port):
+def check_request(method, path, headers, port, lan=False):
     """None when the request may go ahead, else (status, message)."""
-    if not host_ok(headers, port):
+    if not host_ok(headers, port, lan):
         return 403, "local only"
-    if method in ("POST", "PUT", "PATCH", "DELETE") and not origin_ok(headers, port):
+    if method in ("POST", "PUT", "PATCH", "DELETE") and not origin_ok(headers, port, lan):
         return 403, "cross origin write refused"
     return None

@@ -647,6 +647,12 @@ and a private certificate authority:
    trusted device is a bearer token that anyone holding the unlocked device has, and before https is
    set up the password and cookie cross the network unencrypted.
 
+**Where it lives.** The core implements the login store and the gate (operator decision of 2026-12-02 on issue 404, which reverses
+the earlier note that the core holds no login): `opscenter/server/modules/lan_login.py` is the login file, the lockout, the device and
+session records and the decision, and `opscenter/server/lan_access.py` is the bind decision (rule 1), the sign in form and the session
+cookie (rules 2 and 5), the Host list (rule 2) and the provider class for the Device access page. The certificate authority, the https
+edge and the trust page (rules 3 and 4) stay the consumer's. A consumer does not write its own gate.
+
 **Acceptance (test):** with a scratch login file, scratch state and a scratch port, no file and a
 damaged file both keep the loopback bind. A loopback peer passes with no cookie, a non-loopback peer
 is redirected or gets 401, and a forged Host header changes neither. The sixth wrong password inside

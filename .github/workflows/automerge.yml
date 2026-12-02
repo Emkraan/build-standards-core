@@ -11,7 +11,7 @@ on:
   pull_request_review:
     types: [submitted]
   workflow_run:
-    workflows: ["checks", "kit", "visual"]
+    workflows: ["checks", "kit", "opscenter-app", "visual"]
     types: [completed]
   # The Eir review App's `eir-review` check is required by the eir-review-gate ruleset and
   # completes after the workflows above, with no workflow_run of its own. The reusable
