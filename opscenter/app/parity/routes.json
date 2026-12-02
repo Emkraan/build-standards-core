@@ -1,0 +1,28 @@
+{
+  "routes": [
+    "/",
+    "/action",
+    "/action/drafts",
+    "/action/plans",
+    "/backlog",
+    "/builds",
+    "/core",
+    "/debt",
+    "/drafts",
+    "/history",
+    "/infra",
+    "/jira",
+    "/knowledge",
+    "/links",
+    "/operations",
+    "/people",
+    "/planning",
+    "/plans",
+    "/platform",
+    "/platform/host/devices",
+    "/reviews",
+    "/search",
+    "/team",
+    "/work"
+  ]
+}

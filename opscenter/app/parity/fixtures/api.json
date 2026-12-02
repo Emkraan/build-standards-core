@@ -1,0 +1,90 @@
+{
+  "/api/phone-access": {
+    "fetched_utc": "2026-11-21T12:00:00Z",
+    "status": {
+      "api_reachable": true,
+      "edge_covers_host": true,
+      "plugin_pinned": true,
+      "plugin_matches_pin": true,
+      "only_api_connected": true
+    },
+    "devices": [
+      {
+        "id": "dev-1",
+        "name": "Phone A",
+        "kind": "ios",
+        "paired_at": "2026-11-01T00:00:00Z",
+        "last_seen": "2026-11-21T11:00:00Z"
+      }
+    ],
+    "truncated": 0,
+    "error": null
+  },
+  "/api/phone-access/connection": {
+    "fetched_utc": "2026-11-30T12:00:00Z",
+    "host_only": false,
+    "error": null,
+    "connection": {
+      "name": "Example phone app",
+      "state": "running",
+      "api_up": true,
+      "front_up": true,
+      "front_port": 8443,
+      "alerts": "ready",
+      "alerts_plugin": "push-plugin",
+      "version": "1.4.2",
+      "connect_blocker": null,
+      "addresses": [
+        "host.example.test",
+        "192.0.2.10",
+        "host.local"
+      ]
+    }
+  },
+  "/api/phone-access/lan": {
+    "fetched_utc": "2026-11-30T12:00:00Z",
+    "host_only": false,
+    "error": null,
+    "lan": {
+      "lan_login": true,
+      "https": true,
+      "dns": "host.example.test",
+      "server_expires": "2027-02-01",
+      "ca_fingerprint": "10:17:1E:25:2C:33:3A:41:48:4F:56:5D:64:6B:72:79:80:87:8E:95:9C:A3:AA:B1:B8:BF:C6:CD:D4:DB:E2:E9",
+      "open_url": "https://host.example.test:8443/",
+      "named_trust_url": "http://host.example.test:8080/lan-trust",
+      "targets": [
+        {
+          "host": "192.0.2.10",
+          "trust_url": "http://192.0.2.10:8080/lan-trust",
+          "open_url": "https://192.0.2.10:8443/"
+        },
+        {
+          "host": "host.example.test",
+          "trust_url": "http://host.example.test:8080/lan-trust",
+          "open_url": "https://host.example.test:8443/"
+        }
+      ]
+    }
+  },
+  "/api/phone-access/trusted": {
+    "fetched_utc": "2026-11-30T12:00:00Z",
+    "host_only": false,
+    "truncated": 0,
+    "error": null,
+    "devices": [
+      {
+        "id": "t1",
+        "label": "Device one",
+        "last_used": "2026-11-30T11:00:00Z",
+        "expires": "2027-05-29"
+      },
+      {
+        "id": "t2",
+        "label": "Device two",
+        "last_used": "2026-11-29T12:00:00Z",
+        "expires": "2027-05-28"
+      }
+    ]
+  }
+}

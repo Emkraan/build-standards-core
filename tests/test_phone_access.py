@@ -632,5 +632,86 @@ class Install(Work):
         )
 
 
+class ServiceCommands(Work):
+    """Issue 404, item 3: start, stop, restart and health for the installed edge."""
+
+    def go(self, fake, *argv):
+        with (
+            mock.patch.object(pa, "launchctl", fake),
+            mock.patch.object(pa.time, "sleep", lambda s: None),
+        ):
+            return run(*argv)
+
+    def base(self, verb, *extra):
+        return [verb, "--label", "test.edge.one", "--agents-dir", str(self.dir / "agents"), *extra]
+
+    def definition(self):
+        (self.dir / "agents").mkdir(exist_ok=True)
+        (self.dir / "agents" / "test.edge.one.plist").write_bytes(
+            pa.plistlib.dumps({"Label": "test.edge.one"})
+        )
+
+    def test_start_loads_the_installed_definition_and_is_a_no_op_when_running(self):
+        self.definition()
+        fake = FakeLaunchctl()
+        code, out, err = self.go(fake, *self.base("start"))
+        self.assertEqual((code, fake.verbs()), (0, ["bootstrap"]), out + err)
+        code, out, _ = self.go(fake, *self.base("start"))
+        self.assertEqual((code, fake.verbs()), (0, ["bootstrap"]))
+        self.assertIn("already running", out)
+
+    def test_start_without_a_definition_is_a_usage_error_and_a_failed_load_exits_1(self):
+        self.assertEqual(self.go(FakeLaunchctl(), *self.base("start"))[0], 2)
+        self.definition()
+        self.assertEqual(self.go(FakeLaunchctl(fail_bootstrap=True), *self.base("start"))[0], 1)
+
+    def test_stop_unloads_and_keeps_the_definition(self):
+        self.definition()
+        fake = FakeLaunchctl()
+        self.go(fake, *self.base("start"))
+        code, out, _ = self.go(fake, *self.base("stop"))
+        self.assertEqual(code, 0)
+        self.assertNotIn("test.edge.one", fake.loaded)
+        self.assertTrue((self.dir / "agents" / "test.edge.one.plist").is_file())
+        self.assertIn("already stopped", self.go(fake, *self.base("stop"))[1])
+
+    def test_restart_kicks_a_loaded_service_and_starts_one_that_is_not_loaded(self):
+        self.definition()
+        fake = FakeLaunchctl()
+        code, _, _ = self.go(fake, *self.base("restart"))
+        self.assertEqual((code, fake.verbs()), (0, ["bootstrap"]))
+        code, out, _ = self.go(fake, *self.base("restart"))
+        self.assertEqual(code, 0)
+        self.assertEqual(fake.verbs(), ["bootstrap", "kickstart"])
+        self.assertEqual([c for c in fake.calls if c[0] == "kickstart"][0][1], "-k")
+
+    def test_health_is_ok_for_a_running_edge_and_fails_for_each_missing_part(self):
+        tls = make_tls(self.dir / "tls")
+        edge = pa.serve_edge("127.0.0.1", 0, "http://127.0.0.1:1", tls)
+        threading.Thread(target=edge.serve_forever, daemon=True).start()
+        self.addCleanup(edge.server_close)
+        self.addCleanup(edge.shutdown)
+        port = edge.server_address[1]
+        fake = FakeLaunchctl()
+        fake.loaded.add("test.edge.one")
+        args = self.base("health", "--dir", str(tls), "--port", str(port), "--trust-port", "0")
+        code, out, _ = self.go(fake, *args)
+        got = json.loads(out)
+        self.assertEqual((code, got["ok"]), (0, True), out)
+        self.assertTrue(got["checks"]["tls_handshake"])
+        code, out, _ = self.go(FakeLaunchctl(), *args)
+        self.assertEqual(code, 1)
+        self.assertFalse(json.loads(out)["checks"]["service_running"])
+        closed = self.base("health", "--dir", str(tls), "--port", "1", "--trust-port", "0")
+        code, out, _ = self.go(fake, *closed)
+        checks = json.loads(out)["checks"]
+        self.assertEqual(
+            (code, checks["edge_port_open"], checks["tls_handshake"]), (1, False, False)
+        )
+        self.assertTrue(json.loads(out)["service"] is not None)
+        (tls / "edge.crt").write_text("damaged")
+        self.assertEqual(self.go(fake, *args)[0], 1, "an unreadable certificate reads as not ok")
+
+
 if __name__ == "__main__":
     unittest.main()

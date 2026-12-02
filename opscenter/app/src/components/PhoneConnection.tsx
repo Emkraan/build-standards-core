@@ -4,7 +4,7 @@
 import { Alert, Button, Card, CardHead, Pill } from '@kit'
 import { useState } from 'react'
 import { postPhoneConnect, postPhoneConnectTest, usePhoneConnection } from '../lib/data'
-import { alertsLine, chatLine, INSTALL_STEP, REVOKE, STEPS } from '../lib/phoneConnection'
+import { chatLine, codeBlocker, codeLabel, failure, INSTALL_STEP, REVOKE, statusLine, STEPS } from '../lib/phoneConnection'
 import { usePairQr } from './usePairQr'
 
 export default function PhoneConnection() {
@@ -31,6 +31,7 @@ export default function PhoneConnection() {
     )
   }
   const running = c.state === 'running'
+  const blocker = codeBlocker(c)
   const code = async (a: string) => {
     setBusy(a)
     setErr('')
@@ -39,7 +40,7 @@ export default function PhoneConnection() {
       setAddress(a)
       await show(link, expires_in)
     } catch (e) {
-      setErr(String(e).replace(/^Error: /, ''))
+      setErr(failure('code', a, e))
     } finally {
       setBusy('')
     }
@@ -51,7 +52,7 @@ export default function PhoneConnection() {
       setTest(await postPhoneConnectTest())
     } catch (e) {
       setTest(null)
-      setErr(String(e).replace(/^Error: /, ''))
+      setErr(failure('test', '', e))
     } finally {
       setBusy('')
     }
@@ -60,36 +61,41 @@ export default function PhoneConnection() {
     <Card>
       <CardHead title={title} controls={<Pill tone={running ? 'success' : 'danger'}>{running ? 'Running' : 'Down'}</Pill>} />
       <p>{chatLine(c)}</p>
-      <p>Alerts while the app is closed: {alertsLine(c.alerts, c.alerts_plugin)}</p>
+      <p>{statusLine(c)}</p>
       <p className="infra-muted">The phone must trust the Ops Center certificate first, then scan the pairing code.</p>
-      <ol className="pair-steps">
-        {STEPS.map((s) => (
-          <li key={s}>{s}</li>
-        ))}
-      </ol>
-      {svg ? (
-        <div className="pair-qr">
-          <div role="img" aria-label="App connection QR code" className="pair-qr-img" dangerouslySetInnerHTML={{ __html: svg }} />
-          <p role="timer">
-            pairing on {address}, hides in {left}s
-          </p>
-          <Button variant="secondary" size="sm" onClick={clear}>
-            Hide code now
-          </Button>
-        </div>
-      ) : (
-        <div className="pair-actions">
-          {c.addresses.map((a) => (
-            <Button key={a} loading={busy === a} disabled={!running || busy !== ''} onClick={() => code(a)}>
-              Show pairing code for {a}
+      <div className="pair-layout">
+        <div className="pair-main">
+          {svg ? (
+            <div className="pair-qr">
+              <div role="img" aria-label="App connection QR code" className="pair-qr-img" dangerouslySetInnerHTML={{ __html: svg }} />
+              <p role="timer">
+                pairing on {address}, hides in {left}s
+              </p>
+              <Button variant="secondary" size="sm" onClick={clear}>
+                Hide code now
+              </Button>
+            </div>
+          ) : (
+            <div className="pair-actions">
+              {c.addresses.map((a) => (
+                <Button key={a} loading={busy === a} disabled={!!blocker || busy !== ''} onClick={() => code(a)}>
+                  {codeLabel(a)}
+                </Button>
+              ))}
+            </div>
+          )}
+          {blocker && !svg && <p className="infra-muted" role="note">{blocker}</p>}
+          <div className="pair-actions">
+            <Button variant="secondary" size="sm" loading={busy === 'test'} disabled={busy !== ''} onClick={check}>
+              Test connection
             </Button>
-          ))}
+          </div>
         </div>
-      )}
-      <div className="pair-actions">
-        <Button variant="secondary" size="sm" loading={busy === 'test'} disabled={busy !== ''} onClick={check}>
-          Test connection
-        </Button>
+        <ol className="pair-steps">
+          {STEPS.map((s) => (
+            <li key={s}>{s}</li>
+          ))}
+        </ol>
       </div>
       {test && (
         <Alert tone={test.ok ? 'success' : 'danger'}>

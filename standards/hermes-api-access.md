@@ -52,6 +52,10 @@ served only to a client on the loopback interface, by POST, and a LAN client get
 Center or console shows it as a QR for 60 seconds. It is never rendered as text, logged, cached or
 placed in a URL query. The hosts it offers are limited to those the edge certificate covers.
 
+The link is the one format the app scans, and the core cannot guess it. A consumer states it as a template with `{host}`, `{port}` and `{key}` and names the
+file that holds the key (ops center design 12.113), and the core fills the three values, each percent encoded, at the moment of the request. A consumer
+with no template has no code button, and the page says what to set.
+
 ## 6. Alerts while the app is closed use a pinned push plugin
 
 Alerts reach a closed app through a push plugin on the agent. The plugin is installed from a

@@ -25,3 +25,24 @@ export function alertsLine(alerts: PhoneAlertState | null, plugin: string | null
   if (alerts === 'ready') return `${['plugin', plugin, 'is installed and enabled.'].filter(Boolean).join(' ')} Pair the phone in the app, Settings, Notifications.`
   return 'not known'
 }
+
+/** The alerts line with the plugin version when the server gave one (issue 404, 2d). */
+export function statusLine(c: PhoneConnectionInfo): string {
+  const v = c.version ? ` Version ${c.version}.` : ''
+  return `Alerts while the app is closed: ${alertsLine(c.alerts, c.alerts_plugin)}${v}`
+}
+
+/** The reason a code button is disabled, said up front: the connection is down, or the consumer's own blocker sentence. Null when a code can be asked for. */
+export function codeBlocker(c: PhoneConnectionInfo): string | null {
+  if (c.state !== 'running') return 'The app connection is down, so no pairing code can be made.'
+  return c.connect_blocker || null
+}
+
+/** The label of one pairing button: a host name or an IP, each its own button. */
+export const codeLabel = (address: string): string => `Show pairing code for ${address}`
+
+/** An error under a card says which action failed, so a failed code is never read as a failed connection (issue 404, 2e). */
+export function failure(action: 'code' | 'test', address: string, e: unknown): string {
+  const why = String(e).replace(/^Error: /, '')
+  return action === 'code' ? `Pairing code for ${address} failed: ${why}` : `Connection test failed: ${why}`
+}

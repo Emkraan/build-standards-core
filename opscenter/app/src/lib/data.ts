@@ -3034,6 +3034,10 @@ export interface PhoneConnectionInfo {
   front_port: number | null
   alerts: PhoneAlertState | null
   alerts_plugin: string | null
+  /** The plugin version for the status line; absent from an older server. */
+  version?: string | null
+  /** What the consumer has not set up for the link (what is missing and what to set); the code buttons stay disabled while it is set. Absent from an older server. */
+  connect_blocker?: string | null
   addresses: string[]
 }
 export type PhoneConnection =

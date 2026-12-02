@@ -63,6 +63,13 @@ class Summarize(unittest.TestCase):
         self.assertEqual(out["pages"][1]["url"], "https://tool.test/x")
         self.assertEqual(out["fetched_utc"], "2027-01-15T08:00:00Z")
 
+    def test_a_page_names_its_rail_icon_and_an_unknown_name_is_none(self):
+        out = ex.summarize(
+            [page("a1", icon="Chart"), page("a2", icon="<script>"), page("a3"), page("a4", icon=5)],
+            NOW,
+        )
+        self.assertEqual([p["icon"] for p in out["pages"]], ["chart", None, None, None])
+
     def test_an_id_that_is_not_a_safe_slug_drops_the_page(self):
         for bad in (
             "A",

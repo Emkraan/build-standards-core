@@ -633,7 +633,26 @@
 }
 .pair-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
+}
+/* The buttons on the left and the numbered steps on their right, as in the reference; they stack under 900px. The wrap on .pair-actions stops the
+   Test connection button from overlapping the one above it at narrow widths (issue 404, 2a and 2c). */
+.pair-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+.pair-main {
+  display: grid;
+  flex: 1 1 320px;
+  min-width: 0;
+  gap: var(--space-3);
+}
+.pair-layout > .pair-steps {
+  flex: 1 1 320px;
+  min-width: 0;
 }
 .pair-qr {
   display: grid;
