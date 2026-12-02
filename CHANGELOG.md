@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-02 (v2.84.1, workflows: update actions/setup-node to v7.2.0)
+
+- Changed: the pinned `actions/setup-node` in the repository workflows and in the `lint-sweep.yml` overlay template moves to v7.2.0 (Renovate). The template is shipped content, so consumers pick the new pin up on their next overlay sync.
+- Adoption risk: low. A patch-level action bump with no input changes.
+
+No issue: Renovate update (build-standards-core#410).
+
 ## 2026-12-02 (v2.84.0, ops-center: the LAN login gate, issue 404 item 2g)
 
 - Added: `opscenter/server/lan_access.py`, the rest of the LAN login of `standards/local-ops-app.md` section 22 by operator decision (this reverses the earlier design note that the core holds no login): the bind decision (`127.0.0.1` unless a valid login file exists, `OPSCENTER_HOST` wins), the gate by the socket's peer address, the sign in form, the HttpOnly SameSite=Strict session cookie (12 hours, or 180 days for a trusted device over https), `POST /logout`, 429 with `Retry-After` on a lockout, and `LanProvider` (`lan`, `trusted`, `signout`, `signout_all`) for the Device access page. `python3 lan_access.py set-password` sets the login from a hidden prompt.
