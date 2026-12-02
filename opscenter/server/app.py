@@ -248,9 +248,8 @@ def make_server(registry, dist=None, host="127.0.0.1", port=0, lan=None):
 
 
 def main():
-    import routes
-
     import lan_access
+    import routes
 
     host = (
         lan_access.bind_host()
