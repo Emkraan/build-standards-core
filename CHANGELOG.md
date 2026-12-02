@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-02 (v2.83.1, automerge: wake on the opscenter-app workflow)
+
+- Fixed: the automerge `workflow_run.workflows` list now includes `opscenter-app`, so a pull request that only changes ops center files is merged when that workflow finishes instead of waiting for a manual dispatch or the schedule.
+- Added: `tests/test_automerge_wakeups.py` fails when that list differs from the set of workflows that trigger on `pull_request`.
+- Adoption risk: low. No consumer-facing change.
+
 ## 2026-12-02 (v2.83.0, ops-center: Device access parity items, the LAN login store and the visual parity gate)
 
 - Added: the visual parity gate (issue 404, item 1). `opscenter/app/parity/` holds the golden set folder (empty until the owner supplies the reference images), `routes.json`, the fixture provider `fixtures/api.json` and the README with the file naming. `tools/parity.mjs` has `list`, `run` and `capture`. `run` renders every route in both themes at a wide and a narrow viewport with a frozen clock and compares pixels (0.5 percent tolerance) and structure (card titles, columns, buttons, badge, text, QR count). The `opscenter-app` workflow runs the coverage list into the job summary, a repeatability self test and the compare. The release workflow appends the routes with and without a golden image to the notes. A route with no golden image is not declared at parity.
