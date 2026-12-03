@@ -1,6 +1,6 @@
 # Hermes API-Only Access and Phone Pairing Standard
 
-Version: 1.2 | Last reviewed: 2026-11-30 | Status: current | Scope: local-ops
+Version: 1.3 | Last reviewed: 2026-12-02 | Status: current | Scope: local-ops
 
 This standard covers how a phone app reaches the agent on a host over the gateway's own API server
 and nothing else, how that app is paired, how alerts reach the phone while the app is closed, and
@@ -135,3 +135,36 @@ script once wrote.
 service definition, a killed edge is back after the service manager restarts it, the page shows the
 expiry and fingerprint of a fixture certificate, a certificate that lacks an address reads as not OK,
 and a request for the trust page needs no key while any other path still does.
+
+## 12. The edge forks a chat the phone cannot continue
+
+The agent gives every chat one owning surface so two writers never corrupt a transcript, and its API
+server refuses a turn on a chat that another surface (the desktop app or the command line) started. The
+phone then shows a permission error on every chat the user began at the desk, while push alerts for the
+same chats keep arriving. The fork route of the API server is the supported way across, so the edge uses
+it.
+
+1. **A refused turn is forked once and sent to the copy.** The phone starts a turn with a run request that
+   carries the chat id in its body (the shape a phone app sends) or with a session chat route. The API
+   server refuses it three ways: a 409 with the code `permission_denied` on the run request, the same 409
+   on the chat route, and a 200 whose stream carries an `error` event naming `permission_denied` after the
+   opening events. On any of them the edge calls the API server's own fork route with the phone's
+   credentials, sends the turn again to the copy (the run request with its chat id replaced), and keeps the
+   pairing. A chat the phone owns, any other 409 and a fork the API server refuses pass through exactly as
+   they came. The agent marks the original as branched, as the command line's branch command does, and the
+   user is told so.
+2. **The phone sees one chat.** Every later request for the original id goes to the copy, except a delete
+   of the bare chat, which names the real one. The copy's id is turned back into the original in the
+   session id header and in every JSON and event-stream answer, across chunk boundaries, without delaying
+   a streamed answer. The copy is left out of the plain session list and its activity (last activity,
+   message count, preview) shows on the original.
+3. **The pairing survives a restart and holds no secret.** The edge keeps the pairs in one file, written
+   atomically with mode 0600, that holds chat ids only. Its location is a parameter and a switch turns the
+   whole behaviour off. This is the one place the edge does more than forward and narrow (sections 1 and
+   4): it makes one write on the API server, the fork, and only on a refusal.
+
+**Acceptance (test):** against a fake API server, a refused run request is forked once and the second send
+makes no second fork, the chat route and the stream-style refusal are forked too, a phone-owned chat and a
+409 for another reason pass through untouched, the phone only ever reads the original id (including an id
+split across chunks), the copy is hidden from the list, a pairing is reused by a new edge reading the same
+file (mode 0600, no key in it), and a failed fork answers the refusal as it came.

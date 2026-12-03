@@ -13,7 +13,7 @@ import unittest
 import urllib.error
 import urllib.request
 from contextlib import redirect_stderr, redirect_stdout
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from unittest import mock
 
 from support import ROOT, Work, load
@@ -286,6 +286,314 @@ class Edge(Work):
     def test_the_edge_refuses_a_non_loopback_upstream(self):
         code, _, err = run("edge", "--dir", str(self.dir), "--upstream", "http://10.0.0.5:8642")
         self.assertEqual(code, 2)
+
+
+COPY_ID = "api_copy_0001"
+
+
+class FakeHermes(BaseHTTPRequestHandler):
+    """A fake API server. Chats whose id starts with desk are owned by the desktop app and refuse a phone turn."""
+
+    calls: list = []
+
+    def log_message(self, *a):
+        pass
+
+    def _send(self, status, body, kind="application/json", extra=None):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _stream(self, events, session_id):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("X-Hermes-Session-Id", session_id)
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        payload = "".join(
+            f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events
+        ).encode()
+        for i in range(0, len(payload), 7):  # small pieces, so an id is split across writes
+            self.wfile.write(payload[i : i + 7])
+            self.wfile.flush()
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        refusal = {"error": {"message": "permission_denied", "code": "permission_denied"}}
+        path = self.path.split("?")[0]
+        parts = path.strip("/").split("/")
+        if path == "/v1/runs":
+            sid = json.loads(body)["session_id"]
+            self.calls.append(("runs", sid, self.headers.get("Authorization")))
+            if sid.startswith("desk"):
+                return self._send(409, refusal)
+            return self._send(202, {"run_id": "run_1", "session_id": sid})
+        sid = parts[2]
+        if parts[-1] == "fork":
+            self.calls.append(("fork", sid, self.headers.get("Authorization")))
+            return self._send(201, {"session": {"id": COPY_ID}})
+        self.calls.append((parts[-1], sid, None))
+        if parts[-1] == "stream":
+            if sid.startswith("desk"):
+                return self._stream(
+                    [
+                        ("run.started", {"session_id": sid}),
+                        ("message.started", {"session_id": sid}),
+                        ("error", {"message": "permission_denied"}),
+                        ("done", {}),
+                    ],
+                    sid,
+                )
+            return self._stream([("done", {"session_id": sid})], sid)
+        if sid.startswith("desk"):
+            return self._send(409, refusal)
+        if sid == "oddity":
+            return self._send(409, {"error": {"message": "busy", "code": "run_in_progress"}})
+        return self._send(200, {"session_id": sid}, extra={"X-Hermes-Session-Id": sid})
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/api/sessions":
+            self.calls.append(("list", "", None))
+            rows = [
+                {"id": "desk1", "last_active": 1, "message_count": 2, "preview": "old"},
+                {"id": COPY_ID, "last_active": 9, "message_count": 5, "preview": "new"},
+                {"id": "phone1", "last_active": 3},
+            ]
+            return self._send(200, {"data": rows, "has_more": False})
+        sid = path.strip("/").split("/")[2]
+        self.calls.append(("read", sid, None))
+        return self._send(200, {"session_id": sid, "data": [{"role": "user"}]})
+
+    def do_DELETE(self):
+        self.calls.append(("delete", self.path.strip("/").split("/")[2], None))
+        self._send(200, {"deleted": True})
+
+
+class ForkOnSend(Work):
+    def setUp(self):
+        super().setUp()
+        self.calls = FakeHermes.calls = []
+        up = ThreadingHTTPServer(("127.0.0.1", 0), FakeHermes)
+        up.daemon_threads = True
+        threading.Thread(target=up.serve_forever, daemon=True).start()
+        self.addCleanup(up.server_close)
+        self.addCleanup(up.shutdown)
+        self.upstream = f"http://127.0.0.1:{up.server_port}"
+        self.file = self.dir / "phone" / "forks.json"
+        self.edge = self.start_edge()
+
+    def start_edge(self):
+        server = ThreadingHTTPServer(
+            ("127.0.0.1", 0), pa.make_handler(self.upstream, None, pa.ForkStore(self.file))
+        )
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server
+
+    def call(self, method, path, body=None, edge=None):
+        conn = http.client.HTTPConnection("127.0.0.1", (edge or self.edge).server_port, timeout=15)
+        data = None if body is None else json.dumps(body).encode()
+        conn.request(
+            method,
+            path,
+            body=data,
+            headers={"Authorization": "Bearer k", "Content-Type": "application/json"},
+        )
+        r = conn.getresponse()
+        out = r.status, r.read(), dict(r.getheaders())
+        conn.close()
+        return out
+
+    # core-rule: hermes-api-access.12.1
+    def test_a_refused_run_is_forked_once_and_sent_to_the_copy(self):
+        status, body, _ = self.call("POST", "/v1/runs", {"input": "hi", "session_id": "desk1"})
+        self.assertEqual(status, 202)
+        self.assertEqual(json.loads(body)["session_id"], "desk1")  # the phone's own id comes back
+        self.assertEqual(
+            self.calls,
+            [
+                ("runs", "desk1", "Bearer k"),
+                ("fork", "desk1", "Bearer k"),
+                ("runs", COPY_ID, "Bearer k"),
+            ],
+        )
+        self.calls.clear()
+        status, body, _ = self.call("POST", "/v1/runs", {"input": "more", "session_id": "desk1"})
+        self.assertEqual(json.loads(body)["session_id"], "desk1")
+        self.assertEqual(
+            self.calls, [("runs", COPY_ID, "Bearer k")]
+        )  # no second refusal, no second fork
+
+    # core-rule: hermes-api-access.12.1
+    def test_the_chat_route_and_the_refusal_inside_a_200_stream_are_forked_too(self):
+        status, _, _ = self.call("POST", "/api/sessions/desk1/chat", {"message": "hi"})
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            [c[:2] for c in self.calls], [("chat", "desk1"), ("fork", "desk1"), ("chat", COPY_ID)]
+        )
+        self.dir.joinpath("phone", "forks.json").unlink()
+        self.calls.clear()
+        edge = self.start_edge()  # a fresh edge, nothing paired yet
+        status, body, _ = self.call(
+            "POST", "/api/sessions/desk1/chat/stream", {"message": "hi"}, edge
+        )
+        text = body.decode()
+        self.assertEqual(status, 200)
+        self.assertNotIn("permission_denied", text)
+        self.assertNotIn("event: error", text)
+        self.assertIn("event: done", text)
+        self.assertEqual(
+            [c[:2] for c in self.calls],
+            [("stream", "desk1"), ("fork", "desk1"), ("stream", COPY_ID)],
+        )
+
+    # core-rule: hermes-api-access.12.1
+    def test_a_phone_owned_chat_and_any_other_409_pass_through_untouched(self):
+        status, body, _ = self.call("POST", "/v1/runs", {"input": "hi", "session_id": "phone1"})
+        self.assertEqual((status, json.loads(body)["session_id"]), (202, "phone1"))
+        status, body, _ = self.call("POST", "/api/sessions/oddity/chat", {"message": "hi"})
+        self.assertEqual(status, 409)
+        self.assertIn("run_in_progress", body.decode())
+        self.assertNotIn("fork", [c[0] for c in self.calls])
+        self.assertFalse(self.file.exists())
+
+    # core-rule: hermes-api-access.12.2
+    def test_the_phone_only_ever_sees_the_original_id(self):
+        status, body, headers = self.call("POST", "/api/sessions/desk1/chat", {"message": "hi"})
+        self.assertEqual(headers[pa.SESSION_ID_HEADER], "desk1")
+        self.assertNotIn(COPY_ID, body.decode())
+        status, body, _ = self.call("POST", "/api/sessions/desk1/chat/stream", {"message": "x"})
+        self.assertIn('"session_id": "desk1"', body.decode())  # split across 7-byte writes upstream
+        self.assertNotIn(COPY_ID, body.decode())
+        self.calls.clear()
+        status, body, _ = self.call("GET", "/api/sessions/desk1/messages?limit=5")
+        self.assertEqual(json.loads(body)["session_id"], "desk1")
+        self.assertEqual(self.calls, [("read", COPY_ID, None)])  # reads come from the copy
+        self.calls.clear()
+        self.call("DELETE", "/api/sessions/desk1")
+        self.assertEqual(
+            self.calls, [("delete", "desk1", None)]
+        )  # a bare delete names the real chat
+
+    # core-rule: hermes-api-access.12.2
+    def test_the_copy_is_hidden_from_the_list_and_its_activity_shows_on_the_original(self):
+        self.call("POST", "/v1/runs", {"input": "hi", "session_id": "desk1"})
+        _, body, _ = self.call("GET", "/api/sessions?limit=20")
+        rows = {r["id"]: r for r in json.loads(body)["data"]}
+        self.assertEqual(sorted(rows), ["desk1", "phone1"])
+        self.assertEqual((rows["desk1"]["last_active"], rows["desk1"]["preview"]), (9, "new"))
+
+    # core-rule: hermes-api-access.12.3
+    def test_a_pairing_survives_a_restart_and_the_file_holds_ids_only(self):
+        self.call("POST", "/v1/runs", {"input": "hi", "session_id": "desk1"})
+        self.assertEqual(json.loads(self.file.read_text()), {"desk1": COPY_ID})
+        self.assertEqual(stat.S_IMODE(self.file.stat().st_mode), 0o600)
+        self.assertNotIn("Bearer", self.file.read_text())
+        self.calls.clear()
+        again = self.start_edge()  # same file, new edge
+        status, body, _ = self.call(
+            "POST", "/v1/runs", {"input": "x", "session_id": "desk1"}, again
+        )
+        self.assertEqual((status, json.loads(body)["session_id"]), (202, "desk1"))
+        self.assertEqual(self.calls, [("runs", COPY_ID, "Bearer k")])
+
+    # core-rule: hermes-api-access.12.3
+    def test_a_failed_fork_answers_the_refusal_and_the_off_switch_leaves_it_alone(self):
+        class NoFork(FakeHermes):
+            def do_POST(self):
+                if self.path.endswith("/fork"):
+                    self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                    return self._send(500, {"error": "boom"})
+                super().do_POST()
+
+        up = ThreadingHTTPServer(("127.0.0.1", 0), NoFork)
+        threading.Thread(target=up.serve_forever, daemon=True).start()
+        self.addCleanup(up.server_close)
+        self.addCleanup(up.shutdown)
+        server = ThreadingHTTPServer(
+            ("127.0.0.1", 0),
+            pa.make_handler(
+                f"http://127.0.0.1:{up.server_port}", None, pa.ForkStore(self.dir / "b.json")
+            ),
+        )
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        status, body, _ = self.call(
+            "POST", "/v1/runs", {"input": "hi", "session_id": "desk1"}, server
+        )
+        self.assertEqual(status, 409)
+        self.assertIn("permission_denied", body.decode())
+        self.assertFalse((self.dir / "b.json").exists())
+        off = ThreadingHTTPServer(("127.0.0.1", 0), pa.make_handler(self.upstream, None, None))
+        threading.Thread(target=off.serve_forever, daemon=True).start()
+        self.addCleanup(off.server_close)
+        self.addCleanup(off.shutdown)
+        self.calls.clear()
+        status, _, _ = self.call("POST", "/v1/runs", {"input": "hi", "session_id": "desk1"}, off)
+        self.assertEqual(status, 409)
+        self.assertEqual([c[0] for c in self.calls], ["runs"])
+
+
+class ForkHelpers(unittest.TestCase):
+    def test_the_stream_verdict_waits_past_the_openers_and_spots_the_refusal(self):
+        opener = b"event: run.started\ndata: {}\n\nevent: message.started\ndata: {}\n\n"
+        self.assertIsNone(pa.stream_verdict(opener))
+        self.assertIsNone(pa.stream_verdict(b"event: run.sta"))
+        self.assertTrue(
+            pa.stream_verdict(opener + b'event: error\ndata: {"m": "permission_denied"}\n\n')
+        )
+        self.assertFalse(
+            pa.stream_verdict(opener + b'event: assistant.delta\ndata: {"delta": "OK"}\n\n')
+        )
+        self.assertIsNot(pa.stream_verdict(opener + b'event: error\ndata: {"m": "rate"}\n\n'), True)
+
+    def test_the_id_swap_replaces_an_id_split_across_chunks_and_holds_back_only_a_possible_start(
+        self,
+    ):
+        swap = pa.IdSwap("api_copy", "orig")
+        out = (
+            swap.feed(b'{"id": "api_c')
+            + swap.feed(b'opy", "x": "api_')
+            + swap.feed(b"zzz")
+            + swap.flush()
+        )
+        self.assertEqual(out, b'{"id": "orig", "x": "api_zzz')
+        self.assertEqual(
+            pa.IdSwap("abc", "x").feed(b"hello"), b"hello"
+        )  # nothing held when no tail matches
+
+    def test_turn_target_reads_both_shapes_and_nothing_else(self):
+        asked, build = pa.turn_target("POST", "/v1/runs", b'{"input": "hi", "session_id": "a"}')
+        self.assertEqual(asked, "a")
+        path, body = build("b")
+        self.assertEqual((path, json.loads(body)), ("/v1/runs", {"input": "hi", "session_id": "b"}))
+        asked, build = pa.turn_target("POST", "/api/sessions/a/chat/stream?x=1", b"{}")
+        self.assertEqual((asked, build("b")[0]), ("a", "/api/sessions/b/chat/stream?x=1"))
+        for args in (
+            ("GET", "/v1/runs", None),
+            ("POST", "/v1/runs", b"not json"),
+            ("POST", "/v1/runs", b'{"input": "hi"}'),
+            ("POST", "/api/sessions/a/fork", b"{}"),
+            ("POST", "/v1/runs/x/approval", b"{}"),
+        ):
+            self.assertIsNone(pa.turn_target(*args), args)
+
+    def test_only_a_409_permission_denied_is_an_ownership_refusal(self):
+        body = b'{"error": {"code": "permission_denied"}}'
+        self.assertTrue(pa.is_ownership_refusal(409, body))
+        self.assertFalse(pa.is_ownership_refusal(200, body))
+        self.assertFalse(pa.is_ownership_refusal(409, b'{"error": {"code": "busy"}}'))
+        self.assertFalse(pa.is_ownership_refusal(409, b"nope"))
 
 
 class EdgeAccessLog(unittest.TestCase):

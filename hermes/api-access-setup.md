@@ -76,9 +76,16 @@ refuses an upstream that is not loopback. It binds all interfaces by default, so
 installer to be idempotent (rule hermes-api-access.9): stage the key only when missing, wait for an
 unloading agent to be gone before loading the new one, and exit non-zero when it is not loaded.
 
+The edge forks a chat the phone cannot continue (rule hermes-api-access.12). The agent refuses a
+phone turn on a chat that the desktop app or the command line started, so on that refusal the edge
+calls the API server's fork route, sends the turn to the copy and answers under the original chat id.
+It keeps the pairs in `<agent home>/phone/forks.json` (`--forks-file` moves it) and
+`--no-fork-on-send` turns it off. Restart the edge once after upgrading, since it holds the pairs in
+memory as well as on disk. A refusal that cannot be forked is answered as the API server sent it.
+
 What the reference edge does not do: it does not narrow the session list (section 4 of the
-standard). A consumer that wants the narrowing runs its own edge or adds the filter in front of this
-one. Check the port answers with TLS and refuses a client without the authority:
+standard), apart from hiding the copies it makes. A consumer that wants the narrowing runs its own edge
+or adds the filter in front of this one. Check the port answers with TLS and refuses a client without the authority:
 
 ```bash
 curl --cacert <tls dir>/ca.crt https://<dns name>:9123/health

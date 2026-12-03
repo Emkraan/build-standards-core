@@ -3894,6 +3894,48 @@
         "kind": "test"
       },
       "acceptance": "the trust page needs no key, every other path still needs one, and no pairing code appears in the edge log."
+    },
+    {
+      "id": "hermes-api-access.12.1",
+      "ref": "hermes-api-access.md 12.1",
+      "title": "A refused phone turn is forked once and sent to the copy",
+      "statement": "When the API server refuses a phone turn because another surface owns the chat (a 409 permission_denied on the run request or the chat route, or an error event naming it inside a 200 stream), the edge forks the chat through the API server's fork route and sends the turn to the copy. A chat the phone owns, any other 409 and a refused fork pass through as they came.",
+      "level": "should",
+      "applies_to": [
+        "local-ops"
+      ],
+      "check": {
+        "kind": "test"
+      },
+      "acceptance": "a refused run request is forked once with no second fork on the next send, the chat route and the stream-style refusal are forked too, and a phone-owned chat and a 409 for another reason are not touched."
+    },
+    {
+      "id": "hermes-api-access.12.2",
+      "ref": "hermes-api-access.md 12.2",
+      "title": "The phone sees one chat under the original id",
+      "statement": "After a fork every request for the original id goes to the copy (except a delete of the bare chat), the copy's id is turned back into the original in the session id header and in every JSON and event-stream answer including across chunk boundaries, and the copy is hidden from the plain session list with its activity shown on the original.",
+      "level": "should",
+      "applies_to": [
+        "local-ops"
+      ],
+      "check": {
+        "kind": "test"
+      },
+      "acceptance": "the phone reads only the original id, an id split across chunks is still replaced, reads come from the copy, and the list shows the original with the copy's last activity and no copy row."
+    },
+    {
+      "id": "hermes-api-access.12.3",
+      "ref": "hermes-api-access.md 12.3",
+      "title": "The fork pairing survives a restart and holds no secret",
+      "statement": "The edge keeps the pairs in one file written atomically with mode 0600 that holds chat ids only, its location is a parameter, and a switch turns fork on send off.",
+      "level": "should",
+      "applies_to": [
+        "local-ops"
+      ],
+      "check": {
+        "kind": "test"
+      },
+      "acceptance": "a second edge reading the same file reuses the pairing, the file mode is 0600 and holds no key, a failed fork answers the refusal as it came, and the off switch leaves the refusal alone."
     }
   ]
 }
