@@ -2,9 +2,9 @@
 
 ## 2026-12-02 (v2.86.0, hermes: a disk-free watch for the agent host)
 
-- Added: `hermes/disk-watch/hermes_disk_watch.py`, a read only script for a no-agent scheduled job that fails when free space on the volume of the agent home is under a limit (10 GiB, `HERMES_DISK_LOW_GIB`) or cannot be read, and prints nothing while healthy. A full disk made the agent fail every write and a phone app lose its connection for about half an hour on a consumer host, with no signal until someone read a log. A path that does not exist yet is measured on its nearest parent. It never deletes anything.
+- Added: `hermes/disk-watch/hermes_disk_watch.py`, a read only script for a no-agent scheduled job that fails when free space on the volume of the agent home is under a limit (10 GiB, `HERMES_DISK_LOW_GIB`) or cannot be read, and prints nothing while healthy. A full disk made the agent fail every write and a phone app lose its connection on a consumer host, with no signal until someone read a log. A path that does not exist yet is measured on its nearest parent. It never deletes anything.
 - Added: `hermes/disk-watch/README.md` with the install command, the parameters and the advice to clear on a higher line than the raise line when a consumer keeps its own action list, and 7 tests in `tests/test_disk_watch.py` (healthy, low with the sizes named, exactly at the limit, unreadable volume, limit parameter and bad values, nearest parent, exit codes).
-- Found on a real host: free space read 6.6 GiB at one refresh and 25 GiB twenty minutes later with no change by hand, so the limit is a guess from a single reading and the watch makes it a parameter.
+- Found on a real host: free space read 6.6 GiB at one refresh and 25 GiB at a later check in the same session with no clean-up by hand, so the limit is a guess from a single reading and the watch makes it a parameter.
 - Remaining: wiring it into the nightly apply step the way the update watch is, so a consumer does not create the job by hand.
 - Adoption risk: low. Nothing runs until a consumer copies the script and creates the job.
 
