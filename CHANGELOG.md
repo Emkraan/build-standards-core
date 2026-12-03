@@ -1,11 +1,20 @@
 # Changelog
 
+## 2026-12-02 (v2.88.0, hermes: a disk-free watch for the agent host)
+
+- Added: `hermes/disk-watch/hermes_disk_watch.py`, a read only script for a no-agent scheduled job that fails when free space on the volume of the agent home is under a limit (10 GiB, `HERMES_DISK_LOW_GIB`) or cannot be read, and prints nothing while healthy. A full disk made the agent fail every write and a phone app lose its connection on a consumer host, with no signal until someone read a log. A path that does not exist yet is measured on its nearest parent. It never deletes anything.
+- Added: `hermes/disk-watch/README.md` with the install command, the parameters and the advice to clear on a higher line than the raise line when a consumer keeps its own action list, and 7 tests in `tests/test_disk_watch.py` (healthy, low with the sizes named, exactly at the limit, unreadable volume, limit parameter and bad values, nearest parent, exit codes).
+- Found on a real host: free space read 6.6 GiB at one refresh and 25 GiB at a later check in the same session with no clean-up by hand, so the limit is a guess from a single reading and the watch makes it a parameter.
+- Remaining: wiring it into the nightly apply step the way the update watch is, so a consumer does not create the job by hand.
+- Adoption risk: low. Nothing runs until a consumer copies the script and creates the job.
+
 ## 2026-12-02 (v2.87.0, hermes: the edge log carries the status of each answer)
 
 - Changed: the reference edge in `hermes/phone_access.py` logged `edge: METHOD path` for each request, so a phone problem could show that a request arrived but not what it got. It now logs `edge: METHOD path -> status` once per answer, including an error answer the edge sends itself (a 502 when the API server is unreachable). The path is still cut at the query, which can carry a credential, and headers and bodies are still never logged.
 - Added: a test in `tests/test_phone_access.py` for a 200, a 404 and a 502 through the edge, and that a key in the query never reaches the log.
 - Found on a real host: telling a phone app's refusal (409 on its run request) from a network failure (no line at all) took a dig through the agent's own access log, since the edge showed paths only.
 - Adoption risk: low. Only the text of the edge log lines changes. A consumer that parses them for the path alone keeps working, the status is appended after the path.
+
 ## 2026-12-02 (v2.85.0, hermes: the edge forks a chat the phone cannot continue)
 
 - Added: fork on send in the reference edge of `hermes/phone_access.py`. The agent refuses a phone turn on a chat that the desktop app or the command line started, so a phone app showed a permission error on every chat begun at the desk while push alerts kept arriving. The refusal comes in three shapes: a 409 `permission_denied` on the run request (the route a phone app really uses, chat id in its body), the same 409 on the session chat route, and a 200 whose stream carries an `error` event naming it after the opening events. On any of them the edge calls the API server's fork route with the phone's own credentials, sends the turn again to the copy and answers under the original id. A chat the phone owns, any other 409 and a refused fork pass through as they came.
