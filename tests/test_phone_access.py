@@ -7,6 +7,7 @@ import socket
 import ssl
 import stat
 import subprocess
+import sys
 import threading
 import unittest
 import urllib.error
@@ -593,6 +594,50 @@ class ForkHelpers(unittest.TestCase):
         self.assertFalse(pa.is_ownership_refusal(200, body))
         self.assertFalse(pa.is_ownership_refusal(409, b'{"error": {"code": "busy"}}'))
         self.assertFalse(pa.is_ownership_refusal(409, b"nope"))
+
+
+class EdgeAccessLog(unittest.TestCase):
+    """The edge writes one line per answer with its status and never the query."""
+
+    def serve(self, handler):
+        server = HTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server
+
+    def test_each_answer_logs_method_path_and_status_and_never_the_query(self):
+        class Up(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.send_response(404 if self.path.startswith("/missing") else 200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        up = self.serve(Up)
+        edge = self.serve(pa.make_handler(f"http://127.0.0.1:{up.server_port}", None))
+        dead = self.serve(pa.make_handler("http://127.0.0.1:1", None))
+        err = io.StringIO()
+        real, sys.stderr = sys.stderr, err
+        try:
+            for server, path in (
+                (edge, "/ok?key=SECRETVALUE"),
+                (edge, "/missing"),
+                (dead, "/down"),
+            ):
+                conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+                conn.request("GET", path)
+                conn.getresponse().read()
+                conn.close()
+        finally:
+            sys.stderr = real
+        lines = [ln for ln in err.getvalue().splitlines() if ln.startswith("edge: ")]
+        self.assertEqual(
+            lines, ["edge: GET /ok -> 200", "edge: GET /missing -> 404", "edge: GET /down -> 502"]
+        )
+        self.assertNotIn("SECRETVALUE", err.getvalue())
 
 
 def make_tls(d, *extra):
