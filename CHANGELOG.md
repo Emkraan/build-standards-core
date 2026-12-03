@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-02 (v2.87.0, hermes: the edge log carries the status of each answer)
+
+- Changed: the reference edge in `hermes/phone_access.py` logged `edge: METHOD path` for each request, so a phone problem could show that a request arrived but not what it got. It now logs `edge: METHOD path -> status` once per answer, including an error answer the edge sends itself (a 502 when the API server is unreachable). The path is still cut at the query, which can carry a credential, and headers and bodies are still never logged.
+- Added: a test in `tests/test_phone_access.py` for a 200, a 404 and a 502 through the edge, and that a key in the query never reaches the log.
+- Found on a real host: telling a phone app's refusal (409 on its run request) from a network failure (no line at all) took a dig through the agent's own access log, since the edge showed paths only.
+- Adoption risk: low. Only the text of the edge log lines changes. A consumer that parses them for the path alone keeps working, the status is appended after the path.
+
+No issue: improvement found on a consumer host.
+
 ## 2026-12-02 (v2.84.1, workflows: update actions/setup-node to v7.2.0)
 
 - Changed: the pinned `actions/setup-node` in the repository workflows and in the `lint-sweep.yml` overlay template moves to v7.2.0 (Renovate). The template is shipped content, so consumers pick the new pin up on their next overlay sync.

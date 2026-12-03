@@ -559,10 +559,14 @@ def make_handler(upstream: str, trust: dict | None = None):
         protocol_version = "HTTP/1.1"
         server_version = "edge"
 
-        def log_message(
-            self, format, *args
-        ):  # the request line can carry a path, never log headers or bodies
-            sys.stderr.write(f"edge: {self.command} {self.path.split('?', 1)[0]}\n")
+        def log_request(self, code="-", size="-"):
+            """One line per answer: method, path and status. The path is cut at the query, which can
+            carry a credential, and headers and bodies are never logged."""
+            status = getattr(code, "value", code)
+            sys.stderr.write(f"edge: {self.command} {self.path.split('?', 1)[0]} -> {status}\n")
+
+        def log_message(self, format, *args):
+            pass  # an error answer is already one log_request line with its status
 
         def _tunnel(self):
             up = socket.create_connection((host, port), timeout=30)
