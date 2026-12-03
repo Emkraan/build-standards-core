@@ -7,6 +7,14 @@
 - Found on a real host: free space read 6.6 GiB at one refresh and 25 GiB at a later check in the same session with no clean-up by hand, so the limit is a guess from a single reading and the watch makes it a parameter.
 - Remaining: wiring it into the nightly apply step the way the update watch is, so a consumer does not create the job by hand.
 - Adoption risk: low. Nothing runs until a consumer copies the script and creates the job.
+## 2026-12-02 (v2.85.0, hermes: the edge forks a chat the phone cannot continue)
+
+- Added: fork on send in the reference edge of `hermes/phone_access.py`. The agent refuses a phone turn on a chat that the desktop app or the command line started, so a phone app showed a permission error on every chat begun at the desk while push alerts kept arriving. The refusal comes in three shapes: a 409 `permission_denied` on the run request (the route a phone app really uses, chat id in its body), the same 409 on the session chat route, and a 200 whose stream carries an `error` event naming it after the opening events. On any of them the edge calls the API server's fork route with the phone's own credentials, sends the turn again to the copy and answers under the original id. A chat the phone owns, any other 409 and a refused fork pass through as they came.
+- Added: the phone sees one chat. Later requests for the original id go to the copy (a delete of the bare chat still names the real one), the copy's id is turned back into the original in the session id header and in JSON and event-stream answers across chunk boundaries without delaying a stream, and the copy is hidden from the plain session list with its activity shown on the original.
+- Added: `ForkStore`, a pairing file written atomically with mode 0600 that holds chat ids only (`--forks-file`, default under the agent home), and `--no-fork-on-send` to turn the behaviour off. Standard `hermes-api-access.md` section 12 and rules `hermes-api-access.12.1` to `12.3`, setup guide section 4 updated.
+- Added: 11 tests in `tests/test_phone_access.py` against a fake API server (refusal in each of the three shapes, second send without a second fork, pass-through of a phone-owned chat and of another 409, id swap across 7 byte chunks, list hiding, a pairing reused by a new edge, a failed fork, the off switch).
+- Found while proving it on a real host: probing with a synthetic chat that was not refused gave a false pass twice, so the proof checks the source of each chat first. A consumer's own edge that forwards run requests needs the same handling, since the stream route alone is not what a phone app calls.
+- Adoption risk: low. The edge adds one write on the API server, the fork, and only after a refusal. Restart the edge once after upgrading. Before this change a refused turn answered the refusal, which `--no-fork-on-send` keeps.
 
 No issue: improvement found on a consumer host.
 

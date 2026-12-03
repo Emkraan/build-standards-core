@@ -9,7 +9,8 @@ account value: every machine-only value is a parameter.
   key              stage the API server flag and a bearer key in the agent env file, only when missing
   tls              create the private certificate authority and the edge certificate, only when missing
   edge             run the reference TLS edge in front of the loopback API server. It also serves the public
-                   trust page and the authority certificate (rule hermes-api-access.11.3)
+                   trust page and the authority certificate (rule hermes-api-access.11.3) and forks a chat the
+                   phone does not own so a send works (rule hermes-api-access.12, off with --no-fork-on-send)
   install          write the edge's service definition, load it and keep it running after a reboot, safe
                    to run again (rules hermes-api-access.9 and 11.1)
   start, stop, restart, health
@@ -551,7 +552,148 @@ def serve_trust_listener(bind: str, port: int, trust: dict) -> ThreadingHTTPServ
 # ---- edge: the reference TLS front ---------------------------------------------------------------
 
 
-def make_handler(upstream: str, trust: dict | None = None):
+# ---- fork on send: a chat the phone cannot continue (rule hermes-api-access.12) -------------------
+
+SESSION_ROUTE = re.compile(r"^/api/sessions/([^/?#]+)(/[^?#]*)?$")
+CHAT_SUFFIXES = ("/chat", "/chat/stream")
+SESSION_ID_HEADER = "X-Hermes-Session-Id"
+STREAM_OPENERS = (b"run.started", b"message.started")
+PERMISSION_DENIED = (
+    b'{"error": {"message": "permission_denied", "type": "invalid_request_error", '
+    b'"param": null, "code": "permission_denied"}}'
+)
+
+
+class ForkStore:
+    """{original session id: phone-owned copy id}, kept in a file so a restart keeps every pairing.
+
+    The file is written atomically with mode 0600 and holds session ids only, never a key."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.lock = threading.Lock()
+        self.pairs: dict = {}
+        try:
+            data = json.loads(self.path.read_text(encoding="utf8"))
+        except (OSError, ValueError):
+            data = {}
+        if isinstance(data, dict):
+            self.pairs = {
+                k: v
+                for k, v in data.items()
+                if isinstance(k, str) and isinstance(v, str) and k and v
+            }
+
+    def get(self, original: str) -> str | None:
+        return self.pairs.get(original)
+
+    def snapshot(self) -> dict:
+        return dict(self.pairs)
+
+    def add(self, original: str, copy: str) -> None:
+        self.pairs[original] = copy
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.path.with_suffix(".tmp")
+        temp.write_text(json.dumps(self.pairs, indent=2, sort_keys=True), encoding="utf8")
+        os.chmod(temp, 0o600)
+        os.replace(temp, self.path)
+
+
+class IdSwap:
+    """Streaming replace of the copy's id by the original's across chunk boundaries.
+
+    Only a tail that could be the start of the copy's id is held back, so a streamed answer is never delayed."""
+
+    def __init__(self, copy: str, original: str):
+        self.copy, self.original, self.held = copy.encode(), original.encode(), b""
+
+    def feed(self, chunk: bytes) -> bytes:
+        data = (self.held + chunk).replace(self.copy, self.original)
+        keep = 0
+        for size in range(min(len(self.copy) - 1, len(data)), 0, -1):
+            if data.endswith(self.copy[:size]):
+                keep = size
+                break
+        self.held = data[len(data) - keep :] if keep else b""
+        return data[: len(data) - keep] if keep else data
+
+    def flush(self) -> bytes:
+        out, self.held = self.held, b""
+        return out
+
+
+def session_route(path: str):
+    """(session id, suffix) for /api/sessions/{id}[/rest], else None. The suffix is "" for the bare session."""
+    found = SESSION_ROUTE.match(path.partition("?")[0])
+    return (found.group(1), found.group(2) or "") if found else None
+
+
+def turn_target(method: str, path: str, body: bytes | None):
+    """(asked session id, build) for a request that starts a turn, else None.
+
+    build(session id) gives the (path, body) to send for that session. Two shapes exist: the session
+    chat routes (id in the path) and POST /v1/runs (id in the JSON body, what a phone app sends)."""
+    if method != "POST":
+        return None
+    route = session_route(path)
+    if route and route[1] in CHAT_SUFFIXES:
+        query = path.partition("?")[2]
+        return route[0], lambda sid: (
+            f"/api/sessions/{sid}{route[1]}" + (f"?{query}" if query else ""),
+            body,
+        )
+    if path.partition("?")[0].rstrip("/") == "/v1/runs" and body:
+        try:
+            data = json.loads(body)
+        except ValueError:
+            return None
+        asked = data.get("session_id") if isinstance(data, dict) else None
+        if isinstance(asked, str) and asked:
+            return asked, lambda sid: (path, json.dumps({**data, "session_id": sid}).encode())
+    return None
+
+
+def is_ownership_refusal(status: int, body: bytes) -> bool:
+    """True when the API server refused a turn because another surface owns the chat."""
+    if status != 409:
+        return False
+    try:
+        return (json.loads(body).get("error") or {}).get("code") == "permission_denied"
+    except (ValueError, AttributeError):
+        return False
+
+
+def stream_verdict(buffered: bytes):
+    """Read the start of a chat stream. True: refused (an error event naming permission_denied).
+    False: a real event arrived, so the stream is the answer. None: only openers so far."""
+    for block in buffered.split(b"\n\n")[:-1]:
+        name = next((ln[7:].strip() for ln in block.split(b"\n") if ln.startswith(b"event:")), b"")
+        if name == b"error" and b"permission_denied" in block:
+            return True
+        if name and name not in STREAM_OPENERS:
+            return False
+    return None
+
+
+def hide_copies(rows: list, pairs: dict) -> list:
+    """Drop each copy from a session list and carry its activity onto the original the phone knows."""
+    copies = set(pairs.values())
+    by_id = {r.get("id"): r for r in rows if isinstance(r, dict)}
+    out = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("id") in copies:
+            continue
+        twin = by_id.get(pairs.get(row.get("id")))
+        if twin:
+            row = dict(row)
+            for key in ("last_active", "message_count", "preview"):
+                if key in twin:
+                    row[key] = twin[key]
+        out.append(row)
+    return out
+
+
+def make_handler(upstream: str, trust: dict | None = None, forks: ForkStore | None = None):
     parts = urlsplit(upstream)
     host, port = parts.hostname or "127.0.0.1", parts.port or 80
 
@@ -586,6 +728,150 @@ def make_handler(upstream: str, trust: dict | None = None):
                     (up if s is self.connection else self.connection).sendall(data)
             up.close()
 
+        def _headers(self):
+            """The request headers for the upstream. The length is left out: the sender computes it."""
+            skip = HOP_BY_HOP | {"host", "content-length"}
+            return {k: v for k, v in self.headers.items() if k.lower() not in skip}
+
+        def _open(self, path, body):
+            conn = http.client.HTTPConnection(host, port, timeout=300)
+            try:
+                conn.request(self.command, path, body=body, headers=self._headers())
+                return conn, conn.getresponse()
+            except OSError:
+                conn.close()
+                return None, None
+
+        def _swaps(self, resp):
+            """One IdSwap per known copy when the answer is JSON or an event stream, else none."""
+            if forks is None:
+                return []
+            kind = resp.getheader("Content-Type") or ""
+            if "json" not in kind and "event-stream" not in kind:
+                return []
+            return [IdSwap(copy, original) for original, copy in forks.snapshot().items()]
+
+        def _relay(self, conn, resp, prefix=b""):
+            """Send an upstream answer on. prefix is the part already read from it. A swapped answer
+            changes length, so it is sent without a length and closed at the end like a stream."""
+            swaps = self._swaps(resp)
+            known = resp.getheader("Content-Length") is not None and not swaps
+            self.send_response(resp.status)
+            for k, v in resp.getheaders():
+                low = k.lower()
+                if low in HOP_BY_HOP or (low == "content-length" and not known):
+                    continue
+                if swaps and low == SESSION_ID_HEADER.lower():
+                    for swap in swaps:
+                        v = swap.feed(v.encode()).decode() + swap.flush().decode()
+                self.send_header(k, v)
+            if not known:
+                self.send_header("Connection", "close")  # a stream (events) ends when upstream ends
+                self.close_connection = True
+            self.end_headers()
+
+            def push(chunk):
+                for swap in swaps:
+                    chunk = swap.feed(chunk)
+                if chunk:
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+
+            if prefix:
+                push(prefix)
+            while True:
+                chunk = resp.read1(65536) if hasattr(resp, "read1") else resp.read(65536)
+                if not chunk:
+                    break
+                push(chunk)
+            for index, swap in enumerate(swaps):
+                tail = swap.flush()
+                for later in swaps[index + 1 :]:
+                    tail = later.feed(tail)
+                if tail:
+                    self.wfile.write(tail)
+            conn.close()
+
+        def _answer(self, status, body, kind="application/json"):
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _fork(self, original):
+            """Fork a chat the phone cannot continue. The copy's id, or None when Hermes refused."""
+            headers = {k: v for k, v in self._headers().items() if k.lower() != "content-type"}
+            headers["Content-Type"] = "application/json"
+            conn = http.client.HTTPConnection(host, port, timeout=300)
+            try:
+                conn.request("POST", f"/api/sessions/{original}/fork", body=b"{}", headers=headers)
+                answer = conn.getresponse()
+                raw = answer.read()
+                if answer.status not in (200, 201):
+                    return None
+                copy = (json.loads(raw).get("session") or {}).get("id")
+            except (OSError, ValueError, AttributeError):
+                return None
+            finally:
+                conn.close()
+            return copy if isinstance(copy, str) and copy else None
+
+        def _turn(self, asked, build):
+            """A turn as asked. On an ownership refusal it is sent again to a phone-owned copy."""
+            known = forks.get(asked)
+            conn, resp = self._open(*build(known or asked))
+            if resp is None:
+                return self.send_error(502, "upstream unreachable")
+            if known:
+                return self._relay(conn, resp)
+            refused, prefix = False, b""
+            kind = resp.getheader("Content-Type") or ""
+            if resp.status == 409:
+                prefix = resp.read()
+                refused = is_ownership_refusal(409, prefix)
+            elif resp.status == 200 and "event-stream" in kind:
+                while True:
+                    chunk = resp.read1(65536) if hasattr(resp, "read1") else resp.read(65536)
+                    if not chunk:
+                        break
+                    prefix += chunk
+                    verdict = stream_verdict(prefix)
+                    if verdict is not None:
+                        refused = verdict
+                        break
+            if not refused:
+                if resp.status == 409:  # refused for another reason: already read, pass it on
+                    conn.close()
+                    return self._answer(409, prefix)
+                return self._relay(conn, resp, prefix)
+            conn.close()
+            with forks.lock:
+                copy = forks.get(asked) or self._fork(asked)
+                if not copy:
+                    return self._answer(409, PERMISSION_DENIED)
+                forks.add(asked, copy)
+            sys.stderr.write("edge: forked a chat so the phone can continue it\n")
+            conn, resp = self._open(*build(copy))
+            if resp is None:
+                return self.send_error(502, "upstream unreachable")
+            return self._relay(conn, resp)
+
+        def _list(self, path, body):
+            """The plain session list, with each copy hidden and its activity carried to the original."""
+            conn, resp = self._open(path, body)
+            if resp is None:
+                return self.send_error(502, "upstream unreachable")
+            raw = resp.read()
+            conn.close()
+            try:
+                data = json.loads(raw)
+                data["data"] = hide_copies(data.get("data") or [], forks.snapshot())
+                raw = json.dumps(data).encode()
+            except (ValueError, AttributeError, TypeError):
+                pass  # not a list we can read: pass it on as it came
+            self._answer(resp.status, raw, resp.getheader("Content-Type") or "application/json")
+
         def _proxy(self):
             if trust and serve_trust(self, trust):
                 return  # the public trust page needs no key and never reaches the upstream
@@ -593,30 +879,25 @@ def make_handler(upstream: str, trust: dict | None = None):
                 return self._tunnel()
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(length) if length else None
-            fwd = {k: v for k, v in self.headers.items() if k.lower() not in HOP_BY_HOP | {"host"}}
-            conn = http.client.HTTPConnection(host, port, timeout=300)
-            try:
-                conn.request(self.command, self.path, body=body, headers=fwd)
-                resp = conn.getresponse()
-            except OSError:
-                self.send_error(502, "upstream unreachable")
-                return
-            self.send_response(resp.status)
-            known = resp.getheader("Content-Length") is not None
-            for k, v in resp.getheaders():
-                if k.lower() not in HOP_BY_HOP:
-                    self.send_header(k, v)
-            if not known:
-                self.send_header("Connection", "close")  # a stream (events) ends when upstream ends
-                self.close_connection = True
-            self.end_headers()
-            while True:
-                chunk = resp.read1(65536) if hasattr(resp, "read1") else resp.read(65536)
-                if not chunk:
-                    break
-                self.wfile.write(chunk)
-                self.wfile.flush()
-            conn.close()
+            path = self.path
+            if forks is not None:
+                target = turn_target(self.command, path, body)
+                if target:
+                    return self._turn(*target)
+                route = session_route(path)
+                known = forks.snapshot()
+                if route and route[0] in known and not (self.command == "DELETE" and not route[1]):
+                    # a request for a forked chat goes to its copy (a bare DELETE names the real chat)
+                    query = path.partition("?")[2]
+                    path = f"/api/sessions/{known[route[0]]}{route[1]}" + (
+                        f"?{query}" if query else ""
+                    )
+                elif self.command == "GET" and path.partition("?")[0] == "/api/sessions" and known:
+                    return self._list(path, body)
+            conn, resp = self._open(path, body)
+            if resp is None:
+                return self.send_error(502, "upstream unreachable")
+            self._relay(conn, resp)
 
         do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = do_HEAD = _proxy
 
@@ -624,9 +905,14 @@ def make_handler(upstream: str, trust: dict | None = None):
 
 
 def serve_edge(
-    bind: str, port: int, upstream: str, tls_dir: Path, trust: dict | None = None
+    bind: str,
+    port: int,
+    upstream: str,
+    tls_dir: Path,
+    trust: dict | None = None,
+    forks: ForkStore | None = None,
 ) -> ThreadingHTTPServer:
-    server = ThreadingHTTPServer((bind, port), make_handler(upstream, trust))
+    server = ThreadingHTTPServer((bind, port), make_handler(upstream, trust, forks))
     server.daemon_threads = True
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -643,7 +929,14 @@ def cmd_edge(args: argparse.Namespace) -> int:
     if up.hostname not in ("127.0.0.1", "localhost", "::1"):
         raise UsageError("the upstream must be the loopback API server (rule hermes-api-access.1)")
     trust = {"dir": str(tls_dir), "trust_port": args.trust_port, "edge_port": args.port}
-    server = serve_edge(args.bind, args.port, args.upstream, tls_dir, trust)
+    forks = None
+    if not args.no_fork_on_send:
+        forks = ForkStore(
+            Path(args.forks_file).expanduser()
+            if args.forks_file
+            else agent_home(None) / "phone" / "forks.json"
+        )
+    server = serve_edge(args.bind, args.port, args.upstream, tls_dir, trust, forks)
     print(f"edge listening on {args.bind}:{args.port} for {args.upstream}", flush=True)
     if args.trust_port:
         plain = serve_trust_listener(args.bind, args.trust_port, trust)
@@ -1027,6 +1320,16 @@ def parser() -> argparse.ArgumentParser:
         type=int,
         default=DEFAULT_TRUST_PORT,
         help="plain http port for the public trust page, 0 turns it off",
+    )
+    s.add_argument(
+        "--forks-file",
+        default=None,
+        help="where the edge keeps its fork pairings (default <agent home>/phone/forks.json)",
+    )
+    s.add_argument(
+        "--no-fork-on-send",
+        action="store_true",
+        help="turn off fork on send: a chat the phone does not own then answers 409 as Hermes sends it",
     )
     s.set_defaults(fn=cmd_edge)
 
