@@ -697,7 +697,7 @@ is looser, either meet the core or open a pull request here to change it.
 
 ## Licence and provenance
 
-MIT, see [LICENSE](LICENSE). The standards were assembled from build standards and operating
+Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). The standards were assembled from build standards and operating
 practice written by the repository owner's own accounts, restated as business-agnostic rules;
 the owner confirmed the right to publish all of it on 2026-10-24. Item references such as
 `(#117 G-031)` in older changelog entries and comments point at consumer reports kept outside this
