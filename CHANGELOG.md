@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-10 (v2.89.0, license: Apache-2.0 with a NOTICE)
+
+- Changed: `LICENSE` is now the unmodified Apache License 2.0 (was MIT) and a root `NOTICE` credits the original creator, as the Apache-2.0 section 4(d) requires of anyone who redistributes the code or a derivative. README license line updated.
+- Changed: `checks/check-sanitised.py` treats `NOTICE` like `LICENSE` as an identity file, since it names the original creator by necessity.
+- Adoption risk: low. No behaviour changes; a consumer that copies this repo keeps the NOTICE.
+
 ## 2026-12-02 (v2.88.0, hermes: a disk-free watch for the agent host)
 
 - Added: `hermes/disk-watch/hermes_disk_watch.py`, a read only script for a no-agent scheduled job that fails when free space on the volume of the agent home is under a limit (10 GiB, `HERMES_DISK_LOW_GIB`) or cannot be read, and prints nothing while healthy. A full disk made the agent fail every write and a phone app lose its connection on a consumer host, with no signal until someone read a log. A path that does not exist yet is measured on its nearest parent. It never deletes anything.
