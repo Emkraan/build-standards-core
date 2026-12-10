@@ -15,21 +15,45 @@ import {
   useConfirm,
   useToast,
 } from '@kit'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useCopyDialog } from '../components/CopyDialog'
 import { HubHeader } from '../components/HubHeader'
 import { Markdown } from '../components/Markdown'
 import { LoadError } from '../components/StateBlocks'
-import type { PlanFreshness, PlanItem, PlanProject, PlanUntracked, PlanUntrackedRow } from '../lib/data'
-import { fetchPlanFile, postPlanArchive, postPlanCreate, postPlanDismiss, postPlanRestore, usePlans } from '../lib/data'
+import type {
+  PlanChoice,
+  PlanCollision,
+  PlanFreshness,
+  PlanItem,
+  PlanProject,
+  PlanSimilar,
+  PlanTrashRow,
+  PlanTwin,
+  PlanUntracked,
+  PlanUntrackedRow,
+} from '../lib/data'
+import {
+  fetchPlanFile,
+  PlanCollisionError,
+  postPlanArchive,
+  postPlanCreate,
+  postPlanDelete,
+  postPlanDismiss,
+  postPlanRestore,
+  postPlanUndelete,
+  usePlans,
+} from '../lib/data'
+import { stamp } from '../lib/time'
 import './Plans.css'
 
 // Plans: what we are actively building and the plans behind it, read live from state/plans.
 //   Projects: one card per projects/<slug>/ folder, driven by its tracker.md front matter (status,
 //             summary, next step, tickets) and its Next steps checkboxes, plus the project's documents.
 //   Library:  standalone plans in SBAR form (library/*.md).
-//   Archive:  finished or dropped work. Archive and Restore move files, nothing is ever deleted here.
+//   Archive:  finished or dropped work. Archive and Restore move files. A name already taken at the
+//             destination asks Replace or Keep both. Delete moves a plan to Recently deleted, kept 30 days
+//             and restorable from the same tab.
 // Messages are not tracked at all: they go straight to Teams, Outlook or the chat. The file format
 // lives in state/plans/.format.md.
 
@@ -112,10 +136,12 @@ function Reader({
   d,
   onOpenRel,
   onMove,
+  onDelete,
 }: {
   d: PlanItem
   onOpenRel: (id: string) => void
   onMove: (target: { id: string; version: string; name: string }, restore: boolean) => Promise<void>
+  onDelete: (target: { id: string; version: string; name: string }) => Promise<void>
 }) {
   const [text, setText] = useState<string | null | undefined>(undefined)
   const [err, setErr] = useState('')
@@ -189,6 +215,17 @@ function Reader({
               {d.archived ? 'Restore' : 'Archive'}
             </Button>
           )}
+          {d.name !== 'tracker.md' && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => void onDelete({ id: d.id, version: d.version, name: d.title })}
+              data-tip="Moves it to Recently deleted. It stays there 30 days."
+            >
+              Delete
+            </Button>
+          )}
         </div>
         {err && (
           <p className="pl-err" role="alert">
@@ -259,8 +296,47 @@ function FreshLine({ f }: { f?: PlanFreshness }) {
   )
 }
 
+// ---- the two shapes that made Archive fail and hid real duplication ----
+function DupePills({ twin, similar }: { twin?: PlanTwin | null; similar?: PlanSimilar[] }) {
+  return (
+    <>
+      {twin && (
+        <Pill
+          tone="warning"
+          dot
+          data-tip={
+            twin.where === 'archive'
+              ? `A plan with the same name is in the archive (${twin.title}, updated ${fmtDay(twin.updated)}). Archiving this one asks whether to replace it or keep both.`
+              : `A plan with the same name is live (${twin.title}, updated ${fmtDay(twin.updated)}). Restoring this one asks whether to replace it or keep both.`
+          }
+        >
+          {twin.where === 'archive' ? 'Also archived' : 'Also live'}
+        </Pill>
+      )}
+      {similar && similar.length > 0 && (
+        <Pill
+          tone="neutral"
+          data-tip={`Reads like ${similar.map((x) => `${x.slug} (${x.reason})`).join(', ')}. Delete or archive the one you no longer need.`}
+        >
+          Possible duplicate
+        </Pill>
+      )}
+    </>
+  )
+}
+
 // ---- project card ----
-function ProjectCard({ p, onOpen, onArchive }: { p: PlanProject; onOpen: (id: string) => void; onArchive: () => void }) {
+function ProjectCard({
+  p,
+  onOpen,
+  onArchive,
+  onDelete,
+}: {
+  p: PlanProject
+  onOpen: (id: string) => void
+  onArchive: () => void
+  onDelete: () => void
+}) {
   const t = p.tracker
   const prog = t?.progress
   const pct = prog && prog.total ? Math.round((prog.done / prog.total) * 100) : 0
@@ -276,6 +352,7 @@ function ProjectCard({ p, onOpen, onArchive }: { p: PlanProject; onOpen: (id: st
             <span className="pl-proj-title">{p.title}</span>
           )}
           <span className="pl-proj-pills">
+            <DupePills twin={p.twin} similar={p.similar} />
             <FreshPill f={p.freshness} />
             <StatusPill status={p.status} />
           </span>
@@ -326,6 +403,9 @@ function ProjectCard({ p, onOpen, onArchive }: { p: PlanProject; onOpen: (id: st
             <Button size="sm" variant="ghost" onClick={onArchive} data-tip="Moves the whole project folder to state/plans/archive/">
               Archive
             </Button>
+            <Button size="sm" variant="ghost" onClick={onDelete} data-tip="Moves the whole project to Recently deleted. It stays there 30 days.">
+              Delete
+            </Button>
           </span>
         </div>
       </div>
@@ -338,12 +418,14 @@ function PlanRow({
   onOpen,
   action,
   onAction,
+  onDelete,
   busy,
 }: {
   d: PlanItem
   onOpen: () => void
   action: string
   onAction: () => void
+  onDelete?: () => void
   busy: boolean
 }) {
   return (
@@ -365,6 +447,7 @@ function PlanRow({
             <StatusPill status={d.status} />
             {d.type !== 'plan' && <Pill tone="neutral">{d.type_label}</Pill>}
             {d.type === 'plan' && !d.sbar && <Pill tone="warning">Not SBAR</Pill>}
+            <DupePills twin={d.twin} similar={d.similar} />
           </span>
           {d.summary && <span className="pl-row-sum">{d.summary}</span>}
         </button>
@@ -375,6 +458,17 @@ function PlanRow({
         {!d.link && (
           <Button size="sm" variant="ghost" loading={busy} onClick={onAction}>
             {action}
+          </Button>
+        )}
+        {!d.link && onDelete && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={onDelete}
+            data-tip="Moves it to Recently deleted. It stays there 30 days."
+          >
+            Delete
           </Button>
         )}
       </span>
@@ -390,10 +484,12 @@ function AwaitingStrip({
   rows,
   onOpen,
   onArchive,
+  onDelete,
 }: {
   rows: PlanProject[]
   onOpen: (id: string) => void
   onArchive: (p: PlanProject) => void
+  onDelete: (p: PlanProject) => void
 }) {
   if (!rows.length) return null
   return (
@@ -432,6 +528,9 @@ function AwaitingStrip({
                 )}
                 <Button size="sm" variant="ghost" onClick={() => onArchive(p)} data-tip="Archive now instead of waiting">
                   Archive
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => onDelete(p)} data-tip="Moves it to Recently deleted for 30 days">
+                  Delete
                 </Button>
               </div>
             </li>
@@ -511,6 +610,151 @@ function UntrackedStrip({
   )
 }
 
+// A name already taken at the destination. Both copies side by side, then Replace (the old one goes to
+// Recently deleted, nothing is lost) or Keep both (the incoming one gets a -2 name). Never "rename one".
+const CLASH_TEXT: Record<PlanCollision['verb'], { title: string; existing: string; incoming: string; replace: string }> = {
+  archive: {
+    title: 'Already in the archive',
+    existing: 'In the archive now',
+    incoming: 'Archiving this',
+    replace: 'Replace archived copy',
+  },
+  restore: { title: 'A live copy exists', existing: 'Live now', incoming: 'Restoring this', replace: 'Replace live copy' },
+  undelete: { title: 'That name is taken again', existing: 'There now', incoming: 'Bringing back', replace: 'Replace current copy' },
+}
+
+function Copy({ label, c }: { label: string; c: PlanCollision['existing'] }) {
+  return (
+    <div className="pl-clash-col">
+      <span className="pl-clash-label">{label}</span>
+      <b className="pl-clash-title">{c.title}</b>
+      <span className="pl-faint">{c.id}</span>
+      <span className="pl-faint">
+        Written {stamp(c.updated_utc)}, {c.files} {c.files === 1 ? 'file' : 'files'}, {Math.max(1, Math.round(c.size / 1024))} KB
+      </span>
+    </div>
+  )
+}
+
+function ClashDialog({
+  clash,
+  trashDays,
+  onClose,
+  onChoose,
+}: {
+  clash: PlanCollision | null
+  trashDays: number
+  onClose: () => void
+  onChoose: (choice: PlanChoice) => Promise<void>
+}) {
+  const [busy, setBusy] = useState<PlanChoice | ''>('')
+  const [err, setErr] = useState('')
+  const last = useRef<PlanCollision | null>(null)
+  if (clash) last.current = clash
+  const c = clash ?? last.current
+  if (!c) return null
+  const t = CLASH_TEXT[c.verb]
+  const go = async (choice: PlanChoice) => {
+    setBusy(choice)
+    setErr('')
+    try {
+      await onChoose(choice)
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy('')
+    }
+  }
+  return (
+    <Modal
+      open={!!clash}
+      onClose={() => {
+        if (!busy) onClose()
+      }}
+      role="alertdialog"
+      size="md"
+      hue="amber"
+      title={t.title}
+      subtitle={c.destination}
+      busy={!!busy}
+      footer={
+        <div className="modal-foot">
+          <div className="modal-foot-start" />
+          <Button variant="secondary" disabled={!!busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant="secondary"
+            loading={busy === 'keep_both'}
+            disabled={!!busy && busy !== 'keep_both'}
+            onClick={() => void go('keep_both')}
+          >
+            Keep both
+          </Button>
+          <Button variant="danger" loading={busy === 'replace'} disabled={!!busy && busy !== 'replace'} onClick={() => void go('replace')}>
+            {t.replace}
+          </Button>
+        </div>
+      }
+    >
+      <div className="pl-clash">
+        <Copy label={t.existing} c={c.existing} />
+        <Copy label={t.incoming} c={c.incoming} />
+      </div>
+      <p className="pl-faint">
+        Keep both saves the incoming copy as {c.keep_both_to}. Replace moves the other copy to Recently deleted, where it stays {trashDays}{' '}
+        days and can be brought back.
+      </p>
+      {err && (
+        <p className="pl-err" role="alert">
+          {err}
+        </p>
+      )}
+    </Modal>
+  )
+}
+
+function TrashSection({
+  rows,
+  days,
+  busy,
+  onUndo,
+}: {
+  rows: PlanTrashRow[]
+  days: number
+  busy: string
+  onUndo: (r: PlanTrashRow) => void
+}) {
+  if (!rows.length) return null
+  return (
+    <Card className="pl-trash">
+      <h3 className="pl-sec">Recently deleted ({rows.length})</h3>
+      <p className="pl-faint">Deleted plans wait here for {days} days, then they are gone for good. Undo puts one back where it was.</p>
+      <ul className="pl-rows">
+        {rows.map((r) => (
+          <li key={r.name} className="pl-row">
+            <div className="pl-row-main">
+              <span className="pl-row-top">
+                <span className="pl-row-title">{r.title}</span>
+                <Pill tone="neutral">{r.kind === 'project' ? 'Project' : 'Plan'}</Pill>
+              </span>
+              <span className="pl-row-sum">{r.path}</span>
+            </div>
+            <span className="pl-row-side">
+              <span className="pl-faint">
+                Deleted {stamp(r.deleted_utc)}, {r.days_left} {r.days_left === 1 ? 'day' : 'days'} left
+              </span>
+              <Button size="sm" variant="ghost" loading={busy === r.name} onClick={() => onUndo(r)}>
+                Undo
+              </Button>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  )
+}
+
 export default function Plans() {
   const { data, error, reload } = usePlans()
   const { toast } = useToast()
@@ -518,6 +762,7 @@ export default function Plans() {
   const [params, setParams] = useSearchParams()
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState('')
+  const [clash, setClash] = useState<{ c: PlanCollision; run: (choice: PlanChoice) => Promise<void> } | null>(null)
   const view = (VIEWS as string[]).includes(params.get('view') || '') ? (params.get('view') as View) : 'projects'
   const openId = params.get('d')
 
@@ -554,13 +799,65 @@ export default function Plans() {
   const archProjects = (data?.archived.projects || []).filter(projHit)
   const archLibrary = (data?.archived.library || []).filter(hit)
 
-  const move = async (target: { id: string; version: string; name: string }, restore: boolean) => {
-    const r = restore ? await postPlanRestore(target.id, target.version) : await postPlanArchive(target.id, target.version)
+  const trash = data?.trash || []
+  const trashDays = data?.trash_days ?? 30
+  // A taken name opens the Replace or Keep both dialog instead of failing. The dialog re-runs the same move
+  // with the choice, and closes only when that succeeds.
+  const move = async (target: { id: string; version: string; name: string }, restore: boolean, choice?: PlanChoice) => {
+    let r: Awaited<ReturnType<typeof postPlanArchive>>
+    try {
+      r = restore ? await postPlanRestore(target.id, target.version, choice) : await postPlanArchive(target.id, target.version, choice)
+    } catch (e) {
+      if (e instanceof PlanCollisionError) {
+        setClash({ c: e.collision, run: (ch) => move(target, restore, ch) })
+        return
+      }
+      throw e
+    }
+    setClash(null)
     open(null)
     toast('success', `${restore ? 'Restored' : 'Archived'} ${target.name}`, {
-      description: restore ? `Back in state/plans/${r.to}` : 'Moved to state/plans/archive/. Restore brings it back.',
+      description: r.replaces
+        ? `Replaced the copy at ${r.replaces}. It is in Recently deleted for ${trashDays} days.`
+        : choice === 'keep_both'
+          ? `Kept both. This one is at state/plans/${r.to}`
+          : restore
+            ? `Back in state/plans/${r.to}`
+            : 'Moved to state/plans/archive/. Restore brings it back.',
     })
     reload()
+  }
+  const slugOf = (id: string) => (id.split('/').pop() || id).replace(/\.md$/, '')
+  const remove = async (target: { id: string; version: string; name: string }) => {
+    const slug = slugOf(target.id)
+    await ask({
+      title: `Delete ${target.name}?`,
+      body: `Moves ${target.id} to Recently deleted. It stays there ${trashDays} days and Undo brings it back, then it is removed for good. A project goes with its tracker and every document.`,
+      confirmLabel: 'Delete',
+      danger: true,
+      requireText: slug,
+      requireTextLabel: `Type ${slug} to confirm`,
+      action: async () => {
+        await postPlanDelete(target.id, target.version)
+        open(null)
+        toast('success', `Deleted ${target.name}`, { description: `In Recently deleted for ${trashDays} days.` })
+        reload()
+      },
+    })
+  }
+  const undo = async (r: PlanTrashRow, choice?: PlanChoice) => {
+    setBusy(r.name)
+    try {
+      const res = await postPlanUndelete(r.name, choice)
+      setClash(null)
+      toast('success', `Brought back ${r.title}`, { description: `Now at state/plans/${res.to}` })
+      reload()
+    } catch (e) {
+      if (e instanceof PlanCollisionError) setClash({ c: e.collision, run: (ch) => undo(r, ch) })
+      else toast('error', `Could not bring back ${r.title}`, { description: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setBusy('')
+    }
   }
   const quick = async (target: { id: string; version: string; name: string }, restore: boolean, confirmFirst = false) => {
     if (confirmFirst) {
@@ -623,7 +920,8 @@ export default function Plans() {
     projects:
       'One tracker per thing we are actively building. The card shows where it stands, the next step and progress on the tracker checklist. The project documents open from the card.',
     library: 'Standalone plans in SBAR form (Situation, Background, Assessment, Recommendation) that are not a build yet.',
-    archive: 'Finished or dropped projects and plans. Restore moves one back. Nothing here is deleted.',
+    archive:
+      'Finished or dropped projects and plans. Restore moves one back. Delete moves one to Recently deleted, where Undo brings it back for 30 days.',
   }[view]
   const jiraNote =
     data && (data.jira.state === 'error' || data.jira.state === 'stale')
@@ -669,6 +967,7 @@ export default function Plans() {
                       p={p}
                       onOpen={open}
                       onArchive={() => quick({ id: p.id, version: p.version, name: p.title }, false, true)}
+                      onDelete={() => void remove({ id: p.id, version: p.version, name: p.title })}
                     />
                   ))}
                 </div>
@@ -683,6 +982,7 @@ export default function Plans() {
                 rows={awaiting}
                 onOpen={open}
                 onArchive={(p) => quick({ id: p.id, version: p.version, name: p.title }, false, true)}
+                onDelete={(p) => void remove({ id: p.id, version: p.version, name: p.title })}
               />
             </>
           ) : view === 'library' ? (
@@ -697,6 +997,7 @@ export default function Plans() {
                       action="Archive"
                       busy={busy === d.id}
                       onAction={() => quick({ id: d.id, version: d.version, name: d.title }, false)}
+                      onDelete={() => void remove({ id: d.id, version: d.version, name: d.title })}
                     />
                   ))}
                 </ul>
@@ -709,6 +1010,8 @@ export default function Plans() {
               )}
             </Card>
           ) : (
+            <>
+              {archProjects.length > 0 || archLibrary.length > 0 || needle || !trash.length ? (
             <Card>
               {!archProjects.length && !archLibrary.length ? (
                 <EmptyState compact title={needle ? 'Nothing matching in the archive' : 'The archive is empty'} />
@@ -721,11 +1024,12 @@ export default function Plans() {
                       return head ? (
                         <PlanRow
                           key={p.id}
-                          d={{ ...head, title: p.title, status: p.status }}
+                          d={{ ...head, title: p.title, status: p.status, twin: p.twin, similar: [] }}
                           onOpen={() => open(head.id)}
                           action="Restore"
                           busy={busy === p.id}
                           onAction={() => quick({ id: p.id, version: p.version, name: p.title }, true)}
+                          onDelete={() => void remove({ id: p.id, version: p.version, name: p.title })}
                         />
                       ) : null
                     })}
@@ -740,12 +1044,16 @@ export default function Plans() {
                         action="Restore"
                         busy={busy === d.id}
                         onAction={() => quick({ id: d.id, version: d.version, name: d.title }, true)}
+                        onDelete={() => void remove({ id: d.id, version: d.version, name: d.title })}
                       />
                     ))}
                   </ul>
                 </>
               )}
             </Card>
+              ) : null}
+              {!needle && <TrashSection rows={trash} days={trashDays} busy={busy} onUndo={(r) => void undo(r)} />}
+            </>
           )}
         </div>
       </div>
@@ -760,8 +1068,14 @@ export default function Plans() {
         subtitle={shown?.id}
         cancelLabel="Close"
       >
-        {shown && <Reader key={shown.id} d={shown} onOpenRel={(id) => open(id)} onMove={move} />}
+        {shown && <Reader key={shown.id} d={shown} onOpenRel={(id) => open(id)} onMove={move} onDelete={remove} />}
       </Modal>
+      <ClashDialog
+        clash={clash?.c ?? null}
+        trashDays={trashDays}
+        onClose={() => setClash(null)}
+        onChoose={(ch) => clash?.run(ch) ?? Promise.resolve()}
+      />
       {dialog}
     </div>
   )

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
+import datetime as dt
 import importlib
+import io
 import json
 import os
 import sys
@@ -190,6 +193,166 @@ class PlansTest(unittest.TestCase):
         time.sleep(0.01)
         with self.assertRaises(self.m.Conflict):
             self.m.restore("archive/library/old-plan.md")
+
+    # ---- collisions, delete, trash, duplicate flags ----
+
+    def _same_slug_twice(self):
+        self.write(
+            "archive/projects/synthetic/GOAL.md", "---\ntitle: Old copy\ntype: record\n---\nold\n"
+        )
+
+    def test_archive_collision_reports_both_copies(self):
+        self._same_slug_twice()
+        with self.assertRaises(self.m.Collision) as cm:
+            self.m.archive("projects/synthetic")
+        d = cm.exception.detail
+        self.assertEqual(d["destination"], "archive/projects/synthetic")
+        self.assertEqual(d["keep_both_to"], "archive/projects/synthetic-2")
+        self.assertEqual(d["existing"]["title"], "Old copy")
+        self.assertEqual(d["incoming"]["title"], "Synthetic build")
+        self.assertEqual(d["incoming"]["files"], 3)
+        # Nothing moved.
+        self.assertTrue((self.root / "projects/synthetic/tracker.md").exists())
+        self.assertTrue(issubclass(self.m.Collision, self.m.Conflict))
+
+    def test_archive_keep_both_and_replace(self):
+        self._same_slug_twice()
+        r = self.m.archive("projects/synthetic", on_conflict="keep_both")
+        self.assertEqual(r["to"], "archive/projects/synthetic-2")
+        self.assertTrue((self.root / "archive/projects/synthetic/GOAL.md").exists())
+        self.assertTrue((self.root / "archive/projects/synthetic-2/tracker.md").exists())
+        # Replace: the old archived copy goes to the trash, the live one lands in its place.
+        self.write("projects/synthetic/tracker.md", TRACKER)
+        r2 = self.m.archive("projects/synthetic", on_conflict="replace")
+        self.assertEqual(r2["replaces"], "archive/projects/synthetic")
+        self.assertTrue(r2["trash"].endswith("__archive__projects__synthetic"))
+        self.assertTrue((self.root / ".trash" / r2["trash"] / "GOAL.md").exists())
+        self.assertTrue((self.root / "archive/projects/synthetic/tracker.md").exists())
+        self.assertFalse((self.root / "archive/projects/synthetic/GOAL.md").exists())
+
+    def test_file_collision_keep_both_suffix(self):
+        self.write("archive/library/old-plan.md", "---\ntitle: Older\n---\n")
+        with self.assertRaises(self.m.Collision) as cm:
+            self.m.archive("library/old-plan.md")
+        self.assertEqual(cm.exception.detail["keep_both_to"], "archive/library/old-plan-2.md")
+        r = self.m.archive("library/old-plan.md", on_conflict="keep_both")
+        self.assertEqual(r["to"], "archive/library/old-plan-2.md")
+
+    def test_what_if_collision_choice_changes_nothing(self):
+        self._same_slug_twice()
+        r = self.m.archive("projects/synthetic", what_if=True, on_conflict="replace")
+        self.assertTrue(r["what_if"])
+        self.assertEqual(r["replaces"], "archive/projects/synthetic")
+        self.assertFalse((self.root / ".trash").exists())
+        with self.assertRaises(PermissionError):
+            self.m.archive("projects/synthetic", on_conflict="overwrite")
+
+    def test_delete_project_goes_to_trash_and_undeletes(self):
+        v = self.m.items()["projects"][0]["version"]
+        with self.assertRaises(self.m.Conflict):
+            self.m.delete("projects/synthetic", "1")
+        wi = self.m.delete("projects/synthetic", v, what_if=True)
+        self.assertTrue(wi["what_if"])
+        self.assertTrue((self.root / "projects/synthetic").exists())
+        r = self.m.delete("projects/synthetic", v)
+        self.assertTrue(r["deleted"])
+        self.assertFalse((self.root / "projects/synthetic").exists())
+        d = self.m.items()
+        self.assertEqual(d["projects"], [])
+        self.assertEqual(d["counts"]["archived"], 0)
+        self.assertEqual(d["trash"][0]["path"], "projects/synthetic")
+        self.assertEqual(d["trash"][0]["kind"], "project")
+        self.assertEqual(d["trash"][0]["days_left"], 30)
+        self.assertIn('"action": "delete"', (self.root / ".actions.jsonl").read_text())
+        back = self.m.undelete(r["trash"])
+        self.assertEqual(back["to"], "projects/synthetic")
+        self.assertEqual(self.m.items()["projects"][0]["slug"], "synthetic")
+        self.assertEqual(self.m.items()["trash"], [])
+
+    def test_delete_archived_file_and_guards(self):
+        self.m.archive("library/old-plan.md")
+        r = self.m.delete("archive/library/old-plan.md")
+        self.assertTrue(r["deleted"])
+        self.assertFalse((self.root / "archive/library/old-plan.md").exists())
+        with self.assertRaises(PermissionError):
+            self.m.delete("projects/synthetic/tracker.md")
+        with self.assertRaises(PermissionError):
+            self.m.delete("../outside")
+        with self.assertRaises(PermissionError):
+            self.m.delete(".trash/anything")
+        with self.assertRaises(KeyError):
+            self.m.delete("library/nope.md")
+        with self.assertRaises(PermissionError):
+            self.m.undelete("../x")
+        with self.assertRaises(KeyError):
+            self.m.undelete("20260101T000000Z__library__nope.md")
+
+    def test_undelete_into_a_taken_name_collides(self):
+        r = self.m.delete("library/old-plan.md")
+        self.write("library/old-plan.md", "---\ntitle: Newer\n---\n")
+        with self.assertRaises(self.m.Collision) as cm:
+            self.m.undelete(r["trash"])
+        self.assertEqual(cm.exception.detail["keep_both_to"], "library/old-plan-2.md")
+        back = self.m.undelete(r["trash"], on_conflict="keep_both")
+        self.assertEqual(back["to"], "library/old-plan-2.md")
+
+    def test_trash_purges_after_retention(self):
+        r = self.m.delete("library/old-plan.md")
+        entry = self.root / ".trash" / r["trash"]
+        old = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=31)
+        renamed = entry.with_name(old.strftime(self.m.STAMP_FMT) + "__library__old-plan.md")
+        entry.rename(renamed)
+        self.assertEqual(self.m.trash_list()[0]["days_left"], 0)
+        self.assertEqual(self.m.purge_trash(), [renamed.name])
+        self.assertFalse(renamed.exists())
+        self.assertIn('"action": "purge"', (self.root / ".actions.jsonl").read_text())
+
+    def test_same_slug_twin_and_similar_flags(self):
+        self._same_slug_twice()
+        d = self.m.items()
+        live = d["projects"][0]
+        self.assertEqual(live["twin"]["where"], "archive")
+        self.assertEqual(live["twin"]["id"], "archive/projects/synthetic")
+        self.assertEqual(d["archived"]["projects"][0]["twin"]["where"], "live")
+        self.assertEqual(live["similar"], [])
+        # Same title under another slug, and the same ticket set under another slug.
+        self.write("projects/synthetic-copy/tracker.md", TRACKER)
+        self.write(
+            "projects/other-title/tracker.md",
+            TRACKER.replace("title: Synthetic build", "title: Other thing"),
+        )
+        by = {p["slug"]: p for p in self.m.items()["projects"]}
+        self.assertEqual(
+            {x["slug"] for x in by["synthetic"]["similar"]}, {"synthetic-copy", "other-title"}
+        )
+        self.assertEqual(
+            {x["reason"] for x in by["synthetic"]["similar"]}, {"same title", "same tickets"}
+        )
+        self.assertEqual(by["synthetic-copy"]["twin"], None)
+
+    def test_library_twin_flag(self):
+        self.write("archive/library/synthetic-plan.md", SBAR_PLAN)
+        d = self.m.items()
+        self.assertEqual(d["library"][0]["twin"]["where"], "archive")
+
+    def test_the_index_hides_the_trash_and_the_actions_log(self):
+        self.m.delete("library/old-plan.md")
+        d = self.m.items()
+        ids = [r["id"] for r in d["library"]] + [r["id"] for r in d["archived"]["library"]]
+        self.assertFalse([i for i in ids if i.startswith(".trash") or "actions" in i])
+        self.assertEqual(d["trash_days"], 30)
+
+    def test_a_trashed_name_cannot_be_walked_out_of(self):
+        for bad in ("../x", "a/b", ".hidden", "a\\b", 7):
+            with self.assertRaises(PermissionError):
+                self.m.undelete(bad)
+
+    def test_a_failed_log_write_never_blocks_the_move(self):
+        (self.root / ".actions.jsonl").mkdir()  # a directory, so every append fails
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            r = self.m.archive("library/old-plan.md")
+        self.assertIn("could not write", err.getvalue())
+        self.assertTrue(r["moved"])
 
     # ---- freshness: synthetic gh and ticket data only ----
 

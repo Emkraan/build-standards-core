@@ -2654,6 +2654,21 @@ export interface PlanItem {
   progress?: { done: number; total: number }
   /** A document backed library entry: the address of the document where it lives (http or https only). It has no file here to open or archive. */
   link?: string
+  /** The same name sits in the other place (live and archived), or a live plan reads like this one. */
+  twin?: PlanTwin | null
+  similar?: PlanSimilar[]
+}
+export interface PlanTwin {
+  id: string
+  where: 'live' | 'archive'
+  title: string
+  updated: string
+}
+export interface PlanSimilar {
+  id: string
+  slug: string
+  title: string
+  reason: 'same title' | 'same tickets'
 }
 export interface PlanProject {
   id: string
@@ -2669,6 +2684,8 @@ export interface PlanProject {
   freshness?: PlanFreshness
   // Done with only an open intake left: waiting on person's work ticket, listed apart from active work.
   awaiting_ticket?: boolean
+  twin?: PlanTwin | null
+  similar?: PlanSimilar[]
 }
 export interface PlanFreshEvent {
   kind: 'merged' | 'opened' | 'status'
@@ -2691,6 +2708,9 @@ export interface PlansData {
   library: PlanItem[]
   archived: { projects: PlanProject[]; library: PlanItem[] }
   counts: { projects: number; library: number; archived: number; /** Open plans untouched past the server's stuck limit; absent from an older server. */ stuck?: number }
+  /** Deleted plans kept for trash_days before they are purged. Missing on an older server. */
+  trash?: PlanTrashRow[]
+  trash_days?: number
   untracked?: PlanUntracked
   jira: { state: 'ok' | 'loading' | 'stale' | 'error' | 'none'; checked_utc: string; errors: string[] }
 }
@@ -2723,12 +2743,67 @@ export interface PlanMove {
   already?: boolean
   from: string
   to: string
+  replaces?: string
+  trash?: string
 }
-export const postPlanArchive = (path: string, version: string) => docPost<PlanMove>('api/plans/archive', { path, version })
+export interface PlanTrashRow {
+  name: string
+  path: string
+  title: string
+  kind: 'project' | 'plan'
+  files: number
+  deleted_utc: string
+  days_left: number
+}
+export interface PlanCopy {
+  id: string
+  title: string
+  updated_utc: string
+  size: number
+  files: number
+}
+/** A 409 whose destination already exists: both copies, so the page offers Replace or Keep both. */
+export interface PlanCollision {
+  verb: 'archive' | 'restore' | 'undelete'
+  path: string
+  destination: string
+  keep_both_to: string
+  existing: PlanCopy
+  incoming: PlanCopy
+}
+export class PlanCollisionError extends Error {
+  collision: PlanCollision
+  constructor(message: string, collision: PlanCollision) {
+    super(message)
+    this.collision = collision
+  }
+}
+export type PlanChoice = 'replace' | 'keep_both'
+// docPost drops the body of a failed answer. A plans write keeps the collision body of a 409.
+async function planPost<T>(path: string, body: Record<string, unknown>): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const j = (await res.json().catch(() => ({}))) as { error?: string; collision?: PlanCollision }
+    if (res.status === 409 && j.collision) throw new PlanCollisionError(j.error || 'Already exists', j.collision)
+    throw new Error(j.error || `${path} -> ${res.status}`)
+  }
+  return (await res.json()) as T
+}
+export const postPlanArchive = (path: string, version: string, onConflict?: PlanChoice) =>
+  planPost<PlanMove>('api/plans/archive', { path, version, on_conflict: onConflict })
+export const postPlanDelete = (path: string, version: string) =>
+  planPost<{ deleted: boolean; from: string; trash: string; days: number }>('api/plans/delete', { path, version })
+export const postPlanUndelete = (name: string, onConflict?: PlanChoice) =>
+  planPost<PlanMove>('api/plans/undelete', { name, on_conflict: onConflict })
 export const postPlanCreate = (key: string, slug: string, title: string) =>
   docPost<{ created: boolean; path: string; id: string }>('api/plans/create', { key, slug, title })
 export const postPlanDismiss = (key: string) => docPost<{ dismissed: boolean; key: string }>('api/plans/dismiss', { key })
-export const postPlanRestore = (path: string, version: string) => docPost<PlanMove>('api/plans/restore', { path, version })
+export const postPlanRestore = (path: string, version: string, onConflict?: PlanChoice) =>
+  planPost<PlanMove>('api/plans/restore', { path, version, on_conflict: onConflict })
 export const postEngDecide = (uid: string, act: EngAct, note = '') => docPost<EngItem>('api/eng-backlog/decide', { uid, act, note })
 export const postEngHandle = (uid: string, act: 'snooze' | 'restore') => docPost<{ uid: string }>('api/eng-backlog/handle', { uid, act })
 export const postEngTackle = (uid: string, context = '') =>
