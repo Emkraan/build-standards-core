@@ -14,7 +14,7 @@ from pathlib import Path
 
 TD = """# Technical debt
 
-## TD-010: Grafana viewer grant drift on dashboards-app
+## TD-010: Charting viewer grant drift on dashboards-app
 
 - **Severity**: Medium
 - **Description**: The viewer grant in grafana-rbac.tf drifts after every Owner apply.
@@ -31,7 +31,7 @@ TD = """# Technical debt
 
 ## TD-012: Folded debt row
 
-- **Status**: folded into TD-010 (Grafana viewer grant drift) 2026-10-30. Same apply.
+- **Status**: folded into TD-010 (Charting viewer grant drift) 2026-10-30. Same apply.
 
 ---
 """
@@ -186,7 +186,7 @@ class Curation(Base):
 
     def test_add_new_gets_next_free_id(self):
         out = self.ec.add(
-            "IMP", "Teach the Builds page to show Vercel previews", "unrelated topic entirely"
+            "IMP", "Teach the Builds page to show Preview host previews", "unrelated topic entirely"
         )
         self.assertEqual(out["action"], "new")
         self.assertEqual(out["id"], "IMP-207")
@@ -291,7 +291,7 @@ WS_IMP = """
 
 ### IMP-301: Own-PR card names the blocking PR in the hold reason
 - **Status**: folded into IMP-300 (Own-PR card clarity) 2026-10-30
-- **Observed**: The own-PR card held for a stale plan never says which PR holds it, so the hold reason reads blank. Seen in deploy.json review on infra #628 under TKT-5284.
+- **Observed**: The own-PR card held for a stale plan never says which PR holds it, so the hold reason reads blank. Seen in deploy manifest review on tools #628 under WORK-100.
 
 ### IMP-302: Own-PR card shows the next step button after a hold clears
 - **Status**: folded into IMP-300 (Own-PR card clarity) 2026-10-30
@@ -301,9 +301,9 @@ WS_IMP = """
 - **Status**: folded into IMP-300 (Own-PR card clarity) 2026-10-30
 - **Observed**: The own-PR card keeps the hold reason waiting on a PR after that PR merged.
 
-### IMP-310: Grafana dashboard for Fleet enrollment failures
+### IMP-310: Charting dashboard for Device enrollment failures
 - **Status**: suggested 2026-11-01
-- **Observed**: A Grafana panel for enrollment failures per day from the Fleet export table.
+- **Observed**: A Charting panel for enrollment failures per day from the Device export table.
 """
 
 
@@ -336,7 +336,7 @@ class Workstreams(Base):
     def test_add_unrelated_finding_is_still_new(self):
         out = self.ec.add(
             "IMP",
-            "Vercel preview links on the Builds page",
+            "Preview host preview links on the Builds page",
             "Show the preview URL beside each build row.",
         )
         self.assertEqual(out["action"], "new")
@@ -351,7 +351,7 @@ class Workstreams(Base):
 - **Status**: suggested 2026-11-05
 - **Observed**: The own-PR card hold reason shows nothing for a stale plan, and the card keeps the old hold reason.
 
-### IMP-321: Vercel preview links on the Builds page
+### IMP-321: Preview host preview links on the Builds page
 - **Status**: suggested 2026-11-05
 - **Observed**: Show the preview URL beside each build row.
 """,
@@ -372,9 +372,9 @@ class Workstreams(Base):
         p.write_text(
             p.read_text()
             + """
-### IMP-330: Fail a PR that adds an app with an APIM route but no operations
+### IMP-330: Fail a PR that adds an app with an gateway route but no operations
 - **Status**: suggested 2026-11-10
-- **Observed**: infra #628 merged an app whose deploy.json declares edge.apim without operations, TKT-5284 reviewers missed it.
+- **Observed**: tools #628 merged an app whose deploy manifest declares edge.apim without operations, WORK-100 reviewers missed it.
 """,
             encoding="utf-8",
         )
@@ -420,8 +420,8 @@ class Workstreams(Base):
     def test_workstream_writes_the_entry_and_folds_members(self):
         out = self.ec.workstream(
             "IMP",
-            "Grafana and enrollment views",
-            "Two Grafana views over the same Fleet export.",
+            "Charting and enrollment views",
+            "Two Charting views over the same Device export.",
             ["IMP-310", "IMP-200"],
         )
         ws = self.row(out["id"])
