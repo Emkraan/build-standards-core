@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-11 (v2.91.0, builds: a run label, a release landed check and a conditional run list read)
+
+- Added: `main_labels` in the builds config names a run on main of a pipeline, and every run in the feed carries `label`, so a workflow that is a production apply on main and a trial on a branch no longer reads as one thing.
+- Added: `release_landed` in the builds config, a built in landed reader for a product shipped as a tagged release: the newest release against the version file on main, with a `pending` line when main is ahead and the read errors named in the block.
+- Changed: the run list of each workflow is read with `If-None-Match` and a 304 replays the cached list, under one lock because the feed reads from four threads. A non 200 answer never replaces the cached list.
+- Added: 3 tests in `server/modules/builds_test.py` (the label on main and on a branch, the 304 replay and the error that keeps the cached list, the release check with a failed read), and the fake host in that file now answers a conditional run list read.
+- Docs: DESIGN 12.20a.
+- Adoption risk: low. With none of the new keys set the feed is unchanged apart from the extra `label` field and fewer billable reads.
+
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
 - Changed: archiving or restoring a plan whose name was already taken at the destination failed with "Rename one of them first", and the page gave no way to act on it. `server/modules/plans.py` now raises a `Collision` (a `Conflict`, still 409) whose body carries both copies and a free `keep_both_to` name, and `POST /api/plans/archive` and `/restore` accept `on_conflict` of `replace` or `keep_both`. Replace moves the copy it replaces to the trash first, so nothing is lost. Any other value is 403. The Plans page shows the two copies side by side and offers Keep both or Replace.

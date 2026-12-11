@@ -36,6 +36,8 @@ are the safe ones (a dry run). The answer says whether the run publishes. Enviro
 this only queues the run.
 """
 
+import base64
+import copy
 import json
 import os
 import re
@@ -86,12 +88,34 @@ DISPATCH = {
     for p in PIPELINES
 }
 RUNS_PER_PIPELINE = 6
+_run_lists = {}  # workflow -> (etag, runs) from the last read, replayed when the code host answers 304
+_run_lists_lock = threading.Lock()
+
+
+def run_label(p, branch):
+    """What one run is called. A run on main of a pipeline listed in `main_labels` takes that name (the same workflow can be a
+    production apply on main and a trial on a branch), every other run keeps the pipeline's label."""
+    if branch == "main":
+        return MAIN_LABELS.get(p["key"], p["label"])
+    return p["label"]
+
+
 BRANCH_OK = re.compile(str(_C.get("branch_regex") or r"^[a-z]+-\d+-"))
 SUMMARY_RE = re.compile(str(_C["summary_regex"])) if _C.get("summary_regex") else None
 LANDED_CMDS = {
     str(k): [str(a) for a in v]
     for k, v in (_C.get("landed") or {}).items()
     if isinstance(v, list) and v
+}
+MAIN_LABELS = {
+    str(k): str(v)
+    for k, v in (_C.get("main_labels") or {}).items()
+    if isinstance(v, str) and v.strip()
+}
+RELEASE_LANDED = {
+    str(k): v
+    for k, v in (_C.get("release_landed") or {}).items()
+    if isinstance(v, dict) and v.get("tag_prefix")
 }
 REFUSED = re.compile(r"^(?:##\[error\]|::error::)?(\S+) is (\d+) commit\(s\) behind main\b")
 PENDING_TTL_S = 600  # an accepted update has this long to show a new run before it is flagged
@@ -246,6 +270,7 @@ def _run_view(p, r, priv):
     jobs = jobs or []
     view = {
         "id": r["id"],
+        "label": run_label(p, r.get("head_branch")),
         "attempt": r.get("run_attempt"),
         "status": r.get("status"),
         "conclusion": r.get("conclusion"),
@@ -565,7 +590,49 @@ def _landed_cmd(product):
         return {"errors": [f"{product}: {str(exc)[:200]}"]}
 
 
-LANDED = {product: (lambda product=product: _landed_cmd(product)) for product in LANDED_CMDS}
+def _release_landed(product):
+    """The built in landed check for a product with a `release_landed` entry: the newest published release whose tag starts with
+    tag_prefix against the version the file `version_file` (JSON, key `version_key`, default version) holds on main. A pending line
+    says main is ahead of the newest release. A failed read is an error line in the block, never raised and never a made up version."""
+    spec = RELEASE_LANDED[product]
+    prefix = str(spec["tag_prefix"])
+    out = {"latest": None, "main_version": None, "errors": []}
+    try:
+        rels = infra._gh(["api", f"repos/{REPO}/releases?per_page=20"])
+        found = [
+            x
+            for x in rels
+            if (x.get("tag_name") or "").startswith(prefix) and not x.get("draft")
+        ]
+        if found:
+            x = found[0]
+            out["latest"] = {
+                "tag": x["tag_name"],
+                "version": x["tag_name"].removeprefix(prefix),
+                "published": x.get("published_at"),
+                "url": x.get("html_url"),
+            }
+    except (RuntimeError, subprocess.TimeoutExpired, ValueError, OSError, KeyError, TypeError) as exc:
+        out["errors"].append(f"releases: {str(exc)[:200]}")
+    vfile = spec.get("version_file")
+    if vfile:
+        try:
+            meta = infra._gh(
+                ["api", f"repos/{REPO}/contents/{urllib.parse.quote(str(vfile), safe='/')}?ref=main"]
+            )
+            doc = json.loads(base64.b64decode(meta.get("content", "")))
+            out["main_version"] = doc.get(str(spec.get("version_key") or "version"))
+        except (RuntimeError, subprocess.TimeoutExpired, ValueError, OSError, AttributeError) as exc:
+            out["errors"].append(f"{Path(str(vfile)).name}: {str(exc)[:200]}")
+    if out["main_version"] and out["latest"] and out["main_version"] != out["latest"]["version"]:
+        out["pending"] = (
+            f"main is at {out['main_version']}, the newest release is {out['latest']['version']}"
+        )
+    return out
+
+
+LANDED = {product: (lambda product=product: _release_landed(product)) for product in RELEASE_LANDED}
+LANDED.update({product: (lambda product=product: _landed_cmd(product)) for product in LANDED_CMDS})
 
 
 def _landed(product, fresh=False):
@@ -695,18 +762,48 @@ def dispatch(payload, run=None):
     }
 
 
+def _read_runs(workflow, run=None):
+    """The newest runs of one workflow as a conditional read. The code host does not count a 304 against its hourly limit, so an
+    unchanged list is replayed from the last answer at no cost. Any other non 200 answer is an error and never replaces the cached
+    list. The cache is shared by the feed's worker threads, so every touch of it is under one lock."""
+    path = f"repos/{REPO}/actions/workflows/{workflow}/runs?per_page={RUNS_PER_PIPELINE}"
+    with _run_lists_lock:
+        etag, cached = _run_lists.get(workflow, (None, None))
+    argv = [infra.GH, "api", "-i"]
+    if etag and cached is not None:
+        argv += ["-H", f"If-None-Match: {etag}"]
+    p = (run or subprocess.run)(argv + [path], capture_output=True, text=True, timeout=25)
+    text = (p.stdout or "").replace("\r\n", "\n")
+    head, _, body = text.partition("\n\n")
+    lines = head.splitlines()
+    code = (
+        lines[0].split()[1] if lines and lines[0].startswith("HTTP/") and len(lines[0].split()) > 1 else ""
+    )
+    if code == "304" and cached is not None:
+        return copy.deepcopy(cached)
+    if code != "200":
+        raise RuntimeError(((p.stderr or "").strip() or text.strip() or "gh api failed")[:300])
+    try:
+        runs = json.loads(body or "{}").get("workflow_runs", [])
+    except ValueError as exc:
+        raise RuntimeError(f"unreadable run list for {workflow}: {exc}") from exc
+    new_etag = next(
+        (ln.split(":", 1)[1].strip() for ln in lines[1:] if ln.lower().startswith("etag:")), None
+    )
+    with _run_lists_lock:
+        if new_etag:
+            _run_lists[workflow] = (new_etag, copy.deepcopy(runs))
+        else:
+            _run_lists.pop(workflow, None)
+    return runs
+
+
 def _feed():
     out = {"generated_utc": infra._utc_now(), "repo": REPO, "pipelines": [], "errors": []}
     priv = _priv_pending()
 
     def runs_for(p):
-        d = infra._gh(
-            [
-                "api",
-                f"repos/{REPO}/actions/workflows/{p['workflow']}/runs?per_page={RUNS_PER_PIPELINE}",
-            ]
-        )
-        return d.get("workflow_runs", [])
+        return _read_runs(p["workflow"])
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         lists = list(pool.map(lambda p: infra._safe(runs_for, p), PIPELINES))

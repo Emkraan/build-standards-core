@@ -22,6 +22,26 @@ a = sys.argv[1:]
 open(os.environ["FAKE_GH_STATE"] + ".calls", "a").write(json.dumps(a) + "\n")
 if a[:2] == ["run", "rerun"]:
     sys.exit(1 if st.get("rerun_fail") else 0)
+if "-i" in a and any("/actions/workflows/" in x for x in a):
+    path = next(x for x in a if x.startswith("repos/"))
+    inm = a[a.index("-H") + 1] if "-H" in a else ""
+    tag = st.get("etag", "")
+    if st.get("etag_fail"):
+        print("HTTP/2 502 Bad Gateway\r\n\r\n{}")
+        sys.exit(0)
+    if tag and inm == "If-None-Match: " + tag:
+        print("HTTP/2 304 Not Modified\r\netag: " + tag + "\r\n\r\n")
+        sys.exit(0)
+    for prefix in sorted(st["routes"], key=len, reverse=True):
+        resp = st["routes"][prefix]
+        if path.startswith(prefix) or prefix in path:
+            if isinstance(resp, dict) and resp.get("_fail"):
+                sys.stderr.write("HTTP 502")
+                sys.exit(1)
+            print("HTTP/2 200 OK\r\n" + ("etag: " + tag + "\r\n" if tag else "") + "\r\n" + json.dumps(resp))
+            sys.exit(0)
+    sys.stderr.write("no route " + path)
+    sys.exit(1)
 if "-i" in a:
     status = st.get("merge_status", 201)
     body = json.dumps({"message": st.get("merge_message", "")})
@@ -210,6 +230,73 @@ class Builds(unittest.TestCase):
         d = builds.get()
         self.assertEqual(d["landed"]["app"]["drift"], ["version differs"])
         self.assertNotIn("dev", d["landed"])
+
+    def test_a_run_on_main_takes_its_main_label_and_a_branch_run_keeps_the_pipeline_label(self):
+        p = {"key": "rel", "label": "Release app"}
+        self.assertEqual(builds.run_label(p, "main"), "Release app")
+        builds.MAIN_LABELS["rel"] = "Production apply"
+        try:
+            self.assertEqual(builds.run_label(p, "main"), "Production apply")
+            self.assertEqual(builds.run_label(p, "tkt-1-x"), "Release app")
+        finally:
+            builds.MAIN_LABELS.pop("rel")
+        self.basic()
+        self.routes(**{})
+        runs = builds.get()["pipelines"][0]["runs"]
+        self.assertTrue(all(r["label"] == "Release app" for r in runs))
+
+    def test_an_unchanged_run_list_is_replayed_on_304_and_an_error_never_replaces_it(self):
+        self.basic()
+        self.routes(**{})
+        st = json.loads(STATE.read_text())
+        st["etag"] = '"abc"'
+        STATE.write_text(json.dumps(st))
+        builds._run_lists.clear()
+        first = builds._read_runs("release.yml")
+        self.assertTrue(first)
+        self.assertEqual(builds._run_lists["release.yml"][0], '"abc"')
+        self.assertEqual(builds._read_runs("release.yml"), first)  # 304 replayed
+        calls = (STATE.parent / (STATE.name + ".calls")).read_text()
+        self.assertIn("If-None-Match", calls)
+        st["etag_fail"] = True
+        STATE.write_text(json.dumps(st))
+        with self.assertRaises(RuntimeError):
+            builds._read_runs("release.yml")
+        self.assertEqual(builds._run_lists["release.yml"][0], '"abc"')  # the cached list survives
+        st["etag_fail"] = False
+        st["etag"] = ""
+        STATE.write_text(json.dumps(st))
+        builds._read_runs("release.yml")
+        self.assertNotIn("release.yml", builds._run_lists)  # no etag, nothing kept
+
+    def test_a_release_landed_check_reads_the_newest_tag_and_the_version_file_and_reports_a_failed_read(self):
+        import base64
+
+        self.basic()
+        builds.RELEASE_LANDED["app"] = {"tag_prefix": "app-v", "version_file": "app/version.json"}
+        try:
+            self.routes(
+                **{
+                    "repos/acme/repo/releases": [
+                        {"tag_name": "other-v9", "published_at": "x"},
+                        {"tag_name": "app-v1.2", "published_at": "2026-10-01", "html_url": "u"},
+                    ],
+                    "repos/acme/repo/contents/app/version.json": {
+                        "content": base64.b64encode(b'{"version": "1.3"}').decode()
+                    },
+                }
+            )
+            d = builds._release_landed("app")
+            self.assertEqual(d["latest"]["version"], "1.2")
+            self.assertEqual(d["main_version"], "1.3")
+            self.assertIn("1.3", d["pending"])
+            self.assertEqual(d["errors"], [])
+            self.routes(**{"repos/acme/repo/releases": {"_fail": True}})
+            d = builds._release_landed("app")
+            self.assertIsNone(d["latest"])
+            self.assertTrue(d["errors"])
+        finally:
+            builds.RELEASE_LANDED.pop("app")
 
     def test_a_failed_run_shows_the_first_specific_annotation(self):
         self.routes(
