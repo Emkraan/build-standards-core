@@ -153,6 +153,46 @@ class T(unittest.TestCase):
         self.assertFalse(op.covers("/g/x", "/g/xy"))
         self.assertTrue(op.covers("/G/X", "/g/x"))
 
+    def test_a_protection_on_the_deleted_thing_itself_is_lifted(self):
+        p = Fake([prot("a", "/g/x/res1")])
+        self.hooks(p).before_apply(["/g/x/res1"], print, self.d)
+        self.assertEqual(p.lifted, ["a"])
+
+    def test_a_lookalike_name_is_not_a_parent_in_the_plan(self):
+        p = Fake([prot("a", "/g/x/res1"), prot("b", "/g/x/res", kind="group")])
+        h = self.hooks(p)
+        st = h.before_apply(["/g/x/res1"], print, self.d)
+        self.assertEqual(p.lifted, ["a"])
+        self.assertEqual(h.after_apply(st, print), (1, []))
+
+    def test_a_protection_elsewhere_does_not_block(self):
+        p = Fake([prot("a", "/g/x/res1"), prot("b", "/g/other", kind="group")])
+        self.hooks(p).before_apply(["/g/x/res1"], print, self.d)
+        self.assertEqual(p.lifted, ["a"])
+
+    def test_a_protection_of_a_wider_kind_blocks_before_any_lift(self):
+        p = Fake([prot("a", "/g/x/res1"), prot("b", "/g", kind="account")])
+        with self.assertRaises(op.ProtectionBlocked) as c:
+            self.hooks(p).before_apply(["/g/x/res1"], print, self.d)
+        self.assertIn("account", str(c.exception))
+        self.assertEqual(p.lifted, [])
+
+    def test_deletes_with_nothing_above_them_lift_nothing(self):
+        p = Fake([prot("a", "/g/elsewhere/res9")])
+        h = self.hooks(p)
+        st = h.before_apply(["/g/x/res1"], print, self.d)
+        self.assertEqual((p.lifted, st["lifted"]), ([], []))
+        self.assertFalse((self.d / "lifted.json").exists())
+        self.assertEqual(h.after_apply(st, print), (0, []))
+
+    def test_only_the_protections_a_delete_needs_are_lifted_and_restored(self):
+        p = Fake([prot("a", "/g/x/r1"), prot("b", "/g/x/r2"), prot("c", "/g/x/r3")])
+        h = self.hooks(p)
+        st = h.before_apply(["/g/x/r1/c", "/g/x/r3"], print, self.d)
+        self.assertEqual(sorted(p.lifted), ["a", "c"])
+        self.assertEqual(h.after_apply(st, print), (2, []))
+        self.assertEqual(sorted(p.restored), ["a", "c"])
+
     def test_configured(self):
         self.assertFalse(op.configured(None))
         self.assertFalse(op.configured(object()))

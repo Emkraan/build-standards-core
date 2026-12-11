@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-11 (v2.115.0, opscenter: tests for the protection model and the apply around it)
+
+- Added: 6 cases in `owner_protections_test.py` (a protection on the deleted thing itself, a lookalike name that is not a parent, a protection elsewhere that does not block, a wider kind that blocks before any lift, deletes with nothing above them, and only the needed protections lifted and restored).
+- Added: 7 cases in `owner_roots_guard_test.py` (a failed apply still restores and raises the apply error, a restore failure wins and is logged, a restore failure after a failed apply reports both, an unreadable list fails closed without applying, a blocking protection stops the apply before any lift, and only a delete or a replace counts as a delete).
+- Changed: tests only. No code, route or setting changes.
+- Adoption risk: none. Stacks on the owner roots stack, merge its parts first.
+
 ## 2026-12-11 (v2.94.0, owner apply: bring main into a PR branch that is behind it)
 
 - Added: behind main handling in `server/modules/owner_roots.py`. A PR head behind origin/main used to plan main's own applies as deletes and the apply refused them with no cure. A provider with `update_branch(pr, head)` returning `(sent, detail)` or None lets the owner's own non-draft PR get main brought in before its first plan, once per head and only when git says the head is behind. A head that moved, a failed fetch, a head that cannot be compared or a provider answer of None plans as before, and a failure is logged and never stops the plan. `OWNER_ROOTS_NO_BRANCH_UPDATE=1` turns it off.
