@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-11 (v2.94.0, owner apply: bring main into a PR branch that is behind it)
+
+- Added: behind main handling in `server/modules/owner_roots.py`. A PR head behind origin/main used to plan main's own applies as deletes and the apply refused them with no cure. A provider with `update_branch(pr, head)` returning `(sent, detail)` or None lets the owner's own non-draft PR get main brought in before its first plan, once per head and only when git says the head is behind. A head that moved, a failed fetch, a head that cannot be compared or a provider answer of None plans as before, and a failure is logged and never stops the plan. `OWNER_ROOTS_NO_BRANCH_UPDATE=1` turns it off.
+- Changed: a plan from a PR head records `behind_main` (`commits` and the `addresses` main declares and the head lacks). When the destroys are those objects the refusal says so and names the cure, update the branch and plan again. A destroy that is the PR's own keeps the plain refusal.
+- Added: 11 tests in `server/modules/owner_roots_behind_main_test.py`.
+- Docs: DESIGN 12.34 gains the behind main paragraph. New setting `OWNER_ROOTS_NO_BRANCH_UPDATE` in `SETTINGS.md`.
+- Found on a real consumer: a prerequisite PR that was a few commits behind main showed main's own applies as deletes, and the owner had to update the branch by hand before the card could be applied.
+- Adoption risk: low. Opt-in by the provider's `update_branch` hook, and a provider without it behaves exactly as before. Stacked on the guarded parent locks change.
+
 ## 2026-12-11 (v2.93.0, owner apply: lift the guard of a parent the plan writes under)
 
 - Added: guarded parent locks in `server/modules/owner_protections.py` and `owner_roots.py`. A provider with `guarded_writes(show)` and `guard_parent(rec)` lets a plan that adds or changes something under a guarded parent (a credential on a locked identity) have that one guard lifted for the apply and put back after, which a delete-only lift could not do. The plan card lists each lift before the click (`lock_lifts` and `lock_lift_lines`, shown on the owner card), and Apply lifts only a guard of a parent the card listed. A guard the plan manages itself is left to the plan, a guard above or beside the parent is never touched, and a delete and a write under one guard lift it once.
