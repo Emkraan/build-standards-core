@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-11 (v2.103.0, lan login: a trusted device is written back at most hourly)
+
+- Changed: `LanLogin._valid` rewrote the whole state file on every request from a trusted device, to slide its 180 days. It now writes only when the last recorded use is an hour old or more, so a page of requests is not a page of file writes. The device still slides and the signed in answer is the same.
+- Added: 1 test in `server/modules/lan_login_test.py` (twenty requests in a minute change no byte of the state file, one after an hour does).
+- Adoption risk: low. The recorded last use and expiry can lag by up to an hour, which no screen needs more exactly than that.
+
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
 - Changed: archiving or restoring a plan whose name was already taken at the destination failed with "Rename one of them first", and the page gave no way to act on it. `server/modules/plans.py` now raises a `Collision` (a `Conflict`, still 409) whose body carries both copies and a free `keep_both_to` name, and `POST /api/plans/archive` and `/restore` accept `on_conflict` of `replace` or `keep_both`. Replace moves the copy it replaces to the trash first, so nothing is lost. Any other value is 403. The Plans page shows the two copies side by side and offers Keep both or Replace.

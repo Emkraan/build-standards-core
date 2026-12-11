@@ -114,6 +114,18 @@ class Devices(Base):
         self.assertEqual(self.lg.decide(LAN, "/api/x", d), "deny")
         self.assertEqual(self.lg.devices(), [])
 
+    def test_a_busy_device_is_written_back_at_most_hourly(self):
+        d = self.lg.sign_in(LAN, "owner", PW, https=True, label="Phone", trust=True)
+        state = self.dir / "state.json"
+        before = state.read_bytes()
+        self.clock.t += 60
+        for _ in range(20):
+            self.assertEqual(self.lg.decide(LAN, "/api/x", d), "allow")
+        self.assertEqual(state.read_bytes(), before, "twenty requests in a minute wrote nothing")
+        self.clock.t += ll.TOUCH_SECONDS
+        self.assertEqual(self.lg.decide(LAN, "/api/x", d), "allow")
+        self.assertNotEqual(state.read_bytes(), before, "after an hour the use is recorded")
+
     def test_trust_is_not_given_over_plain_http(self):
         self.lg.sign_in(LAN, "owner", PW, https=False, trust=True)
         self.assertEqual(self.lg.devices(), [])
