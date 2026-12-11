@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-11 (v2.91.0, reviews: terraform card facts for a stale plan and a role shown by id)
+## 2026-12-11 (v2.93.0, reviews: terraform card facts for a stale plan and a role shown by id)
 
 - Added: `main_changes_since(sha, files)` in `server/modules/tf_context.py`, the commits main took after a run's commit that change given files, newest first. It returns an empty list for a short or missing sha or no files and raises `CtxError` when git cannot answer.
 - Changed: `files_defining(resources, ref)` reads the declaring files at a given commit, default still main, and the memo key carries the ref.
