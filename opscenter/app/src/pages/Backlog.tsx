@@ -1,13 +1,15 @@
 // Jira hub > Backlog: my open work that is not in the active sprint, with a
 // one-click move into it. Items parked in a future sprint group on top so they
 // are not lost (the old query dropped them). Live via useBacklog().
-// Kit build: StatTile strip, a Toolbar with refresh, type filter and text filter, and one kit
+// ds build: StatTile strip, a Toolbar with refresh, type filter and text filter, and one kit
 // Table per group (planned / unplanned) sharing the same column widths.
-import { IconKanban } from '../components/icons'
-import { StatRow } from '../components/StatRow'
 import type { SegmentedOption, StatusTone, TableColumn } from '@kit'
-import { Badge, Button, Card, CardHead, EmptyState, Field, IconAlert, IconCheck, IconClock, Input, Modal, Pill, Segmented, Select, Skeleton, StatusDot, Table, Toolbar, useToast } from '@kit'
+import { Badge, Button, Field, Input, Modal, Pill, Segmented, Select, Skeleton, StatusDot, Table, Toolbar, useToast } from '@kit'
 import { useMemo, useState } from 'react'
+import { EmptyState } from '../components/ds/EmptyState'
+import { Panel } from '../components/ds/Panel'
+import { Section } from '../components/ds/Section'
+import { StatRow, StatTile } from '../components/ds/StatTile'
 import { InHermes } from '../components/InHermes'
 import { LoadError } from '../components/StateBlocks'
 import { TackleJira } from '../components/TackleJira'
@@ -184,8 +186,9 @@ export default function Backlog() {
       rowKey={(r) => r.key}
       filter={q}
       defaultSort={{ key: 'priority', dir: 'asc' }}
-      empty={<EmptyState compact title="Nothing in this group." />}
-      noMatch={<EmptyState compact title="No matching items" body="Try a shorter or different filter." />}
+      empty={<EmptyState title="Nothing in this group." />}
+      noMatch={<EmptyState title="No matching items" body="Try a shorter or different filter." />}
+      mobile="cards"
     />
   )
 
@@ -193,53 +196,48 @@ export default function Backlog() {
     <div className="page">
       <p className="jr-lede">My open work not in the current sprint. Move an item straight into the active sprint.</p>
 
-      <StatRow
-        label="Backlog summary"
-        stats={[
-          { key: 'items', label: 'Backlog items', value: data ? data.count : '-', icon: <IconKanban /> },
-          { key: 'high', label: 'High and highest', value: highCount, icon: <IconAlert /> },
-          { key: 'prog', label: 'In progress outside the sprint', value: inProgressCount, icon: <IconClock /> },
-          { key: 'sprint', label: 'Active sprint', value: sprint ? sprint.name : 'none', icon: <IconCheck /> },
-        ]}
-      />
+      <StatRow>
+        <StatTile value={data ? data.count : '-'} label="Backlog items" />
+        <StatTile value={highCount} label="High and highest" tone={highCount > 0 ? 'danger' : undefined} />
+        <StatTile value={inProgressCount} label="In progress outside the sprint" />
+        <StatTile value={sprint ? sprint.name : 'none'} label="Active sprint" />
+      </StatRow>
 
       {error && !data && (
-        <Card>
+        <Panel>
           <LoadError title="Could not load the backlog from Jira" error={error} hint={TOKEN_HINT} />
-        </Card>
+        </Panel>
       )}
 
       {!data && !error && (
-        <Card>
+        <Panel>
           <Skeleton variant="table" count={6} columns={6} label="Loading the backlog from Jira" />
-        </Card>
+        </Panel>
       )}
 
       {data && data.items.length === 0 && (
-        <Card>
-          <EmptyState
-            pose="celebrate"
-            title="Nothing in the backlog."
-            body="Everything assigned to me is either closed or already in the current sprint."
-          />
-        </Card>
+        <EmptyState
+          page
+          title="Nothing in the backlog."
+          body="Everything assigned to me is either closed or already in the current sprint."
+        />
       )}
 
       {data && data.items.length > 0 && (
-        <Card>
-          <CardHead
-            title="My backlog"
-            subtitle={`${shown.length}${typeFilter !== 'all' ? ` of ${data.count}` : ''} item${shown.length === 1 ? '' : 's'}`}
-            controls={
-              sprint ? (
-                <Badge tone="success" dot>
-                  {sprint.name}
-                </Badge>
-              ) : (
-                <StatusDot tone="danger" label="No active sprint" showLabel />
-              )
-            }
-          />
+        <Section
+          title="My backlog"
+          description={`${shown.length}${typeFilter !== 'all' ? ` of ${data.count}` : ''} item${shown.length === 1 ? '' : 's'}`}
+          actions={
+            sprint ? (
+              <Badge tone="success" dot>
+                {sprint.name}
+              </Badge>
+            ) : (
+              <StatusDot tone="danger" label="No active sprint" showLabel />
+            )
+          }
+        >
+        <Panel>
           <Toolbar
             label="Backlog controls"
             onRefresh={() => refresh()}
@@ -304,7 +302,8 @@ export default function Backlog() {
             </>
           )}
           {table(unplanned, 'Unplanned backlog items')}
-        </Card>
+        </Panel>
+        </Section>
       )}
     </div>
   )
