@@ -2381,6 +2381,15 @@ The consumer view of Device access differed from the reference in the ways below
 - **The edge.** `phone_access.py start`, `stop`, `restart` and `health` run the installed edge service (api-access-setup.md section 4c). `install` stays the only command that writes the definition.
 - **Visual parity gate.** `opscenter/app/parity/README.md`. The golden set is `parity/golden/`, one file per route, theme and viewport plus a structure file. `tools/parity.mjs run` renders every route in `parity/routes.json` against `parity/fixtures/api.json` with a frozen clock and compares pixels (0.5 percent tolerance) and structure. CI runs it in `opscenter-app`, with a self test that a render repeats, and each release lists the routes with and without a golden image. The golden images are the owner's: until they exist every route reads as not at parity.
 
+### 12.116 The optional worktree cleanup slot
+
+Git worktrees pile up under a repo as branches merge. The core owns the engine, `server/modules/worktree_cleanup.py`, and the consumer owns what it looks at.
+
+- **Data, not code.** `repos` (key, path, `owner/name` slug, `min_prs` floor), `protected_paths`, `protected_branches` (main, master, develop and trunk are always on the list), `backup_dir`, `idle_days`, `auto_min_age_s`, `max_changes`, `pr_limit`, `regen_names`. A bad config is a 500 with the reason, never a partial one. A request reaches a repo by its key and a worktree by a path git itself lists for that repo.
+- **Four states.** remove, review, idle, keep, as the module header lists them. Proof that work landed is tip equality with the merged PR head, because a squash merge leaves the branch commits off the default branch. One `gh pr list --state all` per repo per scan, and a read that may be short fails the scan.
+- **Acting rules.** A removal is a dry run by default. The dry run returns an approval hash of the live rows, the real call repeats it with the typed folder names, a stale approval is 409, a row with work needs a backup and the counts, one such row per request. Loopback only, `worktrees.clean` through the provider's `authorize` (a write with no authorizer is closed), an unreadable or empty process table refuses, the result is read back, one audit line per attempt names the actor. Remote branches are never touched. Strip deletes only the named regenerable folders of quiet worktrees, with its own dry run and approval.
+- **Slot.** `OPSCENTER_WORKTREE_CONFIG` (a JSON file) or `OPSCENTER_WORKTREE_PROVIDER` (a class with `config()` and an optional `authorize`) turns it on. State is `worktree-cleanup.json`, and `worktree-cleanup-KEY.json` for the other repos, in the dashboard folder.
+
 ### 12.114 The LAN login gate in the server (issue 404, item 2g)
 
 Operator decision, 2026-12-02: build the remaining LAN login in the core, as the login store plus gate of `standards/local-ops-app.md` section 22. This reverses the earlier note (12.110) that the core holds no login.

@@ -12,6 +12,8 @@ Settings: OPSCENTER_LOG_INTAKE   any non empty value other than 0, false or off 
           OPSCENTER_DOCS_PIPELINE_PROVIDER the same for the document pipeline (doc_pipeline.py): queue, draft, preview, suggest, decide, restore, guarded publish
           OPSCENTER_DRAFTS_PROVIDER       the same for drafts (drafts.py): list, archive, restore, reply drafts that are never sent
           OPSCENTER_PHONE_PROVIDER        the same for phone pairing and alerts (phone_pairing.py): pair, devices, test, remove, the app connection group (connection, connect, connect_test), and pair_status, pair_cancel
+          OPSCENTER_WORKTREE_CONFIG       the data-only form of the worktree cleanup slot (worktree_cleanup.py): a JSON file of repos, protected paths and branches, limits
+          OPSCENTER_WORKTREE_PROVIDER     the same as a provider (config() and an optional authorize)
           OPSCENTER_DOCUMENT_ROOTS        folders local documents may be served from (documents.py): a row or plan entry can link to a file in them
           OPSCENTER_REPORTS      the same for the reports routes
 Providers: OPSCENTER_LOG_INTAKE_PROVIDER and OPSCENTER_REPORTS_PROVIDER (`path/to/file.py:ClassName`), see each module's http_routes.py.
@@ -42,6 +44,8 @@ def register(r):
         or os.environ.get("OPSCENTER_EXTENSIONS_FILE", "").strip()
         or os.environ.get("OPSCENTER_DOCS_PIPELINE_PROVIDER", "").strip()
         or os.environ.get("OPSCENTER_DRAFTS_PROVIDER", "").strip()
+        or os.environ.get("OPSCENTER_WORKTREE_CONFIG", "").strip()
+        or os.environ.get("OPSCENTER_WORKTREE_PROVIDER", "").strip()
     ):
         if str(MODULES) not in sys.path:
             sys.path.insert(0, str(MODULES))
@@ -111,4 +115,14 @@ def register(r):
 
         phone_pairing.register(r, op.load("OPSCENTER_PHONE_PROVIDER"))
         on.append("phone_pairing")
+    if (
+        os.environ.get("OPSCENTER_WORKTREE_CONFIG", "").strip()
+        or os.environ.get("OPSCENTER_WORKTREE_PROVIDER", "").strip()
+    ):
+        # Either one is the opt in: with neither there is no route and no Worktrees page. A removal is dry run first, typed confirm,
+        # an approval bound to the live row, loopback only, read back (12.116).
+        import worktree_cleanup
+
+        worktree_cleanup.register(r, op.load("OPSCENTER_WORKTREE_PROVIDER"))
+        on.append("worktree_cleanup")
     return on
