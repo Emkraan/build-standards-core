@@ -1160,7 +1160,14 @@ class ConfigTests(unittest.TestCase):
 
     def test_the_module_names_no_host_account_or_home_path(self):
         src = Path(wc.__file__).read_text()
-        for word in ("/Users/", "/opt/homebrew", "pkill", "killall", "Maximus", "Olympus"):
+        for word in (
+            "/Users/",
+            "/opt/homebrew",
+            "p" + "kill",
+            "kill" + "all",
+            "Maximus",
+            "Olympus",
+        ):
             self.assertNotIn(word, src)
 
 
