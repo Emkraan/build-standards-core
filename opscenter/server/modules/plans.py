@@ -201,6 +201,25 @@ def _progress(body):
     return {"done": done, "total": done + open_}
 
 
+# Steps that are paperwork once the build is merged: documentation and the ticket close.
+WRAP_WORDS = r"changelog|runbook|release notes|wiki|docs?|documentation"
+
+
+def _wrap_re():
+    return re.compile(r"\b(" + WRAP_WORDS + r"|close (?:" + _key_alt() + r")-\d+)\b", re.I)
+
+
+def _wrap_steps(body):
+    """Open Next steps when EVERY one of them is documentation or a ticket close, else []. Nothing else is a wrap up."""
+    m = re.search(r"^##\s+Next steps\s*$(.*?)(?=^##\s|\Z)", body, re.M | re.S | re.I)
+    scope = m.group(1) if m else body
+    steps = [x.strip() for x in re.findall(r"^\s*[-*]\s+\[ \]\s+(.+)$", scope, re.M)]
+    rx = _wrap_re()
+    if steps and all(rx.search(x) for x in steps):
+        return [x[:160] for x in steps[:4]]
+    return []
+
+
 def _sbar(body):
     heads = {h.strip().lower() for h in re.findall(r"^##\s+(.+?)\s*$", body, re.M)}
     return all(s in heads for s in SBAR)
@@ -316,6 +335,7 @@ def _item(p):
     }
     if kind == "tracker":
         item["progress"] = _progress(body)
+        item["wrap_steps"] = _wrap_steps(body)
         item["repos"] = sorted(
             set(REPO_LINK_RE.findall(body)) | ({_default_repo()} if _default_repo() else set())
         )
@@ -980,6 +1000,7 @@ def items():
     _mark_duplicates(plist, library)
     live_projects = [p for p in plist if not p["archived"]]
     _freshness(live_projects)
+    _review_flags(live_projects)
     live_library = [r for r in library if not r["archived"]]
     stuck = _mark_stuck(live_projects, live_library)
     return {
@@ -1010,6 +1031,90 @@ def items():
     }
 
 
+# ---- review flags: a tracker the event check cannot catch ----
+
+QUIET_DAYS = 7  # an active tracker nobody has verified for this long is flagged for a reconcile
+# A consumer's reconcile job can hand a flagged tracker to an agent a limited number of times and then go
+# quiet. It records that count per slug in a state file (PLANS_GATE_STATE, `{"handed": {slug: {"count": n}}}`).
+# With no file nothing is ever Stuck or Waiting. A tracker still flagged after the limit is Stuck only when
+# it is also stale (STUCK_STALE_DAYS): nothing automatic moves it now. One written recently with nothing
+# newer to report is Waiting: its open steps depend on an outside event, so no session can clear them.
+STUCK_STALE_DAYS = 2
+GATE_MAX_HANDOFFS = 2
+SKELETON_PREFIX = "Created from untracked work"
+
+
+def _gate_state():
+    return os.environ.get("PLANS_GATE_STATE") or ""
+
+
+def _gate_handoffs():
+    """{slug: handoff count} from the reconcile state file. {} when none is set or it is missing or unreadable."""
+    path = _gate_state()
+    if not path:
+        return {}
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    handed = data.get("handed") if isinstance(data, dict) else None
+    out = {}
+    for slug, rec in (handed if isinstance(handed, dict) else {}).items():
+        try:
+            out[str(slug)] = int((rec or {}).get("count") or 0)
+        except (AttributeError, TypeError, ValueError):
+            continue
+    return out
+
+
+def _review_flags(projects):
+    """Attach p["review"] = {closed_out, open_steps, quiet_days, wrap_up, stuck, waiting} to every live active tracker.
+
+    The Behind check only sees work that landed AFTER the tracker was written. Two stale shapes slip past it:
+    - closed_out: every ticket on the tracker is Closed but the tracker still says active with open steps.
+    - quiet: the tracker file has not been written for QUIET_DAYS, so nothing was verified against live.
+    stuck and waiting are None unless the reconcile state says it handed the tracker over GATE_MAX_HANDOFFS times."""
+    now = time.time()
+    handoffs = _gate_handoffs()
+    for p in projects:
+        t = p.get("tracker")
+        if p["archived"] or not t or p["status"] != "active":
+            continue
+        ts = t.get("ticket_status") or {}
+        prog = t.get("progress") or {}
+        open_steps = max(0, int(prog.get("total", 0)) - int(prog.get("done", 0)))
+        closed_out = bool(t["tickets"]) and len(ts) == len(t["tickets"]) and all(v["done"] for v in ts.values())
+        quiet = int((now - dt.datetime.fromisoformat(t["mtime"].replace("Z", "+00:00")).timestamp()) // 86400)
+        fresh = p.get("freshness") or {}
+        behind = fresh.get("state") == "ok" and bool(fresh.get("behind"))
+        skeleton = str(t.get("summary") or "").startswith(SKELETON_PREFIX)
+        quiet_days = quiet if quiet >= QUIET_DAYS else 0
+        reasons = []
+        if closed_out:
+            reasons.append(f"Every ticket is Closed and {open_steps} step{'s' if open_steps != 1 else ''} still open")
+        if behind:
+            reasons.append("Work landed after the last write")
+        if quiet_days:
+            reasons.append(f"Not written for {quiet_days} days")
+        if skeleton:
+            reasons.append("Still a placeholder")
+        count = handoffs.get(p["slug"], 0)
+        given_up = bool(reasons) and count >= GATE_MAX_HANDOFFS
+        # closed_out alone never clears (a step that waits on an outside event stays open after every
+        # reconcile), so it only counts as Stuck once nobody has verified the tracker for a while.
+        stale = behind or skeleton or quiet >= STUCK_STALE_DAYS
+        p["review"] = {
+            "closed_out": closed_out,
+            "open_steps": open_steps,
+            "quiet_days": quiet_days,
+            "wrap_up": bool(t.get("wrap_steps")),
+            "stuck": {"handoffs": count, "reasons": reasons} if given_up and stale else None,
+            "waiting": {"handoffs": count, "reasons": reasons, "open_steps": open_steps}
+            if given_up and not stale
+            else None,
+        }
+
+
 def stuck_days():
     """Days without a change after which an open plan counts as stuck (OPSCENTER_PLAN_STUCK_DAYS, default 14). The server decides, never the client."""
     try:
@@ -1032,6 +1137,16 @@ def _mark_stuck(projects, library, now=None):
         r["stuck"] = r["status"] == "in-progress" and mt < limit
         n += r["stuck"]
     return n
+
+
+def stuck_slugs(data=None):
+    """Slugs of live trackers the reconcile gave up on (review.stuck), for the Plans badge.
+    items() answers from caches (stale while revalidate), so this adds no code host or tracker call."""
+    if data is None:
+        if not _gate_state():
+            return []  # no reconcile state is set, so nothing can be Stuck and the badge costs no index read
+        data = items()
+    return [p["slug"] for p in data["projects"] if (p.get("review") or {}).get("stuck")]
 
 
 # ---- reads and the two writes (archive, restore), all jailed to the plans folder ----
