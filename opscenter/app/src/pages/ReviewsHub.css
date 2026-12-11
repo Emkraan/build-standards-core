@@ -36,6 +36,16 @@
   margin-top: var(--space-4);
 }
 
+/* One quiet line where a list is empty, in place of the empty-state art. */
+.rh-quiet {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) 0;
+  color: var(--text-secondary);
+}
+
 /* ---- Review items: a raised sub-panel per PR, run or root inside its card ---- */
 .rh-list {
   display: grid;

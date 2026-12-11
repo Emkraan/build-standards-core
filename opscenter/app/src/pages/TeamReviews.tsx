@@ -24,6 +24,7 @@ import {
   LoadingCard,
   Locked,
   PrRef,
+  QuietLine,
   Reasons,
   ResultNote,
   ReviewItem,
@@ -199,7 +200,7 @@ function NeedsMe() {
         subtitle="Escalated engineer PRs, my PRs waiting on my sign-off, and my PRs auto-fix could not clear"
       />
       {n === 0 ? (
-        <EmptyState compact pose="celebrate" title="Nothing in team waits on me." />
+        <QuietLine>Nothing in team waits on me.</QuietLine>
       ) : (
         <div className="rh-list">
           {data.needs_me.map((p) => (
