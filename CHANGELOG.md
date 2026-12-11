@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-11 (v2.107.0, app: the Team pages move onto the ds layer)
+
+- Changed: This cycle, Member reviews, Yearly review and Trends draw with the ds parts. A card with a head becomes a `Section` over a `Panel`, the stat rows become `StatRow` with `StatTile` children, a list that was tinted by a hue name (strengths, watch, blocked, needs from me) takes the state tone instead, and an empty page is the illustrated ds `EmptyState` while an empty block is the compact one.
+- Changed: the sprint table, the open item list and the run ledger fall to cards on a phone (`mobile="cards"`). A year on Member reviews is an interactive `Panel` that opens the yearly review, so the whole tile is the control.
+- Changed: the section labels that sat above a block (Engineers, Action items, Run ledger, Yearly reviews) are the `Section` heading, with the count and the filter box in its head.
+- Added: three tests in `tests/dsPages.test.mjs` (stat tiles and section parts, state tones in place of hue names, the year tile), and the four Team pages join its migrated list.
+- Docs: DESIGN 12.132 records the batch.
+- Stacked on the first page batch (v2.101.0). Adoption risk: low, no server, route or setting change and every label and route is the same. Verified: tsc, app tests, axe over the four Team routes in both themes with no critical or serious finding, 390 px screenshots of the four routes in both themes with no horizontal overflow and no console errors. Bundle: entry chunk 65.3 KB gzip (budget 70), first load 154.7 KB (budget 160), unchanged. Yearly review with a saved review on file is `not checked: needs a yearly review record`, its empty state was captured.
+
 ## 2026-12-11 (v2.101.0, app: Alerts, Tickets that need my call, Links and Team move onto the ds layer)
 
 - Changed: the Links page (and its Link health block) and the Team hub header draw with the ds parts. Links is a `Section` over a `Panel` per block, with the ds empty state. Team takes the ds `PageHeader`: the hub title and chip come from the rail, the four tabs are keyed items and the yearly review count is a tab count. The scope and nav tests accept a ds header.
