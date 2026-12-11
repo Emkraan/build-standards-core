@@ -4,6 +4,7 @@ name: checks
 # gate requires an up to date head, so re-running the rest after the merge re-tests a proven tree.
 on:
   pull_request:
+    types: [opened, edited, synchronize, reopened]
   merge_group:
   push:
     branches: [main]
@@ -43,6 +44,34 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.15'
+      # The pull request's own hygiene, with this repo's copy of the core scripts: the Conventional Commit
+      # title, the issue declaration, every commit subject, no tool attribution and the commit identities.
+      # Pull requests only: a merge queue entry has no commits of its own to check.
+      - name: Conventional Commit PR title
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: python3 templates/overlay/scripts/core-ci.py pr-title
+      - name: PR declares its issue outcome
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: python3 templates/overlay/scripts/core-ci.py pr-issue
+      - name: Commit subjects, attribution and identity
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 templates/overlay/scripts/core-ci.py commitlint "$BASE" "$HEAD"
+          python3 templates/overlay/scripts/core-ci.py attribution "$BASE" "$HEAD"
+          python3 templates/overlay/scripts/core-ci.py identity "$BASE" "$HEAD"
       # Diff mode over the change's added lines, against the base commit: a hit already in a historical file
       # is not this change's to fix, a new one fails, and a commit made with --no-verify is caught here. The
       # full-tree run is the weekly sweep (sweep.yml).
