@@ -35,6 +35,11 @@ Purpose: Owner-applied Terraform roots (a root whose spec says applied_by owner:
                                                             An exception carrying a `state` attribute (what was already
                                                             lifted) still reaches after_apply
            after_apply(state, log) -> (restored, [errors])  restore them and verify; any error fails the apply loudly
+           guarded_writes(show) -> (touched, managed), guard_parent(rec) -> parent id|None
+                                                            a guard (a lock on an identity, say) that sits above what the plan
+                                                            writes under, not deletes. The plan card lists the lift ahead of
+                                                            the click (lock_lifts), and apply lifts only a guard of a parent
+                                                            the card listed, then puts it back. See owner_protections.py
            is_protection(id) -> bool                        an id the plan deletes that is itself a protection (a lock):
                                                             left out of `deletes`, so it is never lifted or restored
            error_kinds() -> [(kind, regex, next step)]      extra failure classes, checked before the built-in ones
@@ -483,6 +488,7 @@ def plan(name, tier, sha=None, pr=None, head=None):
                 key,
                 state="clean",
                 finished=_now(),
+                lock_lifts=None,
                 counts=None,
                 resources=[],
                 plan_sha256=None,
@@ -497,7 +503,11 @@ def plan(name, tier, sha=None, pr=None, head=None):
         if p.returncode != 2:
             raise RuntimeError("terraform plan failed: " + _tail(p))
         show = _run([TF, "show", "-json", str(planfile)], cwd=root)
-        counts, resources = _summarize(json.loads(show.stdout))
+        show_json = json.loads(show.stdout)
+        counts, resources = _summarize(show_json)
+        # A guard the apply will lift for a write is listed on the card before the click. A failed read raises, so the
+        # plan fails and never shows a card that hides a lift.
+        lock_lifts = owner_protections.guard_preview(provider(), show_json, log)
         digest = hashlib.sha256(planfile.read_bytes()).hexdigest()
         os.chmod(planfile, 0o600)
         it = _update(
@@ -508,6 +518,7 @@ def plan(name, tier, sha=None, pr=None, head=None):
             resources=resources,
             plan_sha256=digest,
             planned_at=_now(),
+            lock_lifts=lock_lifts,
             error=None,
             **shaf(sha),
             **({} if pr else {"ahead_of_main": _hold_check(name, tier, resources, sha)}),
@@ -930,13 +941,15 @@ def refresh_holds(force=False):
             _set_hold(key, dict(rec, pr_state=state, merge_commit=oid, checked=_now()))
 
 
-def _before_apply(deletes, log, lock_state):
+def _before_apply(deletes, log, lock_state, guarded=None, shown=None):
     """The provider's before_apply; one that takes a third parameter gets a private directory to record its lift in
     before the first lift."""
     p = provider()
     fn = getattr(p, "before_apply", None) if p is not None else None
     if not callable(fn) and owner_protections.configured(p):
-        return owner_protections.Hooks(p, _log).before_apply(deletes, log, Path(lock_state))
+        return owner_protections.Hooks(p, _log).before_apply(
+            deletes, log, Path(lock_state), guarded=guarded, shown=shown
+        )
     if not callable(fn):
         return None
     try:
@@ -962,14 +975,14 @@ def _lift_lag(output):
     return "retry" in (output or "").lower()
 
 
-def _apply_with_hooks(key, root, planfile, deletes, lock_state, log):
+def _apply_with_hooks(key, root, planfile, deletes, lock_state, log, guarded=None, shown=None):
     """Run the provider's before_apply, apply the saved plan, then the provider's after_apply whatever happened. Returns
     (apply summary, restored). Raises when the apply fails, and also when after_apply reports an error (that one wins,
     it is worse)."""
     state, apply_err, summary = None, None, None
     try:
         try:
-            state = _before_apply(deletes, log, lock_state)
+            state = _before_apply(deletes, log, lock_state, guarded=guarded, shown=shown)
         except Exception as e:  # noqa: BLE001 - a partial lift the provider reports is still restored
             state = getattr(e, "state", None)
             raise
@@ -1192,11 +1205,18 @@ def apply(name, tier, digest, pr=None, head=None):
         show = _run([TF, "show", "-json", str(planfile)], cwd=root)
         if show.returncode:
             raise RuntimeError("terraform show failed: " + _tail(show))
-        deletes = _plan_deletes(json.loads(show.stdout))
+        show_json = json.loads(show.stdout)
+        deletes = _plan_deletes(show_json)
+        guarded, shown = None, [x.get("parent") for x in it.get("lock_lifts") or []]
+        gw = _hook("guarded_writes", show_json, default=None)
+        if gw is not None:
+            guarded = gw
         lock_state = CACHE / "locks" / f"{stem}-{int(time.time())}"
         with open(log, "a") as fh:
             fh.write(f"\napply {key} at {_now()} plan {digest}\n")
-        summary, locks = _apply_with_hooks(key, root, planfile, deletes, lock_state, log)
+        summary, locks = _apply_with_hooks(
+            key, root, planfile, deletes, lock_state, log, guarded=guarded, shown=shown
+        )
         _log(
             {
                 "decision": dec + "done",
@@ -1736,6 +1756,11 @@ def get():
             dict(
                 it,
                 healing=healing,
+                lock_lift_lines=(
+                    owner_protections.guard_lines(it.get("lock_lifts"))
+                    if state == "pending" and it.get("plan_sha256")
+                    else []
+                ),
                 working_text=(
                     "The sign-in is good again, so I am re-planning this by myself."
                     if healing and state == "auth"

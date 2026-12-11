@@ -227,6 +227,9 @@ export function OwnerRootItem({
         details
       )}
       {it.working_text && <Line>{it.working_text}</Line>}
+      {(it.lock_lift_lines ?? []).map((l) => (
+        <Line key={l}>{l}</Line>
+      ))}
       {it.error && !signinOpen && !signinReplan && !it.healing && <ErrorLine>{it.error}</ErrorLine>}
       {showApplyErr && applyErr && it.error !== applyErr.message && (
         <ErrorLine>

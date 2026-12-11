@@ -1904,6 +1904,8 @@ export interface PrivItem extends CardWatch {
 export interface OwnerRoot extends CardWatch {
   key: string
   healing?: boolean
+  // plain words for each guard Apply lifts for a write and puts back, listed on the card before the click
+  lock_lift_lines?: string[]
   working_text?: string | null
   name: string
   tier: string
