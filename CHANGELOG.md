@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-11 (v2.96.0, action center: the Routing tab pages its long lists)
+
+- Changed: the Routing tab shows 25 rows of the considered and routed away lists, and a "Show n more (m left)" button adds 25 per click. The first page returns when the view changes.
+- Changed: the "what happened" cell shows a short outcome pill and the reason as wrapping text, so a long reason no longer squeezes the Input column.
+- Added: `lib/routingPage.ts` with `capRows`, `moreLabel` and `splitFate`, and 4 node tests in `tests/routingPage.test.mjs`. `tsc` passes.
+- Adoption risk: low. A list of 25 rows or fewer looks the same as before.
+
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
 - Changed: archiving or restoring a plan whose name was already taken at the destination failed with "Rename one of them first", and the page gave no way to act on it. `server/modules/plans.py` now raises a `Collision` (a `Conflict`, still 409) whose body carries both copies and a free `keep_both_to` name, and `POST /api/plans/archive` and `/restore` accept `on_conflict` of `replace` or `keep_both`. Replace moves the copy it replaces to the trash first, so nothing is lost. Any other value is 403. The Plans page shows the two copies side by side and offers Keep both or Replace.
