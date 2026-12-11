@@ -2430,6 +2430,8 @@ export interface RepoPr extends CardWatch {
   checks: { total: number; red: number; pending: number }
   failing: { name: string; url: string; files: string[] }[]
   running: string[]
+  // Lane repo only: the owner approval available when the review check is the one thing holding the owner's PR.
+  approval?: { head: string; check: string; approver: string; ready: boolean; signin: string; flagged: string } | null
   // what the sync PR auto-fix lane is doing for this head (github_user/ops_center_repo only).
   autofix?: { state: string; since?: string; text: string } | null
   working?: boolean
@@ -2485,6 +2487,8 @@ export interface RepoReviews {
 export const fetchRepoReviews = (fresh?: boolean) => apiJson<RepoReviews>(fresh ? 'api/repo-reviews?fresh=1' : 'api/repo-reviews')
 export const postRepoRerun = (repo: string, pr: number, head_sha: string) =>
   apiJson<{ pr: number; done: string[] }>('api/repo-reviews/rerun', { repo, pr, head_sha })
+export const postRepoApprove = (repo: string, pr: number, head_sha: string) =>
+  apiJson<{ pr: number; done: string[]; already?: boolean }>('api/repo-reviews/approve', { repo, pr, head_sha })
 export const useRepoReviews = createLiveStore(fetchRepoReviews, 60_000)
 
 // Server-side Action Center handled state, for badges rendered off the Action Center page

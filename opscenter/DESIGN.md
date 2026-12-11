@@ -1635,7 +1635,16 @@ is ignored when absent, stale (15 minutes), failing, off or a dry run. In owner 
 in version order, never the owner's to act on. Open issues the owner opened or is assigned are listed by who moves next (a reply from someone
 else, or quiet for `REPO_REVIEWS_ISSUE_QUIET_DAYS`, needs the owner); with no `owner` configured there are no issue rows. Routes:
 `GET /api/repo-reviews` (decorated with the cron pulse when that module is present), `POST /api/repo-reviews/rerun` (re-runs the failed jobs
-at the head the owner saw, refused when the PR moved on, 400 for an unlisted repo).
+at the head the owner saw, refused when the PR moved on, 400 for an unlisted repo) and `POST /api/repo-reviews/approve`. The approval is the
+`approver` object of the review config (`login`, `check`, `gh_config`, `log`, and the optional `kick_workflow`, `kick_ref`, `kick_wait_s`,
+`kick_step_s`). With no `approver.login` nothing is offered, no row carries an `approval` key and the route answers 501 without running
+anything. With it set, an open non draft PR of the owner on the lane repo whose only red check is `approver.check` (default `review`) gets an
+`approval` offer, and the route submits the owner approval as a second account that lives in its own gh config dir (`approver.gh_config`,
+never the owner's own sign in) on the head the owner saw. It refuses (409 with the reason) a moved head, a draft, a conflict, a PR that is
+not the owner's, another repo and a missing or wrong sign in, reads the review back by id (502 when it does not read back), treats a second
+click on the same head as done, hides the PR as acted on and writes one local time line to `approver.log`. `kick_workflow`, when named, only
+asks a merge sweep to look again once the check passes on that head. `repo_reviews.peek()` returns the cached view with no refresh and no
+host call.
 
 ### 12.30 Plan reviews
 
