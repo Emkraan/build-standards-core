@@ -5,6 +5,10 @@ when it is green and mergeable but nothing merged it for 30 minutes, or when the
 For each failing check the job log is read once per head and the files it names are listed, so the
 card says exactly what holds the PR. Read only: no writes to GitHub from here. Python 3.9.
 
+Writes (each pinned to the head the owner saw): rerun re-runs the failed jobs. approve (the lane repo only, and only
+when the consumer sets an `approver`) submits the owner approval the review check asks for, as a second account that
+lives in its own gh config dir, on that exact head.
+
 Open issues: every open issue the owner opened or am assigned in these repos, with who moves next.
 The last human comment is someone else's -> Needs me ("replied"). Mine and quiet for ISSUE_QUIET_DAYS ->
 Needs me ("quiet", nudge or close). Otherwise it waits on the other side. Read only, like the PRs.
@@ -23,6 +27,7 @@ import re
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 import own_lane
 import paths
@@ -70,6 +75,18 @@ class RepoReviewError(Exception):
     pass
 
 
+class ApprovalRefused(RepoReviewError):
+    """An approval the guard refused (a moved head, a draft, a conflict, a missing sign in): status 409."""
+
+    status = 409
+
+
+class ApprovalFailed(RepoReviewError):
+    """An approval GitHub did not accept or that did not read back: status 502 with the reason kept."""
+
+    status = 502
+
+
 def _self():
     return cfg.owner()
 
@@ -90,9 +107,15 @@ def _core_repo():
     return cfg.core_lane_repo()
 
 
-def _gh(args, timeout=60, raw=False):
+def _gh(args, timeout=60, raw=False, env=None):
     try:
-        p = subprocess.run([GH] + args, capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(
+            [GH] + args,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=dict(os.environ, **env) if env else None,
+        )
     except (OSError, subprocess.TimeoutExpired) as e:
         raise RepoReviewError(f"gh failed: {e}") from e
     if p.returncode != 0:
@@ -212,6 +235,85 @@ def _failing_files(repo, pr, check, files_cache):
                     hits.append(f)
         _logs[key] = hits[:12]
     return _logs[key]
+
+
+_flagged = {}  # (repo, head) -> what the review check said
+
+
+def _approver_login():
+    return str(cfg.approver("login", "")).strip()
+
+
+def _review_check():
+    return str(cfg.approver("check", "review")).strip()
+
+
+def _approver_config():
+    """The gh config dir of the approver account. Never the default one, so the owner's own sign in is untouched."""
+    v = str(cfg.approver("gh_config", "")).strip()
+    return v or str(paths.agent_home() / "gh-approver")
+
+
+def _approver_signin():
+    return f"GH_CONFIG_DIR={_approver_config()} gh auth login --web"
+
+
+def _approver_ready():
+    """True when the approver account has signed in to its own gh config dir."""
+    try:
+        return _approver_login() in Path(_approver_config(), "hosts.yml").read_text()
+    except OSError:
+        return False
+
+
+def _approval_log():
+    v = str(cfg.approver("log", "")).strip()
+    return Path(v) if v else paths.state_dir() / "repo-review-approvals.log"
+
+
+def _flagged_text(repo, head):
+    """What the review check says about this head, quoted as written (title, then the start of the summary).
+    Empty when it cannot be read: the card then just says the check is red."""
+    key = (repo, head)
+    if key not in _flagged:
+        try:
+            runs = (
+                _gh(["api", f"repos/{repo}/commits/{head}/check-runs?per_page=100"]).get(
+                    "check_runs"
+                )
+                or []
+            )
+        except RepoReviewError:
+            return ""
+        mine = [r for r in runs if r.get("name") == _review_check()]
+        out = (mine[-1].get("output") or {}) if mine else {}
+        text = " - ".join(
+            t.strip() for t in (out.get("title"), out.get("summary")) if t and t.strip()
+        )
+        _flagged[key] = " ".join(text.split())[:600]
+        while len(_flagged) > 50:
+            _flagged.pop(next(iter(_flagged)))
+    return _flagged[key]
+
+
+def _approval_offer(repo, row, p):
+    """The owner approval card data, or None. Offered only when the review check is the one thing holding the owner's
+    own open, non-draft PR: every other check is green, nothing is running and the branch merges cleanly."""
+    if not row.get("mine") or row.get("draft") or row.get("kind") != "checks":
+        return None
+    if p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "DIRTY":
+        return None
+    _, red, pending = _checks(p.get("statusCheckRollup"))
+    if pending or {c["name"] for c in red} != {_review_check()}:
+        return None
+    return {
+        "head": row["head_sha"],
+        "check": _review_check(),
+        "approver": _approver_login(),
+        "ready": _approver_ready(),
+        "signin": _approver_signin(),
+        "flagged": _flagged_text(repo, row["head_sha"]),
+    }
 
 
 def _repo(repo):
@@ -344,6 +446,10 @@ def _repo(repo):
         else:
             row.update(state="green, merging" if row["auto_merge"] else "green")
             progress.append(row)
+    if _approver_login() and _core_repo() and repo == _core_repo():
+        by_num = {p["number"]: p for p in prs}
+        for row in needs:
+            row["approval"] = _approval_offer(repo, row, by_num.get(row["pr"]) or {})
     review_acted.flag_missed(needs + progress, repo)
     return {
         "repo": repo,
@@ -500,6 +606,12 @@ def _with_issues(entry):
     return entry
 
 
+def peek():
+    """The cached view with no refresh and no gh call, or None while nothing is cached."""
+    with _lock:
+        return _cache["data"]
+
+
 def get(force=False):
     gen = review_acted.generation()
     with _lock:
@@ -615,6 +727,179 @@ def rerun(payload):
     _cache.update(at=0.0, data=None)
     review_acted.bump()
     return {"pr": pr, "done": [f"Re-running the failed jobs of {len(failed)} run(s)"]}
+
+
+def _approver_env():
+    return {"GH_CONFIG_DIR": _approver_config(), "GH_PROMPT_DISABLED": "1"}
+
+
+def _approver_checked():
+    """Fails closed unless the second account is signed in and is the configured approver."""
+    login = _approver_login()
+    if not _approver_ready():
+        raise ApprovalRefused(
+            f"The approver account is not signed in yet. One time, in a terminal: {_approver_signin()}"
+        )
+    got = str(_gh(["api", "user", "--jq", ".login"], raw=True, env=_approver_env())).strip()
+    if got != login:
+        raise ApprovalRefused(
+            f"The approver login is {got or 'unknown'}, not {login}. Sign in again: {_approver_signin()}"
+        )
+
+
+def _approved_on(repo, pr, head):
+    """True when the approver already has an approval on exactly this head (so a second click does nothing)."""
+    page = 1
+    while page <= 10:
+        rows = (
+            _gh(
+                ["api", f"repos/{repo}/pulls/{pr}/reviews?per_page=100&page={page}"],
+                env=_approver_env(),
+            )
+            or []
+        )
+        for r in rows:
+            mine = (r.get("user") or {}).get("login") == _approver_login()
+            if mine and r.get("state") == "APPROVED" and r.get("commit_id") == head:
+                return True
+        if len(rows) < 100:
+            return False
+        page += 1
+    return False
+
+
+def _log_approval(repo, pr, head, outcome):
+    """One line per approval, local time with its abbreviation."""
+    now = dt.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+    try:
+        log = _approval_log()
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with open(log, "a") as f:
+            f.write(f"{now} | {_approver_login()} | {repo}#{pr} | {head[:8]} | {outcome}\n")
+    except OSError:
+        pass  # the approval stands, the log is a courtesy
+
+
+def _kick_automerge(repo, pr, head):
+    """Optional. Right after an approval a merge sweep can see the review check still running and wait for a later
+    event. When the consumer names a workflow in `approver.kick_workflow`, ask it to look again once the check passes
+    on this head. It only re-evaluates, it never skips a gate. Best effort in a background thread, bounded."""
+    workflow = str(cfg.approver("kick_workflow", "")).strip()
+    if not workflow:
+        return False
+    ref = str(cfg.approver("kick_ref", "main")).strip() or "main"
+    wait = float(cfg.approver("kick_wait_s", 150))
+    step = float(cfg.approver("kick_step_s", 10))
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            runs = (
+                _gh(["api", f"repos/{repo}/commits/{head}/check-runs?per_page=100"]).get(
+                    "check_runs"
+                )
+                or []
+            )
+            if any(
+                r.get("name") == _review_check() and r.get("conclusion") == "success" for r in runs
+            ):
+                _gh(["workflow", "run", workflow, "-R", repo, "--ref", ref], raw=True)
+                return True
+        except RepoReviewError:
+            pass
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(step)
+
+
+def approve(payload):
+    """Owner approval of the owner's own PR at the head the owner saw, see _approve. Any GitHub failure surfaces as
+    ApprovalFailed so the reason reaches the client (the app drops the body of an error without a status)."""
+    try:
+        return _approve(payload)
+    except ApprovalRefused:
+        raise
+    except RepoReviewError as e:
+        raise ApprovalFailed(str(e)) from e
+
+
+def _approve(payload):
+    """Owner approval of the owner's own lane repo PR at the head the owner saw, as the approver account. Refused
+    when nothing is configured (501), the PR moved on, is a draft, conflicts, is not the owner's or the approver
+    account is not signed in. Confirmed by reading the review back by id, then the PR is hidden as acted on."""
+    cfg.need(_approver_login(), "approver login")
+    slug = str(payload.get("repo") or "")
+    repo = _slugs().get(slug)
+    if not _core_repo() or repo != _core_repo():
+        raise ApprovalRefused(f"owner approval is only for the lane repo, not {slug!r}")
+    pr, head = int(payload.get("pr")), str(payload.get("head_sha") or "")
+    live = _gh(["api", f"repos/{repo}/pulls/{pr}"])
+    if live.get("state") != "open":
+        merged = bool(live.get("merged"))
+        review_acted.record(
+            repo, pr, head, "merged" if merged else "closed", title=live.get("title") or ""
+        )
+        _cache.update(at=0.0, data=None)
+        review_acted.bump()
+        return {
+            "pr": pr,
+            "done": [f"#{pr} is already {'merged' if merged else 'closed'}"],
+            "already": True,
+        }
+    if not head or (live.get("head") or {}).get("sha") != head:
+        raise ApprovalRefused(f"PR #{pr} moved on since the owner looked. Refresh and try again.")
+    if (live.get("user") or {}).get("login") != _self():
+        raise ApprovalRefused(
+            f"PR #{pr} is not the owner's, only the owner's own PRs are approved here."
+        )
+    if live.get("draft"):
+        raise ApprovalRefused(f"PR #{pr} is a draft.")
+    if live.get("mergeable_state") == "dirty":
+        raise ApprovalRefused(
+            f"PR #{pr} has a merge conflict. Fix that first, an approval would be lost on the next push."
+        )
+    _approver_checked()
+    short = head[:8]
+    note = f"approved on {short}, the merge lane takes it next"
+    if _approved_on(repo, pr, head):
+        outcome, done = "already", f"#{pr} is already approved at {short}"
+    else:
+        made = _gh(
+            [
+                "api",
+                "-X",
+                "POST",
+                f"repos/{repo}/pulls/{pr}/reviews",
+                "-f",
+                f"commit_id={head}",
+                "-f",
+                "event=APPROVE",
+                "-f",
+                f"body=Owner approval of head {short}.",
+            ],
+            env=_approver_env(),
+        )
+        rid = (made or {}).get("id")
+        if not rid:
+            raise RepoReviewError(
+                f"GitHub accepted no review for #{pr}. Check the PR before trying again."
+            )
+        back = _gh(["api", f"repos/{repo}/pulls/{pr}/reviews/{rid}"], env=_approver_env())
+        ok = (
+            back.get("state") == "APPROVED"
+            and back.get("commit_id") == head
+            and (back.get("user") or {}).get("login") == _approver_login()
+        )
+        if not ok:
+            raise RepoReviewError(
+                f"The approval on #{pr} did not read back as approved at {short}. Check the PR."
+            )
+        outcome, done = "approved", f"approved #{pr} at {short}. The merge lane takes it next."
+    _log_approval(repo, pr, head, outcome)
+    review_acted.record(repo, pr, head, "approved", note, live.get("title") or "")
+    _cache.update(at=0.0, data=None)
+    review_acted.bump()
+    threading.Thread(target=_kick_automerge, args=(repo, pr, head), daemon=True).start()
+    return {"pr": pr, "done": [done], "already": outcome == "already"}
 
 
 if __name__ == "__main__":

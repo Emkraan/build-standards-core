@@ -3,15 +3,29 @@
 // there. Needs me holds PRs nothing automated can move (lane hold, auto-fix gave up, red checks,
 // review requested) and issues with a reply waiting or gone quiet. In progress holds PRs a
 // lane is working (checks running, auto-fix, the core owner's queue) and issues waiting on the other
-// side. Writes: re-run failed jobs, pinned to the head shown.
+// side. Writes: re-run failed jobs and, on a lane repo PR of the owner held only by the review check, the owner
+// approval (Approve this head). Both are pinned to the head shown.
 import type { TableColumn } from '@kit'
-import { Button, Card, CardHead, EmptyState, Input, StatusDot, Table, useToast } from '@kit'
+import { Button, Card, CardHead, EmptyState, Input, StatusDot, Table, useConfirm, useToast } from '@kit'
 import { useState } from 'react'
 import AlertBanner from '../components/AlertBanner'
 import { DiscussPr } from '../components/DiscussPr'
 import { Tabs } from '../components/Tabs'
-import { postRepoRerun, type RepoIssue, type RepoPr, type RepoShipped, relTime, useRepoReviews } from '../lib/data'
-import { ErrorCard, JustActed, Line, LinkButton, LoadingCard, Locked, PrRef, ResultNote, ReviewItem, Tag, type Tone } from './reviews/parts'
+import { postRepoApprove, postRepoRerun, type RepoIssue, type RepoPr, type RepoShipped, relTime, useRepoReviews } from '../lib/data'
+import {
+  actedNow,
+  ErrorCard,
+  JustActed,
+  Line,
+  LinkButton,
+  LoadingCard,
+  Locked,
+  PrRef,
+  ResultNote,
+  ReviewItem,
+  Tag,
+  type Tone,
+} from './reviews/parts'
 
 const KIND: Record<string, [Tone, string]> = {
   checks: ['alert', 'checks failing'],
@@ -67,7 +81,8 @@ function useRepo(slug: string) {
 }
 
 function NeedRow({ p }: { p: RepoPr }) {
-  const { reload } = useRepoReviews()
+  const { reload, mutate } = useRepoReviews()
+  const { confirm: ask, dialog } = useConfirm()
   const { toast } = useToast()
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
@@ -78,6 +93,48 @@ function NeedRow({ p }: { p: RepoPr }) {
     setMsg(null)
     try {
       const r = await postRepoRerun(p.slug, p.pr, p.head_sha)
+      toast('success', `PR #${p.pr}: ${r.done.join('; ')}`)
+      setTimeout(reload, 1500)
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const approval = p.approval
+  const approve = async () => {
+    if (!approval) return
+    const short = approval.head.slice(0, 8)
+    const ok = await ask({
+      title: `Approve PR #${p.pr} at ${short}?`,
+      body: (
+        <span className="confirm-body">
+          This approves exactly {short} as {approval.approver}, the owner approval the {approval.check} check asks for. A new push to the PR
+          drops it. The merge lane takes the PR next.
+        </span>
+      ),
+      confirmLabel: 'Approve this head',
+    })
+    if (!ok) return
+    setBusy(true)
+    setMsg(null)
+    try {
+      const r = await postRepoApprove(p.slug, p.pr, approval.head)
+      // Gone at once. The server keeps it hidden until the code host and the merge lane catch up.
+      mutate((d) => ({
+        ...d,
+        repos: d.repos.map((x) =>
+          x.slug === p.slug
+            ? {
+                ...x,
+                needs_me: x.needs_me.filter((n) => n.pr !== p.pr),
+                in_progress: x.in_progress.filter((n) => n.pr !== p.pr),
+                acted: [actedNow(p.pr, p.title, 'approved', `approved on ${short}, the merge lane takes it next`), ...(x.acted || [])],
+              }
+            : x,
+        ),
+        counts: { ...d.counts, needs_me: Math.max(0, d.counts.needs_me - 1) },
+      }))
       toast('success', `PR #${p.pr}: ${r.done.join('; ')}`)
       setTimeout(reload, 1500)
     } catch (e) {
@@ -109,6 +166,11 @@ function NeedRow({ p }: { p: RepoPr }) {
       }
       actions={
         <>
+          {!working && approval?.ready && (
+            <Button size="sm" variant="primary" loading={busy} onClick={approve}>
+              {busy ? 'Working...' : 'Approve this head'}
+            </Button>
+          )}
           {!working && p.kind === 'checks' && (
             <Button size="sm" variant="secondary" loading={busy} onClick={rerun}>
               {busy ? 'Working...' : 'Re-run failed'}
@@ -130,7 +192,16 @@ function NeedRow({ p }: { p: RepoPr }) {
           {f.files.length ? `: ${f.files.join(', ')}` : ': no file named in the log, open the job'}
         </Line>
       ))}
+      {approval && (
+        <Line>
+          {approval.flagged ? `${approval.check} says: ${approval.flagged}. ` : `${approval.check} is red. `}
+          {approval.ready
+            ? `Approve this head gives the owner approval as ${approval.approver} on ${approval.head.slice(0, 8)} only.`
+            : `The ${approval.approver} account is not signed in yet. Run once in a terminal: ${approval.signin}`}
+        </Line>
+      )}
       <ResultNote msg={msg} />
+      {dialog}
     </ReviewItem>
   )
 }

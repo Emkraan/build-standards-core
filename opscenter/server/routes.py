@@ -466,6 +466,7 @@ def _table():
             lambda m: lambda r: _decorate_repos(m.get(force=_fresh(r))),
         ),
         (P, "/api/repo-reviews/rerun", "repo_reviews", "rerun", None),
+        (P, "/api/repo-reviews/approve", "repo_reviews", "approve", None),
         # privileged deployments (server/modules/privileged_reviews.py; the estate values are review_config.py)
         (G, "/api/privileged-reviews", "privileged_reviews", "get", None),
         (
