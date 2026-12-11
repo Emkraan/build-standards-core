@@ -15,6 +15,8 @@ Configuration (environment, all optional, nothing names an estate):
         spend() -> the Spend payload   cron() -> the Cron payload   vm() -> {name, status, cpus, memory_gib, disk_gib}
         backup() -> a backup status dict   job_log(runner, lines) -> [line]   health() -> [(level, detail)] with level "OK"
         for a passing check (anything else is a problem on the badge)   fallback_active() -> bool
+  INFRA_QUEUE_WARN_ABOVE  queued runs above which the queue tone is warning (default 3), INFRA_BACKUP_WARN_AFTER_H hours since the latest
+                          snapshot after which the backup tone is warning (default 30). A bad value keeps the default.
   INFRA_TASKS             a JSON file (default <state>/infra-tasks.json) of maintenance tasks the page may start (a backup, a restore
                           drill): {"<name>": {"label", "argv": [command], "busy_argv": [command, exit 0 = running], "inputs": [spec],
                           "log": path}}. The input spec is the builds run contract (DESIGN.md 12.49); each accepted input reaches the
@@ -248,6 +250,7 @@ def _runners():
         "running": [],
         "minutes": None,
         "backup": None,
+        "tones": {"queue": None, "backup": None},
         "errors": [],
         "links": {
             "actions": f"https://github.com/{repo}/actions",
@@ -308,7 +311,51 @@ def _runners():
         out["backup"], _ = _call("backup")
     except (OSError, ValueError, ProviderRefused):
         out["backup"] = None
+    out["tones"] = runner_tones(out)
     return out
+
+
+def _threshold(name, default):
+    """A positive number from the environment, or the default when it is unset, not a number or not above zero."""
+    try:
+        v = float(os.environ.get(name, "").strip() or default)
+    except ValueError:
+        return default
+    return v if v > 0 else default
+
+
+def runner_tones(fleet, now=None):
+    """Tile tones for the CI tab, decided here so the client applies no thresholds. A tone is None when there is nothing to judge
+    (no backup status from the provider), so the client hides that tone instead of guessing.
+
+    queue:  warning when more than INFRA_QUEUE_WARN_ABOVE runs wait for a runner, otherwise success.
+    backup: danger when the provider reports a status other than ok, warning when the latest snapshot is older than
+            INFRA_BACKUP_WARN_AFTER_H hours or its time cannot be read, otherwise success."""
+    b = fleet.get("backup")
+    backup = None
+    if isinstance(b, dict) and b:
+        backup = "success"
+        if b.get("status") != "ok":
+            backup = "danger"
+        else:
+            latest = b.get("latest") or {}
+            if isinstance(latest, dict) and latest.get("id") and latest.get("time"):
+                try:
+                    t = dt.datetime.fromisoformat(str(latest["time"]).replace("Z", "+00:00"))
+                    if t.tzinfo is None:
+                        t = t.replace(tzinfo=dt.timezone.utc)
+                    ref = now or dt.datetime.now(dt.timezone.utc)
+                    if (ref - t).total_seconds() / 3600 > _threshold(
+                        "INFRA_BACKUP_WARN_AFTER_H", 30.0
+                    ):
+                        backup = "warning"
+                except ValueError:
+                    backup = "warning"
+    queue = None
+    if fleet.get("repo"):
+        waiting = len(fleet.get("queued") or [])
+        queue = "warning" if waiting > _threshold("INFRA_QUEUE_WARN_ABOVE", 3.0) else "success"
+    return {"queue": queue, "backup": backup}
 
 
 # Completed jobs never change, so their job/step detail is cached for the process lifetime.

@@ -146,6 +146,8 @@ export interface RunnerFleet {
     latest: Snapshot | Record<string, never>
     drill?: { result: string; detail: string; ran_utc: string }
   } | null
+  /** Tile tones decided by the server (null when there is nothing to judge), so the client applies no thresholds. */
+  tones?: { queue: StatusTone | null; backup: StatusTone | null }
   errors: string[]
   links: { actions: string; runners: string; pulls: string }
 }

@@ -166,5 +166,84 @@ class Infra(unittest.TestCase):
             infra.provider()
 
 
+class RunnerTones(unittest.TestCase):
+    NOW = infra.dt.datetime(2026, 12, 11, 12, 0, tzinfo=infra.dt.timezone.utc)
+
+    def setUp(self):
+        swr._mem.clear()
+        for k in (
+            "INFRA_REPOS",
+            "INFRA_RUNNER_REPO",
+            "OPSCENTER_INFRA_PROVIDER",
+            "INFRA_QUEUE_WARN_ABOVE",
+            "INFRA_BACKUP_WARN_AFTER_H",
+        ):
+            os.environ.pop(k, None)
+
+    def tearDown(self):
+        for k in ("INFRA_QUEUE_WARN_ABOVE", "INFRA_BACKUP_WARN_AFTER_H"):
+            os.environ.pop(k, None)
+
+    def backup(self, hours_ago, status="ok"):
+        t = self.NOW - infra.dt.timedelta(hours=hours_ago)
+        return {"status": status, "latest": {"id": "s1", "time": t.strftime("%Y-%m-%dT%H:%M:%SZ")}}
+
+    def test_the_null_state_has_no_tone_to_show(self):
+        self.assertEqual(infra.runners()["tones"], {"queue": None, "backup": None})
+        self.assertEqual(infra.runner_tones({}, self.NOW), {"queue": None, "backup": None})
+
+    def test_a_runner_repo_without_a_backup_gets_a_queue_tone_and_no_backup_tone(self):
+        os.environ["INFRA_RUNNER_REPO"] = "acme/infra"
+        self.assertEqual(infra.runners()["tones"], {"queue": "success", "backup": None})
+
+    def test_the_backup_tone_follows_status_and_age(self):
+        def tone(b):
+            return infra.runner_tones({"repo": "r", "backup": b}, self.NOW)["backup"]
+
+        self.assertEqual(tone(self.backup(2)), "success")
+        self.assertEqual(tone(self.backup(31)), "warning")
+        self.assertEqual(tone(self.backup(2, status="failed")), "danger")
+        self.assertEqual(
+            tone({"status": "ok", "latest": {"id": "s", "time": "not a time"}}), "warning"
+        )
+        self.assertEqual(tone({"status": "ok"}), "success")
+        self.assertIsNone(tone(None))
+        self.assertIsNone(tone({}))
+
+    def test_a_naive_time_counts_as_utc(self):
+        b = {"status": "ok", "latest": {"id": "s", "time": "2026-12-09T12:00:00"}}
+        self.assertEqual(
+            infra.runner_tones({"repo": "r", "backup": b}, self.NOW)["backup"], "warning"
+        )
+
+    def test_the_queue_tone_turns_above_the_limit(self):
+        def tone(n):
+            return infra.runner_tones({"repo": "r", "queued": [{}] * n}, self.NOW)["queue"]
+
+        self.assertEqual((tone(0), tone(3), tone(4)), ("success", "success", "warning"))
+
+    def test_the_limits_are_settings_and_a_bad_value_keeps_the_default(self):
+        os.environ["INFRA_QUEUE_WARN_ABOVE"] = "0.5"
+        os.environ["INFRA_BACKUP_WARN_AFTER_H"] = "1"
+        t = infra.runner_tones({"repo": "r", "queued": [{}], "backup": self.backup(2)}, self.NOW)
+        self.assertEqual(t, {"queue": "warning", "backup": "warning"})
+        for bad in ("abc", "0", "-5", "nan"):
+            os.environ["INFRA_QUEUE_WARN_ABOVE"] = bad
+            os.environ["INFRA_BACKUP_WARN_AFTER_H"] = bad
+            t = infra.runner_tones(
+                {"repo": "r", "queued": [{}] * 3, "backup": self.backup(29)}, self.NOW
+            )
+            self.assertEqual(t, {"queue": "success", "backup": "success"}, bad)
+
+    def test_the_payload_carries_the_tones_when_a_provider_has_a_backup(self):
+        prov = TMP / "tones_provider.py"
+        prov.write_text(
+            "class P:\n    def backup(self):\n        return {'status': 'failed', 'message': 'x'}\n"
+        )
+        os.environ["OPSCENTER_INFRA_PROVIDER"] = f"{prov}:P"
+        os.environ["INFRA_RUNNER_REPO"] = "acme/infra"
+        self.assertEqual(infra.runners()["tones"], {"queue": "success", "backup": "danger"})
+
+
 if __name__ == "__main__":
     unittest.main()
