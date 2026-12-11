@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-11 (v2.95.0, action center: the Completed log shows a week of days at a time)
+
+- Changed: the Completed tab shows the newest 7 day groups, and a "Show older days, n more" button adds 7 more per click. Months of history no longer render at once.
+- Changed: switching between Completed and Dismissed resets the cap, and a filter shows every match so a hit on an older day is never hidden.
+- Added: `lib/dayCap.ts` with `visibleDays` and `olderDays`, and 4 node tests in `tests/dayCap.test.mjs` (the first week, adding weeks, the filter state, a short log and a bad cap). `tsc` passes.
+- Adoption risk: low. A log of 7 days or fewer looks the same as before.
+
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
 - Changed: archiving or restoring a plan whose name was already taken at the destination failed with "Rename one of them first", and the page gave no way to act on it. `server/modules/plans.py` now raises a `Collision` (a `Conflict`, still 409) whose body carries both copies and a free `keep_both_to` name, and `POST /api/plans/archive` and `/restore` accept `on_conflict` of `replace` or `keep_both`. Replace moves the copy it replaces to the trash first, so nothing is lost. Any other value is 403. The Plans page shows the two copies side by side and offers Keep both or Replace.
