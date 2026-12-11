@@ -490,7 +490,7 @@ class PrPrerequisite(unittest.TestCase):
     def test_apply_leaves_a_hold_and_reruns_the_check(self):
         o.plan_prereqs()
         it = o._load_status()["items"][self.key()]
-        # the fake plan also carries a delete; a PR prerequisite refuses it
+        # the fake plan also carries a delete. A PR prerequisite refuses it
         self.assertIsNotNone(o._pr_refusal(it))
         status, body = o.request(
             {
