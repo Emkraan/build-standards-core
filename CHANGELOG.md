@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-11 (v2.91.0, opscenter: the automation approve route)
+
+- Added: `POST /api/automation/approve`. The app already posted the buttons and the Approve step of an automation card to it (`apiAutomationApprove`), and the core had no route behind it, so every click answered 404. `server/modules/automation_approve.py` reads the stored card, so the client only names it: a closed card or a button the card does not carry answers 409 with no write, and run ids come from the stored button. The two image build buttons run through `image_watch.act`, which re-reads the live run first. Any other kind goes to the optional provider `OPSCENTER_AUTOMATION_PROVIDER` (`handle(kind, card, button, payload)`). With no provider a kind nobody handles answers 400 and never a 5xx. A 200 with `resolve` marks the board item handled.
+- Added: 10 tests in `server/modules/automation_approve_test.py` (null state, bad body, closed card, a button the card lacks, provider on, provider failure, provider declines, bad provider file, built-in rerun with fake binaries) and 1 in `server/server_test.py` (the route is registered and answers over HTTP with no provider).
+- Docs: DESIGN 12.115, the two notes in 12.67 that kept the route out, `modules/README.md`, `SETTINGS.md`.
+- Adoption risk: low. The route is new and a consumer that serves its own handler for this path keeps it. No page route changed, so `routes.lock.json` is untouched.
+
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
 - Changed: archiving or restoring a plan whose name was already taken at the destination failed with "Rename one of them first", and the page gave no way to act on it. `server/modules/plans.py` now raises a `Collision` (a `Conflict`, still 409) whose body carries both copies and a free `keep_both_to` name, and `POST /api/plans/archive` and `/restore` accept `on_conflict` of `replace` or `keep_both`. Replace moves the copy it replaces to the trash first, so nothing is lost. Any other value is 403. The Plans page shows the two copies side by side and offers Keep both or Replace.
