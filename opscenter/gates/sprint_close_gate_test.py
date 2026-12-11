@@ -15,7 +15,8 @@ class SprintCloseGate(unittest.TestCase):
     def setUp(self):
         self._d = tempfile.TemporaryDirectory()
         d = Path(self._d.name)
-        self._old = (gatelib.STATE_DIR, g.SCANNER, g.PAYLOAD, g.STATE, g.DECISIONS)
+        self._old = (gatelib.STATE_DIR, g.SCANNER, g.PAYLOAD, g.STATE, g.DECISIONS, g.RETRY_S)
+        g.RETRY_S = 0
         gatelib.STATE_DIR = str(d / "gate")
         g.SCANNER = str(d / "scan.py")
         g.PAYLOAD = str(d / "payload.json")
@@ -23,7 +24,7 @@ class SprintCloseGate(unittest.TestCase):
         g.DECISIONS = str(d / "needs-me.json")
 
     def tearDown(self):
-        gatelib.STATE_DIR, g.SCANNER, g.PAYLOAD, g.STATE, g.DECISIONS = self._old
+        gatelib.STATE_DIR, g.SCANNER, g.PAYLOAD, g.STATE, g.DECISIONS, g.RETRY_S = self._old
         self._d.cleanup()
 
     def scanner(self, payload, rc=0, raw=None):
@@ -128,6 +129,71 @@ class SprintCloseGate(unittest.TestCase):
         gatelib.save_health("sprint-close", {"failures": 0, "last_alert_epoch": 0})
         gatehelp.run_gate(g.main)
         self.assertIn("tracker 502", gatehelp.run_gate(g.main)[0])
+
+    def test_a_backlog_ticket_with_new_work_wakes_with_the_sprint_id(self):
+        self.scanner(
+            {
+                "sprint_id": 77,
+                "tickets": [],
+                "fingerprint_changed": [],
+                "backlog": [self.ticket("B-1", commits=[1], prs=[1], open_prs=[])],
+                "backlog_changed": ["B-1", "B-9"],
+            }
+        )
+        out = gatehelp.run_gate(g.main)[0]
+        self.assertIn("BACKLOG tickets in no sprint", out)
+        self.assertIn("Active sprint id 77", out)
+        self.assertIn("- B-1 [In Progress] s | commits 1 | PRs 1 (open 0)", out)
+        self.assertNotIn("B-9", out)
+
+    def test_a_stranded_ticket_lists_its_merged_prs_and_a_skipped_one_never_wakes(self):
+        row = self.ticket(
+            "R-1", merged_prs=[{"repo": "org/app", "number": 5}, {"repo": "org/lib", "number": 6}]
+        )
+        skip = self.ticket("R-2", merged_prs=[], skip_reason="held")
+        self.scanner({"tickets": [], "rollover": [row, skip], "rollover_changed": ["R-1", "R-2"]})
+        out = gatehelp.run_gate(g.main)[0]
+        self.assertIn("- R-1 [In Progress] s | merged PRs app#5, lib#6", out)
+        self.assertNotIn("R-2", out)
+        self.scanner({"tickets": [], "rollover": [skip], "rollover_changed": ["R-2"]})
+        self.assertTrue(gatehelp.is_silent(gatehelp.run_gate(g.main)[0]))
+
+    def test_a_parked_ticket_wakes_once_it_is_newly_due(self):
+        due = self.ticket("V-1", after="2026-12-01", check="the deploy log")
+        self.scanner({"tickets": [], "verify_due": [due], "verify_due_new": ["V-1"]})
+        out = gatehelp.run_gate(g.main)[0]
+        self.assertIn("VERIFY DUE tickets", out)
+        self.assertIn("- V-1 [In Progress] s | due 2026-12-01 | read: the deploy log", out)
+        self.scanner({"tickets": [], "verify_due": [due], "verify_due_new": []})
+        self.assertTrue(gatehelp.is_silent(gatehelp.run_gate(g.main)[0]))
+
+    def test_a_failing_extra_pass_alerts_on_the_second_failure_and_never_reads_as_quiet(self):
+        self.scanner({"tickets": [], "backlog_error": "backlog read failed"})
+        first = gatehelp.run_gate(g.main)[0]
+        second = gatehelp.run_gate(g.main)[0]
+        self.assertTrue(gatehelp.is_silent(first))
+        self.assertIn("backlog read failed", second)
+
+    def test_a_scan_that_fails_once_is_retried_before_it_counts(self):
+        calls = []
+        good = {"tickets": [self.ticket("T-1")], "fingerprint_changed": ["T-1"], "sprint": "S1"}
+        real = g.scan_once
+
+        def flaky():
+            calls.append(1)
+            return (
+                (None, "[SPRINT-CLOSE GATE ALERT] x", "blip")
+                if len(calls) == 1
+                else (good, None, None)
+            )
+
+        g.scan_once = flaky
+        try:
+            out = gatehelp.run_gate(g.main)[0]
+        finally:
+            g.scan_once = real
+        self.assertEqual(len(calls), 2)
+        self.assertIn("1 ticket(s) with new evidence: T-1", out)
 
 
 if __name__ == "__main__":
