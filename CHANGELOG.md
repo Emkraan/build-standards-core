@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
+
+- Changed: archiving or restoring a plan whose name was already taken at the destination failed with "Rename one of them first", and the page gave no way to act on it. `server/modules/plans.py` now raises a `Collision` (a `Conflict`, still 409) whose body carries both copies and a free `keep_both_to` name, and `POST /api/plans/archive` and `/restore` accept `on_conflict` of `replace` or `keep_both`. Replace moves the copy it replaces to the trash first, so nothing is lost. Any other value is 403. The Plans page shows the two copies side by side and offers Keep both or Replace.
+- Added: `POST /api/plans/delete` and `/undelete`. Delete moves a plan file or a whole project, live or archived, to `.trash/` in the plans folder (never a tracker alone) and the page asks for the name typed first. The trash is hidden from the index and from every path the API accepts, an entry is named by its UTC stamp and original path, entries older than 30 days are purged the next time something is deleted, and Undo on the Archive tab puts one back by the same collision rule. The index carries `trash` and `trash_days`.
+- Added: `twin` (the same name live and archived) and `similar` (a live item with the same title or ticket set under another name) on each plan, shown as the Also archived, Also live and Possible duplicate pills.
+- Added: `.actions.jsonl` in the plans folder, one line per move, delete, undelete and purge. A failed write goes to stderr and never blocks the move.
+- Added: 13 tests in `server/modules/plans_test.py`, 1 in `server/server_test.py` (the 409 body, `on_conflict`, delete and undelete over HTTP), 1 in `gates/plans_reconcile_gate_test.py` (an automatic archive that hits a collision stays a plain failure and sends no `on_conflict`) and 3 in `app/tests/plansDelete.test.mjs` (collision dialog, restore with Replace, typed delete then Undo), wired into `npm run test:browser`.
+- Docs: DESIGN 12 plans paragraph and `plans/plan-page.md` name the new routes, the collision body and the trash.
+- Found on a real consumer: a project name sat live and archived at once, which made every Archive of it fail with advice the page could not act on. The twin flag makes that visible before the click.
+- Adoption risk: low. Delete is new and asks for the typed name, an archive onto a free name behaves as before, and a client that never sends `on_conflict` still gets a 409 on a taken name, now with a body it can ignore. A consumer with its own Plans page keeps working and gains the routes when it reads `collision` and `trash`.
+
 ## 2026-12-10 (v2.89.0, license: Apache-2.0 with a NOTICE)
 
 - Changed: `LICENSE` is now the unmodified Apache License 2.0 (was MIT) and a root `NOTICE` credits the original creator, as the Apache-2.0 section 4(d) requires of anyone who redistributes the code or a derivative. README license line updated.

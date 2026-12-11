@@ -111,10 +111,43 @@ def _eng_tackle(mod):
     return h
 
 
-def _plan_move(fn, p):
+def _plan_collision(m, call):
+    """Run a plans write. A taken name answers 409 with both copies, so the page offers Replace or Keep both."""
+    try:
+        return call()
+    except m.Collision as e:
+        return 409, {"error": str(e), "collision": e.detail}
+
+
+def _plan_move(m, fn, p):
     if not isinstance(p.get("path"), str):
         raise ValueError("path required")
-    return fn(p["path"], p.get("version"), what_if=bool(p.get("what_if")))
+    return _plan_collision(
+        m,
+        lambda: fn(
+            p["path"],
+            p.get("version"),
+            what_if=bool(p.get("what_if")),
+            on_conflict=p.get("on_conflict") or None,
+        ),
+    )
+
+
+def _plan_delete(m, p):
+    if not isinstance(p.get("path"), str):
+        raise ValueError("path required")
+    return m.delete(p["path"], p.get("version"), what_if=bool(p.get("what_if")))
+
+
+def _plan_undelete(m, p):
+    if not isinstance(p.get("name"), str):
+        raise ValueError("name required")
+    return _plan_collision(
+        m,
+        lambda: m.undelete(
+            p["name"], what_if=bool(p.get("what_if")), on_conflict=p.get("on_conflict") or None
+        ),
+    )
 
 
 def _key(p):
@@ -482,14 +515,28 @@ def _table():
             "/api/plans/archive",
             "plans",
             "archive",
-            lambda m: lambda r: _plan_move(m.archive, _payload(r)),
+            lambda m: lambda r: _plan_move(m, m.archive, _payload(r)),
         ),
         (
             P,
             "/api/plans/restore",
             "plans",
             "restore",
-            lambda m: lambda r: _plan_move(m.restore, _payload(r)),
+            lambda m: lambda r: _plan_move(m, m.restore, _payload(r)),
+        ),
+        (
+            P,
+            "/api/plans/delete",
+            "plans",
+            "delete",
+            lambda m: lambda r: _plan_delete(m, _payload(r)),
+        ),
+        (
+            P,
+            "/api/plans/undelete",
+            "plans",
+            "undelete",
+            lambda m: lambda r: _plan_undelete(m, _payload(r)),
         ),
         (
             P,

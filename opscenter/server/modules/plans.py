@@ -5,7 +5,9 @@ Purpose: Plans page backend. Indexes state/plans: one tracker per project we are
          standalone SBAR plans (library/*.md) and an archive. Markdown only, front matter is the
          source of every title, type, status and summary (format: state/plans/.format.md).
          Serves one file's text for the reader and moves a file or a whole project into
-         archive/ (and back) on the owner's click. Nothing else writes. Messages never live here, they
+         archive/ (and back) on the owner's click. A name that already exists at the destination is
+         resolved on the owner's click too (replace it or keep both), and Delete moves a plan into a
+         hidden .trash/ for 30 days before it is gone. Nothing else writes. Messages never live here, they
          go straight to Teams, Outlook or the chat. Replaces the Drafts page (drafts.py).
          Freshness check: each active tracker is compared with the PRs on its tickets
          and its tickets' status changes. Anything that landed after the tracker was last written
@@ -116,12 +118,28 @@ TYPE_LABEL = {
 SBAR = ("situation", "background", "assessment", "recommendation")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,80}\.md$")
+TRASH = (
+    ".trash"  # deleted plans wait here, hidden from the page index and jailed out of the API paths
+)
+TRASH_DAYS = 30
+ACTIONS_LOG = ".actions.jsonl"  # one line per archive, restore, replace, delete, undelete, purge
+CONFLICT_CHOICES = (None, "replace", "keep_both")
+STAMP_FMT = "%Y%m%dT%H%M%SZ"
 
 
 class Conflict(Exception):
     """The file changed since the page loaded it (live-actions rule 1.7)."""
 
     status = 409
+
+
+class Collision(Conflict):
+    """The destination already holds a plan with that name. detail carries both copies so the page
+    can show them side by side and offer Replace or Keep both instead of telling the owner to rename."""
+
+    def __init__(self, message, detail):
+        super().__init__(message)
+        self.detail = detail
 
 
 def _iso(ts):
@@ -835,6 +853,73 @@ def dismiss_untracked(key, what_if=False):
     return {"dismissed": True, "key": key}
 
 
+def _norm_title(t):
+    return re.sub(r"[^a-z0-9]+", "", (t or "").lower())
+
+
+def _twin_of(other, archived):
+    if not other:
+        return None
+    return {
+        "id": other["id"],
+        "where": "live" if archived else "archive",
+        "title": other["title"],
+        "updated": other["updated"],
+    }
+
+
+def _mark_duplicates(plist, library):
+    """Flag the shapes that made Archive fail and that hide real duplication.
+    twin     same slug (or file name) live and archived: archiving or restoring one hits the other.
+    similar  two live projects or plans with the same title or the same ticket set under different slugs.
+    A document backed entry (library/*.link.json) has no archive or delete, so it carries no flag."""
+    by_slug = {}
+    for p in plist:
+        by_slug.setdefault(p["slug"], {})[p["archived"]] = p
+    for p in plist:
+        p["twin"] = _twin_of(by_slug[p["slug"]].get(not p["archived"]), p["archived"])
+    live = [p for p in plist if not p["archived"]]
+    for p in live:
+        tickets = frozenset((p["tracker"] or {}).get("tickets") or [])
+        title = _norm_title(p["title"])
+        sim = []
+        for o in live:
+            if o is p:
+                continue
+            otickets = frozenset((o["tracker"] or {}).get("tickets") or [])
+            if len(title) >= 6 and title == _norm_title(o["title"]):
+                sim.append(
+                    {"id": o["id"], "slug": o["slug"], "title": o["title"], "reason": "same title"}
+                )
+            elif tickets and tickets == otickets:
+                sim.append(
+                    {
+                        "id": o["id"],
+                        "slug": o["slug"],
+                        "title": o["title"],
+                        "reason": "same tickets",
+                    }
+                )
+        p["similar"] = sim
+    files = [r for r in library if not r.get("link")]
+    for r in library:
+        r["twin"] = None
+        r["similar"] = []
+    by_name = {}
+    for r in files:
+        by_name.setdefault(r["name"], {})[r["archived"]] = r
+    for r in files:
+        r["twin"] = _twin_of(by_name[r["name"]].get(not r["archived"]), r["archived"])
+    live_files = [r for r in files if not r["archived"]]
+    for r in live_files:
+        title = _norm_title(r["title"])
+        r["similar"] = [
+            {"id": o["id"], "slug": o["name"], "title": o["title"], "reason": "same title"}
+            for o in live_files
+            if o is not r and len(title) >= 6 and title == _norm_title(o["title"])
+        ]
+
+
 def items():
     rows = [r for r in (_item(p) for p in _files()) if r]
     usnap, ucand = _untracked_candidates(rows)
@@ -892,6 +977,7 @@ def items():
     library = [r for r in rows if r["section"] == "library"]
     order = {"in-progress": 0, "approved": 1, "proposed": 2, "parked": 3, "done": 4}
     library.sort(key=lambda r: (order.get(r["status"], 2), r["title"].lower()))
+    _mark_duplicates(plist, library)
     live_projects = [p for p in plist if not p["archived"]]
     _freshness(live_projects)
     live_library = [r for r in library if not r["archived"]]
@@ -914,6 +1000,8 @@ def items():
             # Plans that stopped moving (the Action Center Stuck plans tile): see _mark_stuck.
             "stuck": stuck,
         },
+        "trash": trash_list(),
+        "trash_days": TRASH_DAYS,
         "jira": {
             "state": js["state"] if keys else "none",
             "checked_utc": _iso(js["at"]) if js["at"] else "",
@@ -1008,7 +1096,127 @@ def _version(target, is_project):
     return str(max(vs)) if vs else "0"
 
 
-def _move(rel, version, what_if, to_archive):
+def _describe(path, rel):
+    """One copy of a plan for the collision dialog: title, last write, size, file count."""
+    path = Path(path)
+    if path.is_dir():
+        mds = [f for f in sorted(path.rglob("*.md")) if f.is_file() and not f.name.startswith(".")]
+        head = next((f for f in mds if f.name == TRACKER), mds[0] if mds else None)
+        title = _item(head)["title"] if head else _humanize(path.name)
+        mtime = max((f.stat().st_mtime for f in mds), default=path.stat().st_mtime)
+        size = sum(f.stat().st_size for f in mds)
+        files = len(mds)
+    else:
+        title = _item(path)["title"]
+        mtime, size, files = path.stat().st_mtime, path.stat().st_size, 1
+    return {"id": rel, "title": title, "updated_utc": _iso(mtime), "size": size, "files": files}
+
+
+def _free_rel(root, rel):
+    """First unused sibling of rel: slug-2, slug-3 for a folder, name-2.md for a file."""
+    base = rel[:-3] if rel.endswith(".md") else rel
+    ext = ".md" if rel.endswith(".md") else ""
+    for n in range(2, 100):
+        cand = f"{base}-{n}{ext}"
+        if not (root / cand).exists():
+            return cand
+    raise Conflict("Too many copies of that name. Delete or rename some first.")
+
+
+def _log(action, **fields):
+    """Best effort audit line. A failed write is reported on stderr, never raised into the move."""
+    line = {"at_utc": _iso(time.time()), "action": action}
+    line.update(fields)
+    try:
+        with open(PLANS.resolve() / ACTIONS_LOG, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(line, sort_keys=True) + "\n")
+    except OSError as e:
+        print(f"plans: could not write {ACTIONS_LOG}: {e}", file=sys.stderr)
+
+
+def _prune_empty(root, src):
+    # Leave no empty folder behind, except the live projects/ and library/ section folders.
+    keep = {root / s for s in SECTIONS}
+    parent = src.parent
+    while parent != root and parent not in keep and parent.is_dir() and not any(parent.iterdir()):
+        parent.rmdir()
+        parent = parent.parent
+
+
+def _to_trash(root, src, rel):
+    """Move src into .trash/<utc stamp>__<rel with __ for />. Plan names never hold an underscore, so the
+    original path reads back exactly."""
+    stamp = dt.datetime.now(dt.timezone.utc).strftime(STAMP_FMT)
+    name = f"{stamp}__{rel.replace('/', '__')}"
+    dest = root / TRASH / name
+    n = 2
+    while dest.exists():
+        dest = root / TRASH / f"{name}~{n}"
+        n += 1
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dest))
+    if not dest.exists() or src.exists():
+        raise OSError("move to trash did not land")
+    return dest.name
+
+
+def _land(root, src, rel, dest_rel, what_if, on_conflict, verb):
+    """Move src to dest_rel under root. An existing destination raises Collision unless on_conflict
+    says replace (the old copy goes to the trash, so nothing is lost) or keep_both (new name)."""
+    if on_conflict not in CONFLICT_CHOICES:
+        raise PermissionError("on_conflict must be replace or keep_both")
+    dest = root / dest_rel
+    replaced = ""
+    if dest.exists():
+        if on_conflict is None:
+            raise Collision(
+                f"{dest_rel} already exists. Choose Replace or Keep both.",
+                {
+                    "verb": verb,
+                    "path": rel,
+                    "destination": dest_rel,
+                    "keep_both_to": _free_rel(root, dest_rel),
+                    "existing": _describe(dest, dest_rel),
+                    "incoming": _describe(src, rel),
+                },
+            )
+        if on_conflict == "keep_both":
+            dest_rel = _free_rel(root, dest_rel)
+            dest = root / dest_rel
+        else:
+            replaced = dest_rel
+    if what_if:
+        return {"moved": False, "what_if": True, "from": rel, "to": dest_rel, "replaces": replaced}
+    trash_name = ""
+    if replaced:
+        trash_name = _to_trash(root, dest, replaced)
+        _prune_empty(root, dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dest))
+    if not dest.exists() or src.exists():
+        raise OSError("move did not land")
+    _prune_empty(root, src)
+    _log(
+        verb,
+        **{
+            "from": rel,
+            "to": dest_rel,
+            "replaced": replaced,
+            "trash": trash_name,
+            "choice": on_conflict or "",
+        },
+    )
+    return {
+        "moved": True,
+        "already": False,
+        "from": rel,
+        "to": dest_rel,
+        "replaces": replaced,
+        "trash": trash_name,
+    }
+
+
+def _move(rel, version, what_if, to_archive, on_conflict=None):
     root, src, is_project = _target(rel)
     in_archive = rel.split("/", 1)[0] == ARCHIVE
     if to_archive and in_archive:
@@ -1018,29 +1226,123 @@ def _move(rel, version, what_if, to_archive):
     if version and _version(src, is_project) != str(version):
         raise Conflict("It changed since the page loaded it. Refresh first.")
     dest_rel = f"{ARCHIVE}/{rel}" if to_archive else rel.split("/", 1)[1]
-    dest = root / dest_rel
-    if dest.exists():
-        raise Conflict(f"{dest_rel} already exists. Rename one of them first.")
+    return _land(
+        root, src, rel, dest_rel, what_if, on_conflict, "archive" if to_archive else "restore"
+    )
+
+
+def archive(rel, version=None, what_if=False, on_conflict=None):
+    """Move one plan file or a whole project folder under archive/, keeping its sub path.
+    A name already taken there raises Collision unless on_conflict is replace or keep_both."""
+    return _move(rel, version, what_if, to_archive=True, on_conflict=on_conflict)
+
+
+def restore(rel, version=None, what_if=False, on_conflict=None):
+    """Move an archived plan file or project back to where it came from. Same collision rule."""
+    return _move(rel, version, what_if, to_archive=False, on_conflict=on_conflict)
+
+
+# ---- delete: a plan can be removed from the page, kept TRASH_DAYS days in .trash/, then purged ----
+
+
+def _trash_entries():
+    d = PLANS.resolve() / TRASH
+    if not d.is_dir():
+        return []
+    out = []
+    for e in sorted(d.iterdir()):
+        stamp, sep, rest = e.name.partition("__")
+        try:
+            at = dt.datetime.strptime(stamp, STAMP_FMT).replace(tzinfo=dt.timezone.utc)
+        except ValueError:
+            continue
+        if not sep:
+            continue
+        rel = rest.split("~")[0].replace("__", "/")
+        out.append((e, at, rel))
+    return out
+
+
+def purge_trash(now=None):
+    """Remove trash entries older than TRASH_DAYS. Returns the names removed."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    gone = []
+    for e, at, rel in _trash_entries():
+        if now - at < dt.timedelta(days=TRASH_DAYS):
+            continue
+        try:
+            shutil.rmtree(e) if e.is_dir() else e.unlink()
+        except OSError as err:
+            print(f"plans: could not purge {e.name}: {err}", file=sys.stderr)
+            continue
+        gone.append(e.name)
+        _log("purge", trash=e.name, was=rel)
+    return gone
+
+
+def trash_list():
+    """Recently deleted plans, newest first, for the Archive view's Recently deleted section."""
+    rows = []
+    for e, at, rel in _trash_entries():
+        try:
+            info = _describe(e, rel)
+        except (OSError, KeyError):
+            info = {
+                "id": rel,
+                "title": rel.rsplit("/", 1)[-1],
+                "updated_utc": "",
+                "size": 0,
+                "files": 0,
+            }
+        left = dt.timedelta(days=TRASH_DAYS) - (dt.datetime.now(dt.timezone.utc) - at)
+        rows.append(
+            {
+                "name": e.name,
+                "path": rel,
+                "title": info["title"],
+                "kind": "project" if e.is_dir() else "plan",
+                "files": info["files"],
+                "deleted_utc": _iso(at.timestamp()),
+                "days_left": max(0, left.days + (1 if left.seconds else 0)),
+            }
+        )
+    rows.sort(key=lambda r: r["deleted_utc"], reverse=True)
+    return rows
+
+
+def delete(rel, version=None, what_if=False):
+    """Delete one plan file or a whole project folder, live or archived. It moves to .trash/ and the
+    page can undo it for TRASH_DAYS days. A project's tracker.md is deleted with its folder, never alone."""
+    root, src, is_project = _target(rel)
+    if not is_project and src.name == TRACKER:
+        raise PermissionError("delete the whole project, not its tracker")
+    if version and _version(src, is_project) != str(version):
+        raise Conflict("It changed since the page loaded it. Refresh first.")
     if what_if:
-        return {"moved": False, "what_if": True, "from": rel, "to": dest_rel}
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(src), str(dest))
-    if not dest.exists() or src.exists():
-        raise OSError("move did not land")
-    # Leave no empty folder behind, except the live projects/ and library/ section folders.
-    keep = {root / s for s in SECTIONS}
-    parent = src.parent
-    while parent != root and parent not in keep and parent.is_dir() and not any(parent.iterdir()):
-        parent.rmdir()
-        parent = parent.parent
-    return {"moved": True, "already": False, "from": rel, "to": dest_rel}
+        return {"deleted": False, "what_if": True, "from": rel, "days": TRASH_DAYS}
+    purge_trash()
+    name = _to_trash(root, src, rel)
+    _prune_empty(root, src)
+    _log("delete", **{"from": rel, "trash": name})
+    return {"deleted": True, "from": rel, "trash": name, "days": TRASH_DAYS}
 
 
-def archive(rel, version=None, what_if=False):
-    """Move one plan file or a whole project folder under archive/, keeping its sub path."""
-    return _move(rel, version, what_if, to_archive=True)
-
-
-def restore(rel, version=None, what_if=False):
-    """Move an archived plan file or project back to where it came from."""
-    return _move(rel, version, what_if, to_archive=False)
+def undelete(name, what_if=False, on_conflict=None):
+    """Put a trashed plan back where it was. A name taken since then raises Collision like a restore."""
+    if not isinstance(name, str) or "/" in name or name.startswith(".") or "\\" in name:
+        raise PermissionError("bad trash name")
+    hit = [(e, rel) for e, _at, rel in _trash_entries() if e.name == name]
+    if not hit:
+        raise KeyError(name)
+    root = PLANS.resolve()
+    e, rel = hit[0]
+    parts = rel.split("/")
+    core = parts[1:] if parts[0] == ARCHIVE else parts
+    shape_ok = (core[:1] == ["projects"] and len(core) in (2, 3)) or (
+        core[:1] == ["library"] and len(core) == 2
+    )
+    if not shape_ok:
+        raise PermissionError("not a plan or project path")
+    out = _land(root, e, f"{TRASH}/{name}", rel, what_if, on_conflict, "undelete")
+    out["to"] = out.get("to", rel)
+    return out

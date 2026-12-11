@@ -437,6 +437,43 @@ class Routes(unittest.TestCase):
             self.js("POST", "/api/plans/create", {"key": "nonsense", "slug": "x"})[0], 400
         )
 
+    def test_the_plans_write_routes_answer_a_taken_name_with_both_copies(self):
+        plans = sys.modules["plans"]
+        root = Path(str(plans.PLANS))
+        (root / "library").mkdir(parents=True)
+        (root / "archive/library").mkdir(parents=True)
+        (root / "library/a-plan.md").write_text("---\ntitle: New\n---\n", encoding="utf-8")
+        (root / "archive/library/a-plan.md").write_text("---\ntitle: Old\n---\n", encoding="utf-8")
+        s, body = self.js("POST", "/api/plans/archive", {"path": "library/a-plan.md"})
+        self.assertEqual(s, 409)
+        self.assertEqual(body["collision"]["keep_both_to"], "archive/library/a-plan-2.md")
+        self.assertEqual(body["collision"]["existing"]["title"], "Old")
+        self.assertEqual(
+            self.js(
+                "POST", "/api/plans/archive", {"path": "library/a-plan.md", "on_conflict": "x"}
+            )[0],
+            403,
+        )
+        s, body = self.js(
+            "POST", "/api/plans/archive", {"path": "library/a-plan.md", "on_conflict": "keep_both"}
+        )
+        self.assertEqual((s, body["to"]), (200, "archive/library/a-plan-2.md"))
+        s, body = self.js("POST", "/api/plans/delete", {"path": "archive/library/a-plan.md"})
+        self.assertEqual((s, body["deleted"]), (200, True))
+        s, idx = self.js("GET", "/api/plans")
+        self.assertEqual([r["path"] for r in idx["trash"]], ["archive/library/a-plan.md"])
+        self.assertEqual(self.js("POST", "/api/plans/delete", {})[0], 400)
+        self.assertEqual(self.js("POST", "/api/plans/undelete", {})[0], 400)
+        self.assertEqual(
+            self.js("POST", "/api/plans/undelete", {"name": "20260101T000000Z__library__nope.md"})[
+                0
+            ],
+            404,
+        )
+        self.assertEqual(self.js("POST", "/api/plans/undelete", {"name": "../x"})[0], 403)
+        s, body = self.js("POST", "/api/plans/undelete", {"name": body["trash"]})
+        self.assertEqual((s, body["to"]), (200, "archive/library/a-plan.md"))
+
     def test_the_infra_routes_answer_empty_with_nothing_configured(self):
         for k in ("INFRA_REPOS", "INFRA_RUNNER_REPO", "OPSCENTER_INFRA_PROVIDER"):
             os.environ.pop(k, None)

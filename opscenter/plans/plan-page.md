@@ -17,7 +17,10 @@ section 3:
    parameters and never in the file's shape or the page's code.
 2. **One named writer.** Exactly one job writes the file, atomically (a temp file, then
    `os.replace`). The page and every other job only read it. A page action that changes a plan
-   (archive, restore) goes through the one writer, never to the file directly.
+   (archive, restore, delete, undelete) goes through the one writer, never to the file directly. The reference
+   writer (`server/modules/plans.py`) resolves a name that is already taken at the destination on the owner's click
+   (Replace or Keep both) and moves a delete to a hidden `.trash/` for 30 days, so a consumer that lifts the page
+   keeps the same two rules: no move overwrites a copy silently, and nothing is removed for good on a single click.
 3. **A schema.** The file has a JSON Schema beside the consumer's other contract schemas, in the
    small subset the conformance checker supports (`type`, `required`, `properties`, `items`,
    `enum`).

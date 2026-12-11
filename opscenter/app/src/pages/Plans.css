@@ -505,3 +505,39 @@ li:has(> .pl-box.is-done) {
   gap: var(--space-2);
   flex-shrink: 0;
 }
+
+/* ---- Replace or Keep both dialog, and the Recently deleted list ---- */
+.pl-clash {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.pl-clash-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-inset);
+  overflow-wrap: anywhere;
+}
+.pl-clash-label {
+  font-size: var(--fs-label);
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+.pl-clash-title {
+  font-size: var(--fs-body);
+  color: var(--text-primary);
+}
+.pl-trash {
+  margin-top: var(--space-4);
+}
+@media (max-width: 640px) {
+  .pl-clash {
+    grid-template-columns: 1fr;
+  }
+}

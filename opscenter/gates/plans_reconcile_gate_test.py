@@ -245,6 +245,25 @@ class Adopt(unittest.TestCase):
         finally:
             os.environ.pop("GATE_PLANS_JSON")
 
+    def test_a_collision_on_auto_archive_is_a_plain_failure_with_no_choice_sent(self):
+        import io
+        import urllib.error
+
+        sent = []
+
+        def refuse(req, timeout=0):
+            sent.append(json.loads(req.data))
+            raise urllib.error.HTTPError(req.full_url, 409, "Conflict", {}, io.BytesIO(b"{}"))
+
+        with (
+            mock.patch.object(g, "archivable", lambda data: [{"slug": "p", "version": "1"}]),
+            mock.patch.object(g.urllib.request, "urlopen", refuse),
+        ):
+            state = {}
+            self.assertEqual(g.auto_archive({}, state, NOW), [])
+        self.assertEqual(sent, [{"path": "projects/p", "version": "1"}])
+        self.assertNotIn("archived", state)
+
     def test_no_driver_means_no_tracker_calls(self):
         old = g.DRIVER
         g.DRIVER = ""
