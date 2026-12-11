@@ -5,7 +5,8 @@ import { Badge, Card, CardHead, EmptyState, IconAlert, Pill, StatTile, Table, us
 import { useState } from 'react'
 import { Bar, BarChart, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { relTime, useNow } from '../../lib/data'
-import { enterpriseProjection, fmtTok, LEVEL_STAT, limitLevel, resetIn, usd, useAccounts, useSpend } from './data'
+import { fullTime } from '../../lib/time'
+import { enterpriseProjection, fmtTok, LEVEL_STAT, limitLevel, resetIn, servingTeam, teamSeats, usd, useAccounts, useSpend } from './data'
 import { ChartLegend, ChartTip, FeedPending, Meter, Note } from './parts'
 import type { LlmAccount, Month, SpendJob, TokenWindow } from './types'
 
@@ -49,13 +50,13 @@ function TokenTable({ a }: { a: LlmAccount }) {
   )
 }
 
-function AccountCard({ a, now }: { a: LlmAccount; now: number }) {
-  const sub = [a.org, a.credential].filter(Boolean).join(' / ')
+function AccountCard({ a, now, seat }: { a: LlmAccount; now: number; seat: string }) {
+  const sub = [a.org, a.email ?? a.credential].filter(Boolean).join(' / ')
   const hue = a.kind === 'claude_enterprise' ? 'blue' : 'teal'
   return (
     <Card tone={hue} className="infra-account">
       <CardHead
-        title={`${a.kind_label} account`}
+        title={`${a.kind_label} account${seat}`}
         subtitle={sub}
         controls={
           <>
@@ -64,7 +65,9 @@ function AccountCard({ a, now }: { a: LlmAccount; now: number }) {
                 Hermes routes here first
               </Badge>
             ) : (
-              <Badge>fallback (priority {a.priority})</Badge>
+              <Badge>
+                {a.kind === 'claude_enterprise' ? 'last resort' : 'standby'} (priority {a.priority})
+              </Badge>
             )}
             {a.cooling_down && (
               <Badge tone="warning" dot>
@@ -72,6 +75,7 @@ function AccountCard({ a, now }: { a: LlmAccount; now: number }) {
                 {a.pool_reset_at ? `, ${resetIn(a.pool_reset_at, now).replace('resets in', 'back in')}` : ''}
               </Badge>
             )}
+            {a.auth === 'setup_token' && <Badge>setup token</Badge>}
             {a.seat_tier && <Badge>{a.seat_tier.replace(/_/g, ' ')}</Badge>}
           </>
         }
@@ -96,7 +100,10 @@ function AccountCard({ a, now }: { a: LlmAccount; now: number }) {
           {a.spend && (a.spend.enabled || a.spend.used_usd > 0) && (
             <div className="infra-limit">
               <div className="infra-limit-head">
-                <span>{a.limits.length ? 'Extra usage credits, this billing month' : 'Usage spend, this billing month'}</span>
+                <span>
+                  {a.limits.length ? 'Extra usage credits, this billing month' : 'Usage spend, this billing month'}
+                  {a.spend.estimate && <span className="infra-muted"> (Hermes estimate)</span>}
+                </span>
                 <b className={a.limits.length ? 'infra-num' : 'infra-num infra-big'}>{usd(a.spend.used_usd)}</b>
               </div>
               {a.spend.limit_usd ? (
@@ -108,6 +115,8 @@ function AccountCard({ a, now }: { a: LlmAccount; now: number }) {
                   />
                   <div className="infra-muted">of {usd(a.spend.limit_usd)} cap</div>
                 </>
+              ) : a.spend.estimate ? (
+                <div className="infra-muted">{a.spend.estimate_note}</div>
               ) : (
                 <div className="infra-muted">no per-user spend cap set, billed to the org contract</div>
               )}
@@ -122,6 +131,8 @@ function AccountCard({ a, now }: { a: LlmAccount; now: number }) {
             {a.stale
               ? `Last live reading ${a.fetched_utc ? relTime(a.fetched_utc) : 'unknown'}. Live read paused: ${a.stale}.`
               : `Checked ${a.fetched_utc ? relTime(a.fetched_utc) : 'never'}.`}
+            {a.auth === 'setup_token' &&
+              ` Plan meters come from a 1-token probe, read every 5 minutes. Setup token${a.token_expires_utc ? `, expires ${fullTime(a.token_expires_utc)}` : ''}.`}
           </Note>
         </>
       )}
@@ -134,15 +145,22 @@ function AccountsSection() {
   const now = useNow(30_000)
   if (!data) return <FeedPending title="Anthropic accounts" error={error} what="Account usage" tiles />
   const ent = data.accounts.find((a) => a.kind === 'claude_enterprise')
-  const team = data.accounts.find((a) => a.kind === 'claude_team')
+  const seats = teamSeats(data.accounts)
+  const team = servingTeam(data.accounts)
+  const tn = seats.length > 1 && team ? ` ${seats.indexOf(team) + 1}` : ''
   const sess = team?.limits.find((l) => l.kind === 'session')
   const week = team?.limits.find((l) => l.kind === 'weekly_all')
   return (
     <section className="infra-stack" aria-label="Anthropic accounts">
       <div className="stat-grid">
-        <StatTile value={ent?.spend ? usd(ent.spend.used_usd) : '-'} label="Enterprise spend, billing month" hue="blue" />
-        <StatTile value={sess ? `${sess.percent}%` : '-'} label="Team session used" tone={sess ? LEVEL_STAT[limitLevel(sess)] : 'accent'} />
-        <StatTile value={week ? `${week.percent}%` : '-'} label="Team weekly used" tone={week ? LEVEL_STAT[limitLevel(week)] : 'accent'} />
+        <StatTile
+          value={ent?.spend ? usd(ent.spend.used_usd) : '-'}
+          label={ent?.spend?.estimate ? 'Enterprise spend, billing month (Hermes estimate)' : 'Enterprise spend, billing month'}
+          hint={ent?.spend?.estimate ? (ent.spend.estimate_note ?? undefined) : undefined}
+          hue="blue"
+        />
+        <StatTile value={sess ? `${sess.percent}%` : '-'} label={`Team${tn} session used`} tone={sess ? LEVEL_STAT[limitLevel(sess)] : 'accent'} />
+        <StatTile value={week ? `${week.percent}%` : '-'} label={`Team${tn} weekly used`} tone={week ? LEVEL_STAT[limitLevel(week)] : 'accent'} />
         {(() => {
           // While the weekly cap is hit, the weekly reset is what brings Team back, not the session.
           const gate = week && week.percent >= 100 && week.resets_at ? week : sess
@@ -150,20 +168,31 @@ function AccountsSection() {
           return (
             <StatTile
               value={gate?.resets_at ? resetIn(gate.resets_at, now).replace('resets in ', '').split(' (')[0] : '-'}
-              label={isWeek ? 'until Team weekly reset' : 'until Team session reset'}
+              label={isWeek ? `until Team${tn} weekly reset` : `until Team${tn} session reset`}
               hue="teal"
-              hint={gate && !gate.resets_at ? 'no active session' : isWeek ? 'weekly cap reached, Enterprise serves until then' : undefined}
+              hint={
+                gate && !gate.resets_at
+                  ? 'no active session'
+                  : isWeek
+                    ? seats.length > 1
+                      ? 'weekly cap reached, the next account serves until then'
+                      : 'weekly cap reached, Enterprise serves until then'
+                    : undefined
+              }
             />
           )
         })()}
       </div>
       <div className="infra-grid">
-        {data.accounts.map((a) => (
-          <AccountCard key={a.credential} a={a} now={now} />
-        ))}
+        {data.accounts.map((a) => {
+          const n = seats.indexOf(a)
+          return <AccountCard key={a.cred_id} a={a} now={now} seat={seats.length > 1 && n >= 0 ? ` ${n + 1}` : ''} />
+        })}
       </div>
       <Note>
-        Dollars and percents are live from Anthropic per account, refreshed every minute. Token counts come from the anthropic_ledger Hermes
+        Percents are live from Anthropic per account, refreshed every minute (every 5 minutes for a setup token, read from a 1-token probe).
+        Dollars are Anthropic's billed figure, except where a card says Hermes estimate: Anthropic reports no billed spend to a setup token.
+        Token counts come from the anthropic_ledger Hermes
         plugin, which records the pool entry that served every API call
         {data.ledger?.since_utc ? ` (recording since ${new Date(data.ledger.since_utc).toLocaleString()})` : ' (no calls recorded yet)'}.
         {data.ledger && data.ledger.unattributed_d7.calls > 0 && (
@@ -281,7 +310,8 @@ function SpendSection() {
     return { ...d, label: d.date.slice(5), anthropic: r && !r.partial ? r.usd : undefined }
   })
   const hasReal = chart.some((d) => d.anthropic !== undefined)
-  const outside = ent?.spend ? Math.max(0, ent.spend.used_usd - t.billed_mtd) : null
+  const billedSpend = ent?.spend && !ent.spend.estimate ? ent.spend : null
+  const outside = billedSpend ? Math.max(0, billedSpend.used_usd - t.billed_mtd) : null
   const since = data.ledger_since_utc
     ? new Date(data.ledger_since_utc).toLocaleString('en-US', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })
     : null
@@ -309,7 +339,7 @@ function SpendSection() {
         they cost nothing extra. Hermes ran on Enterprise until the ledger started{since ? ` (${since})` : ''}, so earlier days count as
         billed.{' '}
         {proj &&
-          `Projection: ${usd(ent?.spend ? ent.spend.used_usd : t.billed_mtd)} so far plus ${usd(proj.rate)}/day (${proj.basis}) for the rest of the month.`}{' '}
+          `Projection: ${usd(billedSpend ? billedSpend.used_usd : t.billed_mtd)} so far plus ${usd(proj.rate)}/day (${proj.basis}) for the rest of the month.`}{' '}
         Hermes list-price total, both accounts: {usd(t.today)} today, {usd(t.d7)} last 7 days.
       </Note>
       <div className="infra-grid">
@@ -319,9 +349,11 @@ function SpendSection() {
           <Note>
             {hasReal
               ? 'The amber line is the real Enterprise charge per day from Anthropic (all usage on the seat, not just Hermes).'
-              : `Real per-day Enterprise charges from Anthropic start plotting after a full day of samples${
-                  ent?.spend_history?.since_utc ? ` (sampling since ${relTime(ent.spend_history.since_utc)})` : ''
-                }.`}
+              : ent?.spend?.estimate
+                ? 'Anthropic reports no billed spend to a setup token, so there is no real per-day line. The bars are the Hermes estimate.'
+                : `Real per-day Enterprise charges from Anthropic start plotting after a full day of samples${
+                    ent?.spend_history?.since_utc ? ` (sampling since ${relTime(ent.spend_history.since_utc)})` : ''
+                  }.`}
           </Note>
         </Card>
         <MonthlyChartCard />

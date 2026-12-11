@@ -88,6 +88,17 @@ export function limitLevel(l: AccountLimit): Level {
   return l.percent >= 70 ? 'warn' : 'good'
 }
 
+/** Team seats in pool order. Enterprise is never one of them, it is the last resort behind all of them. */
+export function teamSeats(accounts: LlmAccount[] | undefined): LlmAccount[] {
+  return (accounts ?? []).filter((a) => a.kind === 'claude_team').sort((a, b) => a.priority - b.priority)
+}
+
+/** The Team seat in use now, else the first one with room, else the first. */
+export function servingTeam(accounts: LlmAccount[] | undefined): LlmAccount | undefined {
+  const seats = teamSeats(accounts)
+  return seats.find((a) => a.routing) ?? seats.find((a) => !a.cooling_down) ?? seats[0]
+}
+
 /** The limit closest to blocking us decides the account tone. */
 export function teamHeadroom(a: LlmAccount): AccountLimit | undefined {
   return [...a.limits].sort((x, y) => y.percent - x.percent)[0]
@@ -119,11 +130,13 @@ export function enterpriseProjection(spend: Spend | null | undefined, ent: LlmAc
   const hist = ent?.spend_history
   const real = hist?.rate_per_day != null
   const rate = real ? (hist?.rate_per_day as number) : spend.totals.billed_rate_per_day
-  const base = ent?.spend ? ent.spend.used_usd : spend.totals.billed_mtd
+  // An estimate is the Hermes ledger again, never the provider's bill, so it is not a real base.
+  const billed = ent?.spend && !ent.spend.estimate ? ent.spend : null
+  const base = billed ? billed.used_usd : spend.totals.billed_mtd
   const basis = real
     ? `Anthropic burn over the last ${hist?.rate_basis_days} days`
     : `Hermes fallback burn since the Team switch (${spend.rate_basis_days} days)`
-  return { value: base + rate * daysLeftInMonth(), rate, basis, real: !!ent?.spend }
+  return { value: base + rate * daysLeftInMonth(), rate, basis, real: !!billed }
 }
 
 /** A clock that ticks every second while active (live durations). */
