@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-11 (v2.104.0, backlog curation: workstream matching, group and workstream commands, pending and duplicate candidates)
+
+- Added: `server/modules/eng_curate.py` scores a new finding against each open workstream as a whole (its text plus its members' titles and body starts, floor 0.19, lead 1.25, shared references capped at 0.05) when no single entry matches. `add` appends to a clear winner of the same kind and bucket and the scheduled `run` folds into it, both undoable as before.
+- Added: the commands `workstream` (write a workstream that lists and folds at least two members), `group` (fold into an existing one), `pending` (open single entries with workstream and sibling hints, a shortlist of up to 25 duplicate pairs, workstreams over 15 members and a wake verdict, writes nothing) and `mark` (record what the session has seen). `similar` also names a matching workstream. A bad member answers a JSON error and exit 2.
+- Added: `run` stores the open count per bucket and `summary` returns it as `counts`.
+- Added: 27 tests in `server/modules/eng_curate_test.py` (workstream document, routing, no routing on shared references alone, never across buckets, group and workstream refusals, the wake rules, hints, duplicate pairs, oversized workstreams), 47 pass with `eng_backlog_test.py`. Not checked: the page, a live backlog.
+- Adoption risk: low. A consumer with no workstream entry sees no change, and nothing new is applied without a command except the fold of a clear workstream match, which the scheduled pass already did for single entries. The page hints and the wake gate are separate pull requests.
+
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
 - Changed: archiving or restoring a plan whose name was already taken at the destination failed with "Rename one of them first", and the page gave no way to act on it. `server/modules/plans.py` now raises a `Collision` (a `Conflict`, still 409) whose body carries both copies and a free `keep_both_to` name, and `POST /api/plans/archive` and `/restore` accept `on_conflict` of `replace` or `keep_both`. Replace moves the copy it replaces to the trash first, so nothing is lost. Any other value is 403. The Plans page shows the two copies side by side and offers Keep both or Replace.
