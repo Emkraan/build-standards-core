@@ -1850,7 +1850,7 @@ record of where each is in core, checked against the code in v2.22.0.
 
 Two items are layout choices and not defects, 1 and 2. Two things are left out of core on purpose. A Stop action on a
 running build is a side effect with no existing route and needs its own design under `standards/automation-safety.md`.
-`POST /api/automation/approve` is a consumer contract about what approving an automation table row means.
+`POST /api/automation/approve` is a consumer contract about what approving an automation table row means: the route is in the core since 12.115, and what a row's Approve does stays the consumer's handler.
 
 ### 12.68 The active builds feed (provider slot, read only)
 
@@ -2393,6 +2393,17 @@ Operator decision, 2026-12-02: build the remaining LAN login in the core, as the
 - **Password.** `python3 server/lan_access.py set-password [user]` reads a hidden prompt, prints nothing secret and signs every device out. Files default to `~/.opscenter/` and are set by `OPSCENTER_LAN_LOGIN_FILE` and `OPSCENTER_LAN_STATE_FILE`.
 - **Not here.** The https edge, the certificate authority and the trust page (rules 3 and 4) stay the consumer's, so `OPSCENTER_LAN_HTTPS` is a statement by the consumer that its listener is served over https.
 
+### 12.115 The automation approve route (parity item 1)
+
+The Action Center card of an automation (`automation_actions.py`, key prefix `auto-`) can carry buttons (`actions`) or one Approve step (`approve`). The app already posted both to `POST /api/automation/approve` (`apiAutomationApprove` in `lib/data.ts`), and the core had no route behind it, so a click answered 404. `server/modules/automation_approve.py` is that route.
+
+- **Body.** `{key, fp?, kind?, cells?}`. `key` must start with `auto-`. `kind` names a button, no `kind` means the Approve block. `cells` must be a map of text or the answer is 400.
+- **The stored card decides.** The handler reads the card from the store and the client only names it. A closed card, or a button the card does not carry, answers 409 and writes nothing. Run ids and attempts for the built-in buttons come from the stored button, never from the body.
+- **Built in.** `image-rerun` and `image-close` go to `image_watch.act`, which re-reads the live run and refuses a moved or active run with 409. Nothing runs on a timer.
+- **Slot.** Every other kind goes to the optional provider `OPSCENTER_AUTOMATION_PROVIDER` (`path/to/file.py:ClassName`) method `handle(kind, card, button, payload) -> (status, body) | None`. With no provider the route is still there and answers 400 `unsupported approve handler` for a kind it does not know, never a 5xx. `None` from the provider means the same.
+- **Handled.** On a 200 whose body has `resolve` true (and always for a built-in button), the board item named by `fp` is marked handled through the handled store with `via` `automation-approve` and the summary. A failure marks nothing.
+- **Acting rules.** A handler that writes outward owns its dry run and typed confirm (`standards/automation-safety.md`). The route adds the Origin check (it is a POST), the stored card check and the status pass through, and fails closed on an unknown kind.
+
 ### 12.71 Two test rules: wait for transitions, and run a class alone
 
 Two defects in the core's own tests showed up while building 12.70. Neither was a product bug, and each is now a rule the tests enforce.
@@ -2412,7 +2423,7 @@ The issue body lists items 1 to 24. A follow-up comment on it adds 25 to 28, and
 | 27 Knowledge | In core | Proposals has the publish mode switch (`components/PublishMode.tsx`). Doc coverage is the registry of what runs, joined with the daily audit, with a tier, a responsible and accountable owner per row (`owner_r` and `owner_a`), gap counts by priority and a filter. Docs drift is report only. History has Page history and Revert to previous version |
 | 28 scope sub-lines | Closed in v2.23.0 | Every core page draws a `HubHeader` with a subtitle, which is its scope line, and the Action Center tab body sits under the Action hub header. v2.21.0 added the line to the four pages that had none. `tests/scopeLines.test.mjs` now reads every page file that draws a header and fails by name when one has no subtitle or a literal line is too short or holds a semicolon or an em dash |
 
-The Stop action and `POST /api/automation/approve` stay out of the core for the reasons in 12.68 and 12.67.
+The Stop action stays out of the core for the reasons in 12.68 and 12.67. `POST /api/automation/approve` is in the core as the route only (12.115), with no handler of its own beyond the two image build buttons.
 
 ### 12.66 The sprint trend and the closed sprint view
 
