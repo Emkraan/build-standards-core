@@ -267,7 +267,7 @@ def synth_stale(generated, now_utc=None, sch=None):
 
 def monitor_health(now_utc=None):
     """Last run time of each monitor named in OPSCENTER_MONITORS ([{"name", "path"}]). A monitor state writes its
-    last run under "updated"; the legacy keys are read as a fallback. With OPSCENTER_SCHEDULE set each carries
+    last run under "updated", and the legacy keys are read as a fallback. With OPSCENTER_SCHEDULE set each carries
     `lapsed` (monitor_lapsed). With none the answer is the name and the time only."""
     sch = schedule()
     try:

@@ -1312,7 +1312,7 @@ Plug-ins, each a python file named by an environment variable, each optional (ab
 
 The bundle step writes to `OPSCENTER_BUNDLE_OUT` (default `<state>/public-data`), copies the datasets named in
 `OPSCENTER_BUNDLE_DATASETS` through, reads monitor files from `OPSCENTER_MONITORS`, and stamps the refresh time in
-`OPSCENTER_TZ`. The design's direction is live reads with no bundle (2.4); this is the step a consumer still on a bundle runs. The schedule, freeze sync and lock settings are in 12.117.
+`OPSCENTER_TZ`. The design's direction is live reads with no bundle (2.4), and this is the step a consumer still on a bundle runs. The schedule, freeze sync and lock settings are in 12.117.
 
 Differences from the running code, marked honestly: the running collector had Teams, Slack, Jira and a named owner in
 its adapters. They are generic here (`chat_feeds`, `tracker`, `owner_name`), so the source ids are `chat.*`, `tracker.assigned`
