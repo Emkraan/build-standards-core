@@ -44,6 +44,9 @@ class P:
 """
 
 
+MODULES = ("stores", "automation_actions", "image_watch", "automation_approve", "optional_provider")
+
+
 class ApproveTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -54,6 +57,9 @@ class ApproveTest(unittest.TestCase):
         (root / "provider.py").write_text(PROVIDER)
         self.calls = root / "calls.txt"
         self._env = dict(os.environ)
+        # The modules are re-imported against this scratch tree, so the originals are put back in tearDown and no other
+        # test in the same process is left holding a deleted folder.
+        self._mods = {m: sys.modules.get(m) for m in MODULES}
         os.environ.update(
             {
                 "OPSCENTER_ROOT": str(root),
@@ -65,13 +71,18 @@ class ApproveTest(unittest.TestCase):
         )
         os.environ.pop("OPSCENTER_AUTOMATION_PROVIDER", None)
         self.root = root
-        for name in ("stores", "automation_actions", "image_watch", "automation_approve"):
+        for name in MODULES:
             sys.modules.pop(name, None)
         self.aa = importlib.import_module("automation_actions")
         self.stores = importlib.import_module("stores")
         self.m = importlib.import_module("automation_approve")
 
     def tearDown(self):
+        for name, mod in self._mods.items():
+            if mod is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = mod
         os.environ.clear()
         os.environ.update(self._env)
         self.tmp.cleanup()
