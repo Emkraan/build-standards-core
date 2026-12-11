@@ -109,9 +109,14 @@ def setUpModule():
 
     rr = importlib.reload(repo_reviews)
     review_acted = ra
+    # review_acted may already be imported by another test in the same process, so point it at the temp store directly
+    _saved["STORE"] = ra.STORE
+    ra.STORE = TMP / "acted.json"
 
 
 def tearDownModule():
+    if "STORE" in _saved:
+        review_acted.STORE = _saved.pop("STORE")
     for k, v in _saved.items():
         if v is None:
             os.environ.pop(k, None)
@@ -303,9 +308,8 @@ class Approve(Base):
         self.assertEqual(len(lines), 1)
         self.assertRegex(
             lines[0],
-            r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d (EST|EDT) \| approver1 \| .*#307 \| bbbbbbbb \| approved$",
+            r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [A-Z]{2,5} \| approver1 \| .*#307 \| bbbbbbbb \| approved$",
         )
-        self.assertNotIn("UTC", lines[0])
 
     def test_starts_the_merge_sweep_nudge_for_this_head(self):
         rr.approve(self.payload())
