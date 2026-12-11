@@ -22,6 +22,7 @@ import type { PlatformBreakdown, PlatformMyPr, PlatformNeed, PlatformPlan, Platf
 import {
   postPlatformAcceptRisk,
   postPlatformApproveMerge,
+  postPlatformMarkReady,
   postPlatformDecision,
   postPlatformRemoveHoldLabel,
   postPlatformResolveThread,
@@ -685,6 +686,50 @@ function MyPrRow({ p }: { p: PlatformMyPr }) {
       setBusy(false)
     }
   }
+  // My click on Mark ready for review for a parked draft of mine. The server re-reads the PR live and refuses unless it
+  // is open, still a draft, mine and at this head. It runs the lane's own ready step and merges nothing.
+  const markReady = async () => {
+    const ok = await ask({
+      ...confirmText(
+        `Mark PR #${p.pr} ready for review at ${p.head_sha.slice(0, 8)}?\n\n` +
+          (hold?.ready_says ||
+            'This click only marks the draft ready for review. It does not merge anything. The own-PR lane merges it once every check is green.') +
+          (hold?.parked === 'gate' ? '\n\nIts gate is not met yet. This click skips the wait.' : ''),
+      ),
+      confirmLabel: 'Mark ready for review',
+      danger: true,
+    })
+    if (!ok) return
+    setBusy(true)
+    setMsg(null)
+    try {
+      const r = await postPlatformMarkReady(p.pr, p.head_sha)
+      // The card flips at once. The server keeps the draft flag off until the code host agrees.
+      mutate((d) => ({
+        ...d,
+        my_prs: (d.my_prs || []).map((x) =>
+          x.pr === p.pr
+            ? {
+                ...x,
+                draft: false,
+                hold: {
+                  kind: 'waiting',
+                  marked_ready: true,
+                  summary: 'Marked ready. The lane takes it from here.',
+                  next: 'The own-PR lane re-reads it within 3 minutes. The review and the plan checks run on the ready PR, and it merges once everything is green.',
+                },
+              }
+            : x,
+        ),
+      }))
+      toast('success', `PR #${p.pr}: ${r.done.join(', ')}`)
+      setTimeout(reload, 1500)
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
   const lh = hold?.label_hold
   // my click on Remove hold label. The confirm says what stands once it is gone.
   const removeHold = async () => {
@@ -875,6 +920,11 @@ function MyPrRow({ p }: { p: PlatformMyPr }) {
           {!working && hold?.kind === 'policy' && (
             <Button size="sm" variant={dep ? 'secondary' : 'primary'} loading={busy} disabled={!confirmOk} onClick={approve}>
               {busy ? 'Working...' : dep ? 'Approve anyway' : 'Approve and merge'}
+            </Button>
+          )}
+          {!working && p.draft && hold?.can_mark_ready && (
+            <Button size="sm" variant={hold.parked === 'nogate' ? 'primary' : 'secondary'} loading={busy} onClick={markReady}>
+              {busy ? 'Working...' : 'Mark ready for review'}
             </Button>
           )}
           {!working && !decision && p.can_accept_risk && (
@@ -1099,6 +1149,10 @@ function InProgressLoop() {
 const approvedLabel = (p: PlatformShipped) =>
   p.approved_by === 'github_user' ? 'approved by me' : p.approved_by === 'auto-merge' ? 'my PR, auto-merged' : 'auto-approved'
 
+const LIVE_LABEL = { live: 'live', not_yet: 'not yet live', unchecked: 'could not check' } as const
+const LIVE_TONE = { live: 'good', not_yet: 'warn', unchecked: 'neutral' } as const
+const liveLabel = (p: PlatformShipped) => (p.live ? LIVE_LABEL[p.live.state] : '')
+
 const SHIPPED_COLS: TableColumn<PlatformShipped>[] = [
   { key: 'pr', header: 'PR', value: (p) => p.pr, render: (p) => <PrRef href={p.url}>#{p.pr}</PrRef>, width: '84px' },
   { key: 'title', header: 'Title', value: (p) => p.title, render: (p) => <span className="rh-cell-title">{p.title}</span> },
@@ -1108,6 +1162,18 @@ const SHIPPED_COLS: TableColumn<PlatformShipped>[] = [
     value: (p) => p.status,
     render: (p) => <Tag tone={p.status === 'merged' ? 'good' : 'info'}>{p.status}</Tag>,
     width: '110px',
+  },
+  {
+    key: 'live',
+    header: 'Live',
+    value: liveLabel,
+    render: (p) =>
+      p.live ? (
+        <span title={`${p.live.apps.join(', ')}: ${p.live.detail ?? ''}`}>
+          <Tag tone={LIVE_TONE[p.live.state]}>{LIVE_LABEL[p.live.state]}</Tag>
+        </span>
+      ) : null,
+    width: '130px',
   },
   { key: 'approved', header: 'Approval', value: approvedLabel, render: (p) => <Tag>{approvedLabel(p)}</Tag>, width: '170px' },
   { key: 'author', header: 'Author', value: (p) => p.author, width: '130px' },

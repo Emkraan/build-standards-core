@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-11 (v2.110.0, platform reviews page: Mark ready for review button and the Live column on Recently shipped)
+
+- Added: on My PRs, a parked draft whose hold carries `can_mark_ready` shows `Mark ready for review`. The confirm shows what the server said a merge would apply (`ready_says`) and, for a draft whose gate is not met, that the click skips the wait. The card flips to the marked ready state at once and the server keeps it there until the code host agrees.
+- Added: a Live column on Recently shipped (live, not yet live, could not check), with the apps and the lane's detail in the tooltip. Empty when the lane has no verdict.
+- Adoption risk: none on its own. The button only appears when the server sends `can_mark_ready`, which needs the mark-ready change (`POST /api/platform-reviews/mark-ready`) to be merged first.
+
 ## 2026-12-11 (v2.100.0, app: the ds layer binds the kit hub page parts to the app)
 
 - Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
