@@ -732,7 +732,9 @@ class PlansTest(unittest.TestCase):
 
     def _handed(self, count):
         self.gate = Path(self.tmp.name) / "gate.json"
-        self.gate.write_text(json.dumps({"handed": {"synthetic": {"fp": "x", "at": 1.0, "count": count}}}))
+        self.gate.write_text(
+            json.dumps({"handed": {"synthetic": {"fp": "x", "at": 1.0, "count": count}}})
+        )
         os.environ["PLANS_GATE_STATE"] = str(self.gate)
         self.addCleanup(os.environ.pop, "PLANS_GATE_STATE", None)
 
@@ -836,7 +838,9 @@ class PlansTest(unittest.TestCase):
     def test_a_placeholder_tracker_counts_as_stale(self):
         self.write(
             "projects/synthetic/tracker.md",
-            TRACKER.replace("A synthetic project.", "Created from untracked work on PRJ-101. Reconcile."),
+            TRACKER.replace(
+                "A synthetic project.", "Created from untracked work on PRJ-101. Reconcile."
+            ),
         )
         self._handed(2)
         r = self._review()

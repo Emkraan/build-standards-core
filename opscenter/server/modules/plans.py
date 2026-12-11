@@ -1083,15 +1083,24 @@ def _review_flags(projects):
         ts = t.get("ticket_status") or {}
         prog = t.get("progress") or {}
         open_steps = max(0, int(prog.get("total", 0)) - int(prog.get("done", 0)))
-        closed_out = bool(t["tickets"]) and len(ts) == len(t["tickets"]) and all(v["done"] for v in ts.values())
-        quiet = int((now - dt.datetime.fromisoformat(t["mtime"].replace("Z", "+00:00")).timestamp()) // 86400)
+        closed_out = (
+            bool(t["tickets"])
+            and len(ts) == len(t["tickets"])
+            and all(v["done"] for v in ts.values())
+        )
+        quiet = int(
+            (now - dt.datetime.fromisoformat(t["mtime"].replace("Z", "+00:00")).timestamp())
+            // 86400
+        )
         fresh = p.get("freshness") or {}
         behind = fresh.get("state") == "ok" and bool(fresh.get("behind"))
         skeleton = str(t.get("summary") or "").startswith(SKELETON_PREFIX)
         quiet_days = quiet if quiet >= QUIET_DAYS else 0
         reasons = []
         if closed_out:
-            reasons.append(f"Every ticket is Closed and {open_steps} step{'s' if open_steps != 1 else ''} still open")
+            reasons.append(
+                f"Every ticket is Closed and {open_steps} step{'s' if open_steps != 1 else ''} still open"
+            )
         if behind:
             reasons.append("Work landed after the last write")
         if quiet_days:
