@@ -437,6 +437,30 @@ class Routes(unittest.TestCase):
             self.js("POST", "/api/plans/create", {"key": "nonsense", "slug": "x"})[0], 400
         )
 
+    def test_follow_up_starts_one_session_for_the_tracker_and_a_second_press_returns_it(self):
+        plans = sys.modules["plans"]
+        root = Path(str(plans.PLANS))
+        (root / "projects/synthetic").mkdir(parents=True)
+        (root / "projects/synthetic/tracker.md").write_text(
+            "---\ntitle: Synthetic\ntype: tracker\nstatus: active\nupdated: 2026-10-20\n---\n## Next steps\n- [ ] one\n",
+            encoding="utf-8",
+        )
+        fake = self.d / "fake_rt.py"
+        fake.write_text(
+            "import json, sys\nif sys.argv[1] == 'start':\n    a = json.loads(sys.argv[2])\n"
+            "    print(json.dumps({'session_id': 's-' + a['fp'], 'pid': 7, 'prompt_has_steps': 'Open steps (1)' in a['prompt']}))\n"
+            "else:\n    print('{}')\n"
+        )
+        os.environ["OPSCENTER_RUNTIME_CMD"] = json.dumps([sys.executable, str(fake)])
+        s, body = self.js("POST", "/api/plans/follow-up", {"slug": "synthetic"})
+        self.assertEqual(
+            (s, body["fp"], body["session_id"], body["live"]),
+            (200, "plan-synthetic", "s-plan-synthetic", True),
+        )
+        s, again = self.js("POST", "/api/plans/follow-up", {"slug": "synthetic"})
+        self.assertEqual((s, again["session_id"]), (200, "s-plan-synthetic"))
+        self.assertEqual(self.js("POST", "/api/plans/follow-up", {"slug": "nope"})[0], 404)
+
     def test_the_plans_write_routes_answer_a_taken_name_with_both_copies(self):
         plans = sys.modules["plans"]
         root = Path(str(plans.PLANS))
@@ -544,6 +568,7 @@ class Routes(unittest.TestCase):
             ("/api/pr/discuss", {"repo": "o/r", "pr": 1}),
             ("/api/eng-backlog/tackle", {"uid": "x"}),
             ("/api/doc-coverage/tackle", {"id": "x"}),
+            ("/api/plans/follow-up", {"slug": "x"}),
         ):
             s, body = self.js("POST", path, payload)
             self.assertEqual((s, body["error"]), (501, "no runtime configured"), path)
