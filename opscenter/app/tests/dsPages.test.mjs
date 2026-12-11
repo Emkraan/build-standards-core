@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8')
-const MIGRATED = ['Alerts', 'NeedsMe', 'ActionRouting']
+const MIGRATED = ['Alerts', 'NeedsMe']
 
 test('a migrated page imports its surfaces from the ds layer and no longer uses Card or CardHead', () => {
   for (const page of MIGRATED) {

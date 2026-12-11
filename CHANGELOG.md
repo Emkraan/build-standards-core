@@ -1,13 +1,13 @@
 # Changelog
 
-## 2026-12-11 (v2.101.0, app: Alerts, Tickets that need my call and Routing move onto the ds layer)
+## 2026-12-11 (v2.101.0, app: Alerts and Tickets that need my call move onto the ds layer)
 
-- Changed: the Alerts, Tickets that need my call (`NeedsMe`) and Routing (`ActionRouting`) tabs draw with the ds parts. A card with a head becomes a `Section` over a `Panel`, the stat row is `StatRow` with `StatTile` children (a nonzero count takes its state tone, a zero stays muted), an alert kind is a `StatusPill` word (`failing`, `needs me`, `active`) so its colour comes from the one table, and a view switch count is a `Badge` instead of text in the label.
-- Changed: Routing and the open ticket list show their tables as cards on a phone (`mobile="cards"`), and Routing shows 25 rows of the considered and routed away lists with a `Show N more` button instead of hundreds. The outcome column is a short pill with the reason as wrapping text beside it. The loading state is a table skeleton.
+- Changed: the Alerts and Tickets that need my call (`NeedsMe`) tabs draw with the ds parts. A card with a head becomes a `Section` over a `Panel`, the stat row is `StatRow` with `StatTile` children (a nonzero count takes its state tone, a zero stays muted), an alert kind is a `StatusPill` word (`failing`, `needs me`, `active`) so its colour comes from the one table, and a view switch count is a `Badge` instead of text in the label.
+- Changed: the open ticket list shows its table as cards on a phone (`mobile="cards"`).
 - Changed: a disabled action says why (`disabledReason`) instead of going grey. The ticket tab no longer repeats the header purpose line above its stat row.
 - Added: `tests/dsPages.test.mjs` (4 tests: a migrated page imports from the ds layer and uses no kit card, every table of a migrated page falls to cards, the alert kinds are status words, the tiles are children of one `StatRow`). `tests/pageChrome.test.mjs` accepts a tile label as a prop. Later batches add their pages to the list in `dsPages.test.mjs`.
 - Docs: DESIGN 12.131 records the batch, what the core kept and what it took.
-- Stacked on the ds layer change (v2.100.0). Adoption risk: low, no server, route or setting change and every label and route is the same. Verified: tsc, app tests 233 of 233, axe over the shell and over the three tabs in both themes with no critical or serious finding, 390 px screenshots of the three tabs in both themes with no horizontal overflow. Bundle: entry chunk 62.8 to 64.3 KB gzip, first load 153.7 to 155.3 KB (budgets 70 and 160). The ticket tab on state is `not checked: needs the tracker slot on`, its off state was captured.
+- The Routing tab is not in this batch, its paging and wrapped reason are in another open change and it moves after that merges. Stacked on the ds layer change (v2.100.0). Adoption risk: low, no server, route or setting change and every label and route is the same. Verified: tsc, app tests 233 of 233, axe over the shell and over the two tabs in both themes with no critical or serious finding, 390 px screenshots of the two tabs in both themes with no horizontal overflow. Bundle: entry chunk 62.8 to 64.1 KB gzip, first load 153.7 to 155.0 KB (budgets 70 and 160). The ticket tab on state is `not checked: needs the tracker slot on`, its off state was captured.
 
 ## 2026-12-11 (v2.100.0, app: the ds layer binds the kit hub page parts to the app)
 
