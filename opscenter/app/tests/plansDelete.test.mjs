@@ -250,3 +250,37 @@ test('Delete needs the typed slug, lands in Recently deleted, and Undo brings it
     assert.deepEqual(state.live.map((p) => p.slug).sort(), ['shared-build', 'spare-plan'])
   })
 })
+
+test('review pills, the wrap up strip, the document cap and the long summary show on the Plans page', { skip, timeout: 60000 }, async () => {
+  const state = fresh()
+  const trackerOf = (slug, extra) => ({
+    ...front(`projects/${slug}`, slug, { name: 'tracker.md', type: 'tracker', type_label: 'Tracker', status: 'active', summary: 'Short.', progress: { done: 1, total: 3 } }),
+    ...extra,
+  })
+  const doc = (slug, n) => front(`projects/${slug}`, `Doc ${n}`, { id: `projects/${slug}/doc-${n}.md`, name: `doc-${n}.md` })
+  state.live = [
+    project('projects/stuck-one', 'Stuck one', { tracker: trackerOf('stuck-one'), review: { closed_out: true, open_steps: 2, quiet_days: 0, wrap_up: false, stuck: { handoffs: 2, reasons: ['Work landed after the last write'] }, waiting: null } }),
+    project('projects/waiting-one', 'Waiting one', { tracker: trackerOf('waiting-one'), review: { closed_out: true, open_steps: 2, quiet_days: 0, wrap_up: false, stuck: null, waiting: { handoffs: 2, reasons: [], open_steps: 2 } } }),
+    project('projects/wrap-one', 'Wrap one', { tracker: trackerOf('wrap-one', { wrap_steps: ['Update the runbook'] }), review: { closed_out: false, open_steps: 1, quiet_days: 0, wrap_up: true, stuck: null, waiting: null } }),
+    project('projects/long-one', 'Long one', {
+      tracker: trackerOf('long-one', { summary: 'Long summary. '.repeat(40) }),
+      docs: [1, 2, 3, 4, 5].map((n) => doc('long-one', n)),
+      review: { closed_out: false, open_steps: 2, quiet_days: 9, wrap_up: false, stuck: null, waiting: null },
+    }),
+  ]
+  state.archived = []
+  await withApp(state, async (s) => {
+    await s.waitFor(`(document.body?.innerText || '').includes('Long one')`, 'the Plans cards')
+    const text = (await s.evaluate('document.body.innerText')).replace(/Built, waiting on docs and ticket close/i, 'Built, waiting on docs and ticket close')
+    for (const want of ['Stuck', 'Waiting', 'Quiet 9 days', 'Built, waiting on docs and ticket close', 'Wrapping up', 'Update the runbook', '2 more'])
+      assert.ok(text.includes(want), `the page shows ${want}`)
+    const grid = await s.evaluate(`[...document.querySelectorAll('.pl-grid')].map((g) => g.innerText).join(' ')`)
+    assert.ok(!grid.includes('Wrap one'), 'the wrap up build left the active grid')
+    assert.ok(!text.includes('Doc 4'), 'only three documents show')
+    await clickIn(s, '/^2 more$/')
+    await s.waitFor(`(document.body?.innerText || '').includes('Doc 5')`, 'the rest of the documents')
+    assert.ok(await s.evaluate(`!!document.querySelector('.pl-summary[data-clamped]')`), 'the long summary is clamped')
+    await clickIn(s, '/^Show more$/')
+    await s.waitFor(`!document.querySelector('.pl-summary[data-clamped]')`, 'the summary opening')
+  })
+})
