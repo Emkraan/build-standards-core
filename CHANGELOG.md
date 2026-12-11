@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-11 (v2.105.0, gates: a wake gate for the backlog grouping session)
+
+- Added: `opscenter/gates/backlog_group_gate.py` runs `eng_curate.py pending` and wakes a model only when its `wake` verdict is true (3 new open single entries, or 1 once the last pass is 48 hours old, or an oversized workstream that grew). Quiet ticks cost no model run. The candidate list goes to `<GATE_STATE_DIR>/backlog-group-pending.json` and the wake text names the new ids.
+- Added: a failing tool or output without a `wake` field stays silent for three runs and then wakes once a day with the error, the same back-off as the other gates. `BACKLOG_GROUP_TOOL` overrides the script path.
+- Added: 5 tests in `gates/backlog_group_gate_test.py` (quiet, wake with the file, the third failure, no verdict, streak reset) and a row in `gates/README.md`.
+- Remaining: the `pending` command itself is in the curation pull request, so this gate wakes only once that is merged.
+- Adoption risk: low. Nothing runs until a consumer creates the scheduled job behind it.
+
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
 - Changed: archiving or restoring a plan whose name was already taken at the destination failed with "Rename one of them first", and the page gave no way to act on it. `server/modules/plans.py` now raises a `Collision` (a `Conflict`, still 409) whose body carries both copies and a free `keep_both_to` name, and `POST /api/plans/archive` and `/restore` accept `on_conflict` of `replace` or `keep_both`. Replace moves the copy it replaces to the trash first, so nothing is lost. Any other value is 403. The Plans page shows the two copies side by side and offers Keep both or Replace.
