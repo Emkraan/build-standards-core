@@ -2393,6 +2393,21 @@ Operator decision, 2026-12-02: build the remaining LAN login in the core, as the
 - **Password.** `python3 server/lan_access.py set-password [user]` reads a hidden prompt, prints nothing secret and signs every device out. Files default to `~/.opscenter/` and are set by `OPSCENTER_LAN_LOGIN_FILE` and `OPSCENTER_LAN_STATE_FILE`.
 - **Not here.** The https edge, the certificate authority and the trust page (rules 3 and 4) stay the consumer's, so `OPSCENTER_LAN_HTTPS` is a statement by the consumer that its listener is served over https.
 
+### 12.116 The shared code host read cache (parity item 10)
+
+`server/modules/gh_cache.py` is the one place a module reads code host REST data through, so every cron, gate and the server on a host stay under one token budget. It is a library: nothing in the core calls it yet, a module or a consumer opts in by importing it, and a host that never does reads, writes and holds nothing.
+
+- **Conditional reads.** `conditional_get(path)` and `paginated_get(path)` run `gh api -i` with `If-None-Match`. A 304 replays the kept body and is not charged against the hourly limit. Each page of a list has its own validator (a new comment changes only the last page). A full last page with no next link is read without a validator, because a 304 would hide a page that appeared with the next item.
+- **Immutable reads.** `immutable_get(key, fetch)` runs `fetch()` once per key (the jobs of a completed run, keyed by run id and attempt) and keeps the value in memory and on disk. A failed fetch is never kept.
+- **Fail closed.** A non-200 that is not a replayable 304, an unreadable body and a gh process that cannot run raise. An error never replaces the kept body and never reads as an empty list. An answer with no Etag drops the entry. The error class is the caller's (`error=`), with `status` and `rate_limited` set, and `GhCacheError` when none is passed.
+- **Rate limit hold.** A 403 or 429 that says rate limit starts a hold until `Retry-After`, or the reset time when the remaining count is 0, else 60 seconds (clamped 30 to 3700). While it lasts no gh process starts and the failure is never cached. `allow_stale=True` keeps serving the last good value. The hold is written to `hold.json`, so a restart honours it.
+- **Writes.** `fresh=True` sends no validator, so a decision or the proof of a write never rests on a replayed value.
+- **Disk.** Off until `configure(dir)` or `configure_default()` is called. The default folder is `cache/gh-cache` under `OPSCENTER_ROOT`, `GH_CACHE_DIR` moves it and `off` disables it. One file per entry, mode 0600 in a 0700 folder, written atomically, pruned by age (1 day, 14 days for immutable) and by count (600, 3000), 4 MB per body, 48 MB of text per kind in memory.
+- **The binary.** `GH_CACHE_GH_BIN`, else `GH_BIN` (the one `ghview.py` reads), else `gh` on the path.
+- **Shared readers.** `issue_comment_lines`, `pr_file_names` and `pr_commit_shas` are the one reader of each shape. `bind(fn, gh_bin, error)` marks a module's own gh helper so a shared reader called with it reads through the cache and a test that swaps the helper for a fake still gets the fake.
+- **Test kit.** `gh_cache_testkit.py` is a fake `gh api -i` (status line, Etag, Link, 304 on a matching validator, queued outages and rate limits). Assign an instance to `gh_cache._run`. `FakeGh.charged()` counts every answer except a 304. Nothing reaches the code host.
+- **Not covered.** Existing readers (`ghview.py`, the review lanes) still call gh directly. Moving each to the shared readers is a separate change per module.
+
 ### 12.71 Two test rules: wait for transitions, and run a class alone
 
 Two defects in the core's own tests showed up while building 12.70. Neither was a product bug, and each is now a rule the tests enforce.

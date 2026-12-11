@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-11 (v2.92.0, opscenter: a shared read through cache for code host reads)
+
+- Added: `server/modules/gh_cache.py`, one place a module reads code host REST data through so every cron, gate and the server on a host stay under one hourly budget. `conditional_get` and `paginated_get` send `If-None-Match` and replay the kept body on a 304, which is not charged. `immutable_get` keeps data that cannot change (the jobs of a completed run). A rate limit starts a hold that no gh process breaks and that a restart honours. Errors fail closed and never read as an empty list, and `fresh=True` skips the validator for the read that proves a write. Reads of one path from several threads share one gh call.
+- Added: `server/modules/gh_cache_testkit.py`, a fake `gh api -i` for tests of this module and of any module that reads through it, and 79 tests in `server/modules/gh_cache_test.py`. 5 of them are new for the core and cover the defaults: no binary path baked in, the folder under the ops center root, nothing written while no folder is configured, the folder variable and `off`.
+- Added: settings `GH_CACHE_DIR`, `GH_CACHE_GH_BIN` (SETTINGS.md regenerated). DESIGN 12.116 and the modules README describe the module.
+- Found on a real consumer: one server refresh re-read the same pull request comments, files and commits every time and spent the hourly budget. With the cache, an unchanged refresh costs no charged call.
+- Adoption risk: low. Nothing in the core calls the module yet and it writes nothing until a folder is configured. A consumer opts in per module.
+
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
 - Changed: archiving or restoring a plan whose name was already taken at the destination failed with "Rename one of them first", and the page gave no way to act on it. `server/modules/plans.py` now raises a `Collision` (a `Conflict`, still 409) whose body carries both copies and a free `keep_both_to` name, and `POST /api/plans/archive` and `/restore` accept `on_conflict` of `replace` or `keep_both`. Replace moves the copy it replaces to the trash first, so nothing is lost. Any other value is 403. The Plans page shows the two copies side by side and offers Keep both or Replace.
