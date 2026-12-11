@@ -346,7 +346,7 @@ def runner_tones(fleet, now=None):
                         t = t.replace(tzinfo=dt.timezone.utc)
                     ref = now or dt.datetime.now(dt.timezone.utc)
                     if (ref - t).total_seconds() / 3600 > _threshold(
-                        "INFRA_BACKUP_WARN_AFTER_H", 30.0
+                        os.environ.get("INFRA_BACKUP_WARN_AFTER_H", ""), 30.0
                     ):
                         backup = "warning"
                 except ValueError:
