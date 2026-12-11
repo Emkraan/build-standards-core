@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-11 (v2.101.0, reviews: a quiet line for an empty Needs me list)
+
+- Added: `QuietLine` in `pages/reviews/parts.tsx` and its `.rh-quiet` style, one line with a still success dot that replaces the large empty state where the page has other sections that carry content.
+- Changed: an empty Needs me list on a repo page and on the team page uses it. The text is unchanged.
+- Not changed: the platform Needs me empty state keeps its explanation of what lands there, and the vendor secrets list keeps the plain empty state, because it also shows when the source could not be read and must not read as all clear.
+- Added: 3 tests in `app/tests/quietLine.test.mjs`, wired into `npm test`.
+- Adoption risk: low. A consumer page that imports `parts` gains an export, nothing is removed.
+
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
 - Changed: archiving or restoring a plan whose name was already taken at the destination failed with "Rename one of them first", and the page gave no way to act on it. `server/modules/plans.py` now raises a `Collision` (a `Conflict`, still 409) whose body carries both copies and a free `keep_both_to` name, and `POST /api/plans/archive` and `/restore` accept `on_conflict` of `replace` or `keep_both`. Replace moves the copy it replaces to the trash first, so nothing is lost. Any other value is 403. The Plans page shows the two copies side by side and offers Keep both or Replace.
