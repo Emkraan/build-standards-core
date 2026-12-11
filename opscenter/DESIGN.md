@@ -2381,6 +2381,15 @@ The consumer view of Device access differed from the reference in the ways below
 - **The edge.** `phone_access.py start`, `stop`, `restart` and `health` run the installed edge service (api-access-setup.md section 4c). `install` stays the only command that writes the definition.
 - **Visual parity gate.** `opscenter/app/parity/README.md`. The golden set is `parity/golden/`, one file per route, theme and viewport plus a structure file. `tools/parity.mjs run` renders every route in `parity/routes.json` against `parity/fixtures/api.json` with a frozen clock and compares pixels (0.5 percent tolerance) and structure. CI runs it in `opscenter-app`, with a self test that a render repeats, and each release lists the routes with and without a golden image. The golden images are the owner's: until they exist every route reads as not at parity.
 
+### 12.115 The optional disk cleanup slot
+
+`hermes/disk-watch` answers one question, is free space low, and by design never writes. The cleanup of regenerable waste is a different job, so it lives in the Ops Center as an optional module, `server/modules/disk_cleanup.py`, and the watch stays the alert for a host with no Ops Center.
+
+- **Data, not code.** A category is `age_dirs` (folders in roots whose name matches a glob and that nothing touched for a given time) or `cache_dirs` (named folders whose contents rebuild on next use). Each has a policy (`auto`, `pressure` or `manual`) and a `clean` flag that defaults to false. Thresholds are `pressure_pct` and `emergency_pct` of the volume. Under the emergency line the age bar drops to `emergency_age_hours`.
+- **Keeps, not guesses.** A folder stays when it is protected, hidden, too new, one of the newest while a named busy process runs, the working directory of a process, or holds a git checkout. A cache stays while its tool runs. The process list is read each time and a failed read refuses the run rather than showing everything idle.
+- **Acting rules.** Scan only reads. A clean is a dry run by default, a real one needs `confirm` equal to the sorted ids joined with commas, a category the config did not approve is 403, every item is re-verified right before its delete, the delete is refused outside the category root and never follows a symlink, a category over `max_items` removes none (409 with the rows), one run at a time holds a lock, and the result is read back. Roots that are the filesystem root, the home folder or a parent of it are refused at load. A clean answers only a request with no forwarding header.
+- **Slot.** `OPSCENTER_DISK_CONFIG` (a JSON file) or `OPSCENTER_DISK_PROVIDER` (a class with `config()` and an optional `authorize`) turns it on. With neither there are no routes. State is `disk-cleanup.json` in the dashboard folder.
+
 ### 12.114 The LAN login gate in the server (issue 404, item 2g)
 
 Operator decision, 2026-12-02: build the remaining LAN login in the core, as the login store plus gate of `standards/local-ops-app.md` section 22. This reverses the earlier note (12.110) that the core holds no login.

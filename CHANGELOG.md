@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-11 (v2.91.0, opscenter: an optional disk cleanup slot with a dry run and a typed confirm)
+
+- Added: `server/modules/disk_cleanup.py`, the cleanup that `hermes/disk-watch` has no part in. The watch only alerts on low free space and never deletes. This module measures regenerable waste and removes it, and what counts as waste is data: every root, name pattern, age, protected name, busy process, cache entry and threshold sits in a JSON config (`OPSCENTER_DISK_CONFIG`) or a provider's `config()` (`OPSCENTER_DISK_PROVIDER`). With neither set there is no route, no state file and nothing imported.
+- Added: `GET /api/disk`, `POST /api/disk/scan` and `POST /api/disk/clean`, plus a command line (`disk_cleanup.py --config FILE scan` or `clean --auto`) for a cron. A clean is a dry run unless `dry_run` is false and `confirm` is the sorted category ids joined with commas. A category the config does not mark `clean: true` is refused with 403. Each item is checked again against live state right before its delete, a path outside its category root is refused, symlinks are never followed, an unreadable process list refuses the run, a category over its `max_items` removes none and answers 409 with the rows, one run at a time holds a lock, and a real clean is read back (each removed path must be gone and the categories are scanned again). Clean answers only a request with no forwarding header. A provider that has `authorize` decides `disk.read` and `disk.clean`.
+- Added: 32 tests in `server/modules/disk_cleanup_test.py` covering the config refusals, age and busy rules, the emergency line, the dry run, the read back, the cap, the lock, symlinks, both states of the slot and the routes. `optional_test.py` proves the slot is absent by default and present when a config is set.
+- Docs: DESIGN 12.115 and `SETTINGS.md` name the two settings.
+- Not here: the Disk page is a separate change that stacks on the Action Center work. Host specific categories belong in the consumer's config.
+- Adoption risk: low. Nothing changes without a setting, and a config that names the filesystem root, the home folder or a parent of it is refused at load.
+
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
 - Changed: archiving or restoring a plan whose name was already taken at the destination failed with "Rename one of them first", and the page gave no way to act on it. `server/modules/plans.py` now raises a `Collision` (a `Conflict`, still 409) whose body carries both copies and a free `keep_both_to` name, and `POST /api/plans/archive` and `/restore` accept `on_conflict` of `replace` or `keep_both`. Replace moves the copy it replaces to the trash first, so nothing is lost. Any other value is 403. The Plans page shows the two copies side by side and offers Keep both or Replace.

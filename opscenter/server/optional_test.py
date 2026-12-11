@@ -87,6 +87,7 @@ class Off(Base):
                         "/api/reports",
                         "/api/log-sink",
                         "/api/active-builds",
+                        "/api/disk",
                     )
                 )
             ]
@@ -94,6 +95,8 @@ class Off(Base):
         self.assertEqual(self.js("GET", "/api/log-streams")[0], 404)
         self.assertEqual(self.js("GET", "/api/dashboards")[0], 404)
         self.assertEqual(self.js("GET", "/api/active-builds")[0], 404)
+        self.assertEqual(self.js("GET", "/api/disk")[0], 404)
+        self.assertFalse((self.state / "disk-cleanup.json").exists())
         self.assertFalse((self.d / "intake.db").exists() or (self.d / "reports.db").exists())
         self.assertFalse((self.state / "dashboards.json").exists())
 
@@ -107,7 +110,7 @@ class Off(Base):
     def test_nothing_is_imported_either(self):
         code = (
             f"import sys; sys.path.insert(0, {str(HERE)!r}); import routes; routes.build(); "
-            "print([m for m in ('log_intake', 'reports', 'active_builds') if m in sys.modules])"
+            "print([m for m in ('log_intake', 'reports', 'active_builds', 'disk_cleanup') if m in sys.modules])"
         )
         env = {k: v for k, v in os.environ.items() if not k.startswith("OPSCENTER_")}
         out = subprocess.run(
@@ -122,6 +125,31 @@ class Off(Base):
             os.environ["OPSCENTER_REPORTS"] = v
             self.assertEqual(optional.register(reg.Registry()), [])
         os.environ.pop("OPSCENTER_REPORTS")
+
+
+class DiskSlot(Base):
+    """The disk cleanup slot is on only when a config file or a provider is set, and then serves its three routes."""
+
+    def test_a_config_file_turns_the_routes_on_and_nothing_else(self):
+        import optional
+
+        cfg = self.d / "disk.json"
+        cfg.write_text(json.dumps({"categories": [{"id": "caches", "kind": "cache_dirs", "entries": [{"id": "a", "path": str(self.d / "c")}]}]}))
+        os.environ["OPSCENTER_DISK_CONFIG"] = str(cfg)
+        self.addCleanup(os.environ.pop, "OPSCENTER_DISK_CONFIG", None)
+        probe = reg.Registry()
+        self.assertEqual(optional.register(probe), ["disk_cleanup"])
+        self.assertEqual(
+            {p for _, p in probe.paths()}, {"/api/disk", "/api/disk/scan", "/api/disk/clean"}
+        )
+        self.assertEqual(probe.background, [])
+
+    def test_with_no_setting_the_slot_is_off(self):
+        import optional
+
+        probe = reg.Registry()
+        self.assertEqual(optional.register(probe), [])
+        self.assertEqual(probe.paths(), [])
 
 
 class LogIntake(Base):
