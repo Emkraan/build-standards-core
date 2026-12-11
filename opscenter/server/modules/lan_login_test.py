@@ -96,6 +96,50 @@ class Gate(Base):
         self.clock.t += ll.LOCK_SECONDS + 1
         self.assertIsNotNone(self.lg.sign_in(LAN, "owner", PW))
 
+    def test_slips_far_apart_never_add_up_to_a_lock(self):
+        for _ in range(4):
+            self.lg.sign_in(LAN, "owner", "wrong password!!")
+            self.clock.t += ll.LOCK_SECONDS + 1
+        self.lg.sign_in(LAN, "owner", "wrong password!!")
+        self.assertFalse(self.lg.locked(LAN), "five slips over twenty minutes is not an attack")
+        self.assertIsNotNone(self.lg.sign_in(LAN, "owner", PW))
+
+    def test_the_lock_ends_when_the_oldest_strike_ages_out_and_only_then(self):
+        for _ in range(5):
+            self.lg.sign_in(LAN, "owner", "wrong password!!")
+            self.clock.t += 10
+        self.assertTrue(self.lg.locked(LAN))
+        self.clock.t += ll.LOCK_SECONDS - 50 + 1  # the first strike is now 301 seconds old
+        self.assertFalse(self.lg.locked(LAN))
+
+    def test_the_limit_and_the_window_are_parameters(self):
+        lg = ll.LanLogin(
+            self.dir / "login.json",
+            self.dir / "state.json",
+            self.clock,
+            rounds=1000,
+            lock_after=2,
+            lock_seconds=60,
+        )
+        for _ in range(2):
+            lg.sign_in(LAN, "owner", "wrong password!!")
+        self.assertTrue(lg.locked(LAN))
+        self.assertEqual(lg.decide(LAN, "/x"), "locked")
+        self.clock.t += 61
+        self.assertFalse(lg.locked(LAN))
+        self.assertEqual(lg.lock_after, 2)
+        self.assertEqual(
+            ll.LanLogin(
+                self.dir / "l.json", self.dir / "s.json", lock_after=0, lock_seconds=-5
+            ).lock_after,
+            1,
+        )
+
+    def test_the_strike_table_is_bounded(self):
+        for i in range(ll.MAX_TRACKED + 50):
+            self.lg.sign_in(f"192.0.2.{i % 250}-{i}", "owner", "wrong password!!")
+        self.assertLessEqual(len(self.lg.fails), ll.MAX_TRACKED)
+
 
 class Devices(Base):
     def test_a_session_lasts_twelve_hours_and_a_device_slides_180_days_from_each_use(self):

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-11 (v2.103.0, lan login: the lockout counts strikes inside a window and its numbers are parameters)
+
+- Changed: `server/modules/lan_login.py` kept one counter per address that only a good sign in cleared, so four slips spread over a week left the address one slip from a five minute lock. It now keeps the time of each wrong password and counts only those inside the window. A lock ends when the oldest strike of the last five is five minutes old. A locked address is still refused without checking the password and its refusals add no strike.
+- Added: `LanLogin(lock_after=5, lock_seconds=300)` and the settings `OPSCENTER_LAN_LOCK_AFTER` and `OPSCENTER_LAN_LOCK_SECONDS`. Unset, zero, negative or not a number keeps the default, so the gate never opens on a typo. `Retry-After` follows the setting.
+- Changed: the table of tracked addresses is capped at 1024 entries, expired ones go first and then the least recent, so a scan from many addresses cannot grow it without end.
+- Added: 6 tests, 4 in `server/modules/lan_login_test.py` (slips far apart, the lock end, the parameters, the cap) and 2 in `server/lan_access_test.py` (defaults on bad values, the environment). 43 pass in the two files.
+- Adoption risk: low. Defaults are the old numbers. Only the slow slip case changes, in the safer direction for the person at the keyboard and with no change for a burst of five.
+
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
 - Changed: archiving or restoring a plan whose name was already taken at the destination failed with "Rename one of them first", and the page gave no way to act on it. `server/modules/plans.py` now raises a `Collision` (a `Conflict`, still 409) whose body carries both copies and a free `keep_both_to` name, and `POST /api/plans/archive` and `/restore` accept `on_conflict` of `replace` or `keep_both`. Replace moves the copy it replaces to the trash first, so nothing is lost. Any other value is 403. The Plans page shows the two copies side by side and offers Keep both or Replace.
