@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { ageText, durationText, orderedBuilds, panelMode, prLine, rowAge, rowNote, safeLink, stateWord, summaryLine } from '../src/lib/activeBuilds.ts'
+import { ageText, canStop, durationText, orderedBuilds, panelMode, prLine, rowAge, rowNote, safeLink, stateWord, stopRequest, stopResultText, summaryLine } from '../src/lib/activeBuilds.ts'
 
 const NOW = 1_800_000_000
 const b = (id, state, over = {}) => ({ id, title: id, state, started: NOW - 100, finished: null, activity: null, activity_at: null, outcome: null, url: null, kind: null, pr: null, ...over })
@@ -126,13 +126,46 @@ test('the pull request link is drawn only for http or https', () => {
   }
 })
 
-// The panel reads and links. A Stop button is a separate decision with its own confirmation (standards/automation-safety.md), so a
-// regression that adds a write path here would quietly create it without that design.
-test('the panel has no write path: no post function, no fetch, no button', () => {
-  for (const f of ['../src/lib/activeBuilds.ts', '../src/components/ActiveBuilds.tsx']) {
-    const src = readFileSync(new URL(f, import.meta.url), 'utf8').replace(/\/\/.*$/gm, '')
-    assert.equal(/\bpost[A-Z]\w*/.test(src), false, `${f} must not call a post function`)
-    assert.equal(/fetch\(|method:\s*'(POST|DELETE|PUT)'/.test(src), false, `${f} must not send a request`)
-    assert.equal(/<button\b/.test(src), false, `${f} must not draw a button`)
-  }
+// The one write path is the guarded Stop (standards/automation-safety.md). A regression that adds another write, a bare fetch, or a Stop
+// that skips the typed title or the dry run would quietly drop that design, so the component is held to exactly that shape.
+test('the only write path is the guarded Stop: one post function, behind canStop, a dry run first, the typed title required', () => {
+  const lib = readFileSync(new URL('../src/lib/activeBuilds.ts', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '')
+  assert.equal(/\bpost[A-Z]\w*|fetch\(|method:\s*'(POST|DELETE|PUT)'/.test(lib), false, 'the lib must not send a request')
+  const src = readFileSync(new URL('../src/components/ActiveBuilds.tsx', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '')
+  assert.deepEqual([...new Set(src.match(/\bpost[A-Z]\w*/g))], ['postActiveBuildStop'])
+  assert.equal(/fetch\(|method:\s*'(POST|DELETE|PUT)'/.test(src), false, 'the component must not send a request itself')
+  assert.equal(/<button\b/.test(src), false, 'the component draws buttons through the kit')
+  assert.match(src, /canStop\(b\) && <StopButton/)
+  assert.match(src, /requireText: plan\.title/)
+  assert.match(src, /stopRequest\(build\.id\)[\s\S]*stopRequest\(build\.id, plan\)/)
+})
+
+test('Stop is drawn only for a row the provider marked stoppable and that is running or stuck', () => {
+  assert.equal(canStop(b('a', 'running', { stoppable: true })), true)
+  assert.equal(canStop(b('a', 'stuck', { stoppable: true })), true)
+  assert.equal(canStop(b('a', 'running')), false)
+  assert.equal(canStop(b('a', 'running', { stoppable: false })), false)
+  assert.equal(canStop(b('a', 'finished', { stoppable: true })), false)
+  assert.equal(canStop(b('a', 'failed', { stoppable: true })), false)
+})
+
+test('the first stop request is a dry run and the second carries the typed title and the approval from the plan', () => {
+  assert.deepEqual(stopRequest('b1'), { id: 'b1', dry_run: true })
+  assert.deepEqual(stopRequest('b1', { title: 'Build one', approval: 'abc123' }), { id: 'b1', dry_run: false, confirm: 'Build one', approval: 'abc123' })
+})
+
+test('a stop is called stopped only on a read back, never on the signal alone', () => {
+  assert.match(stopResultText({ stopped: true, outcome: 'stopped' }), /^Stopped/)
+  assert.match(stopResultText({ stopped: false, outcome: 'not confirmed', signalled: [4] }), /not confirmed stopped/)
+  assert.match(stopResultText({ stopped: false, outcome: 'read back failed' }), /cannot say it ended/)
+  assert.match(stopResultText({ stopped: false, outcome: 'not confirmed', errors: ['no such process'] }), /no such process/)
+})
+
+test('the run label shows only when it differs from the pipeline name', async () => {
+  const { runLabelText } = await import('../src/lib/runLabel.ts')
+  assert.equal(runLabelText('Production apply', 'Apply'), 'Production apply')
+  assert.equal(runLabelText('Apply', 'Apply'), null)
+  assert.equal(runLabelText('  ', 'Apply'), null)
+  assert.equal(runLabelText(undefined, 'Apply'), null)
+  assert.equal(runLabelText(null, 'Apply'), null)
 })

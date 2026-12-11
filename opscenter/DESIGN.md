@@ -2197,6 +2197,10 @@ The Stop action is a route only when the provider has a `stop_build(id)` method.
 
 A second stop of a build that already ended is a 409 and sends nothing.
 
+The app draws the Stop button on an Active builds row only when the row carries `stoppable: true` and is running or stuck, so with no provider method nothing is drawn. The button asks for the dry run first, then opens a confirm dialog that names the build and stays disabled until the title is typed exactly. Only then does it send the real request with the approval from that plan. The message it shows after is the read back: "Stopped" only when the server says `stopped`, and "not confirmed" or "could not read the source afterwards" otherwise. A build that changed in between comes back as the server's 409 sentence and the person starts again from the button.
+
+The Builds tab shows a run's own `label` as a neutral pill beside the run only when it differs from its pipeline's name (a run on the default branch can be named by the consumer's `main_labels`). A run with no label, or the same label, shows nothing extra.
+
 ### 12.95 The item bound build loop: claim token, report, bind, prompt and one launch at a time (cutover comment capability 1)
 
 The runtime slot (`server/runtime_slot.py`, `OPSCENTER_RUNTIME_CMD`) already started a session for an item and resolved it. It now carries the rest of the loop the cutover comment asked for.

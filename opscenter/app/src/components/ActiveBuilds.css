@@ -72,3 +72,9 @@
 .ac-builds-pr-num {
   font-weight: 600;
 }
+.ac-builds li > .btn {
+  margin-left: auto;
+}
+.ac-builds-stopmsg {
+  color: var(--text);
+}
