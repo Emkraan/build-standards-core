@@ -168,7 +168,9 @@ export interface TokenWindow {
   total: number
 }
 export interface LlmAccount {
+  cred_id: string
   credential: string
+  email?: string | null
   priority: number
   kind: string | null
   kind_label: string
@@ -183,7 +185,14 @@ export interface LlmAccount {
     percent: number
     severity: string
     spend_limit_reached: boolean
+    /** True when no billed figure exists and used_usd is the provider's own estimate. */
+    estimate?: boolean
+    estimate_note?: string | null
+    estimate_since_utc?: string | null
   } | null
+  /** How the provider reads the account, for example a long lived token read through response headers. */
+  auth?: string | null
+  token_expires_utc?: string | null
   pool_status: string | null
   pool_error: string | null
   pool_reset_at: string | null
