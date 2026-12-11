@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-11 (v2.111.0, app: the CI tab reads the server decided runner tones)
+
+- Added: `app/src/lib/runnerTones.ts` (`toneOf`, `toneHint`, `backupPill`). The `jobs queued` and `last state backup` tiles on the CI tab take their tone from `tones` of `GET /api/infra/runners`, with a word beside the number (`backing up`, `older than expected`, `reported a problem`) so a tone is never colour alone. The backup status pill follows `tones.backup`.
+- Added: `tests/runnerTones.test.mjs` (4 tests: null state, on state, the pill fallback and the page source). It is part of `npm test`.
+- Changed: with no `tones`, a null tone or an unknown word the tiles keep the neutral hue and the pill keeps its old rule, so an older server shows what it showed before.
+- Docs: DESIGN 12.33.
+- Adoption risk: low. App only, no route, no setting. Stacks on the runner tones PR and the ds layer PR.
+
 ## 2026-12-11 (v2.92.0, opscenter: the runners payload carries server decided queue and backup tones)
 
 - Added: `infra.runner_tones(fleet, now)` and a `tones` object on `GET /api/infra/runners` with `queue` and `backup`. The queue tone is `warning` above `INFRA_QUEUE_WARN_ABOVE` waiting runs (default 3). The backup tone is `danger` when the provider's backup status is not `ok`, `warning` when the latest snapshot is older than `INFRA_BACKUP_WARN_AFTER_H` hours (default 30) or its time cannot be read, `success` otherwise. A tone is `null` with nothing to judge (no runner repo, no provider `backup()`), so a client hides it. A bad limit keeps the default.
@@ -7,6 +15,15 @@
 - Docs: DESIGN 12.33 and `SETTINGS.md` (two new settings).
 - Not here: the CI tab keeps its current tiles. Reading `tones` there is a follow up that stacks on the app layer work.
 - Adoption risk: low. The field is new and a client that ignores it behaves as before.
+
+## 2026-12-11 (v2.100.0, app: the ds layer binds the kit hub page parts to the app)
+
+- Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
+- Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
+- Added: `needs you` in the kit `StatusPill` words, mapped to the warning tone.
+- Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
+- Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
+- Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
 
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 

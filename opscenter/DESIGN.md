@@ -1682,6 +1682,8 @@ the app already calls). Nothing is decided automatically.
 
 **Tile tones (server decided).** `GET /api/infra/runners` carries `tones` with `queue` and `backup`, so the client applies no threshold. `queue` is `warning` when more than `INFRA_QUEUE_WARN_ABOVE` runs wait (default 3) and `success` otherwise. `backup` is `danger` when the provider's backup status is not `ok`, `warning` when the latest snapshot is older than `INFRA_BACKUP_WARN_AFTER_H` hours (default 30) or its time cannot be read, and `success` otherwise. A tone is `null` when there is nothing to judge (no runner repo for the queue, no provider `backup()` for the backup), and the client hides it instead of guessing. A bad limit (not a number, zero or below) keeps the default. A naive snapshot time counts as UTC.
 
+**The CI tab reads them.** The tiles `jobs queued` and `last state backup` take their tone from `tones` through `app/src/lib/runnerTones.ts`, and the backup status pill follows `tones.backup` too. A tinted tile carries a word beside the number (`backing up`, `older than expected`, `reported a problem`), so a tone is never colour alone. With no `tones` (an older server), a null tone or a word the app does not know, the tile keeps its neutral blue hue and says nothing extra, and the pill falls back to green for `ok` and neutral otherwise. The client holds no limit of its own. `tests/runnerTones.test.mjs` pins both states.
+
 
 ### 12.34 Owner-applied roots
 
@@ -2395,6 +2397,30 @@ Operator decision, 2026-12-02: build the remaining LAN login in the core, as the
 - **Provider.** `lan_access.LanProvider` has `lan()`, `trusted()`, `signout(id)` and `signout_all()` over the store, for `phone_pairing.register`. Targets come from the constructor or `OPSCENTER_LAN_TARGETS`. The routes keep rule 6 (loopback only, 403 on a forwarding header).
 - **Password.** `python3 server/lan_access.py set-password [user]` reads a hidden prompt, prints nothing secret and signs every device out. Files default to `~/.opscenter/` and are set by `OPSCENTER_LAN_LOGIN_FILE` and `OPSCENTER_LAN_STATE_FILE`.
 - **Not here.** The https edge, the certificate authority and the trust page (rules 3 and 4) stay the consumer's, so `OPSCENTER_LAN_HTTPS` is a statement by the consumer that its listener is served over https.
+
+### 12.130 The ds layer: the hub page parts bound to the app (parity item 3)
+
+The kit carries the hub page parts (`kit/src/hubpage`, the `hp-` classes of `kit.css`, ops-center-layout rule 22). The app now binds them in
+`app/src/components/ds/` so a page is built from one set of parts and one header, and a consumer page that was written against the reference
+`ds` layer ports with its imports unchanged. Compared by function with the reference layer before porting: the reference `ds.css` and the kit
+hub page rules are the same rules (93 selectors compared, no difference in a single declaration), the kit parts are the better ones because they
+take the link from the shell context instead of the router and the hub accent from a map, so the core keeps the kit drawing and the app adds only
+what the kit cannot know.
+
+- **What the app adds.** `PageHeader` reads the hub from the route (`hubForPath`, from the rail list), so the title is the rail label and the chip
+  is the rail icon, then builds the two tab levels from a flat `tabs` list or from `sections` (a hub with sections gets an Overview tab, one tab
+  per section with a count and a live mark, and a segmented row of the open section's items). `RouteTabs` is the second level bound to the address.
+  `lib/hubKey.ts` is the pure table from rail route to hub key, `components/ds/ds.css` is the accent table (`[data-hub='work']` and the rest, built
+  from the categorical hue tokens only, so it follows light and dark and holds contrast in both). The key of the open path is set on `.oc-page`
+  in `App.tsx`, and an extension page or any path no rail entry owns sets none, so the app accent stays.
+- **What stays as it was.** `HubHeader` and `StatRow` (`components/`) are untouched and every existing page keeps drawing with them. The `ds`
+  `StatRow` takes tiles as children (a tile can be a link, a filter button or plain) and draws the kit `hp-stat` tile, so it does not share a class with the
+  shell `ds-stat` row. Page migrations follow in batches and each one replaces a `HubHeader` call with `PageHeader`.
+- **Accent rules.** Accent is identity, never state. It shows in the header chip, the selected level one tab, Section markers, stat tile chips, the
+  focus ring of the page controls and one faint header wash, and nowhere else. Red, amber and green stay state tones, and no hub is a pure state hue
+  (`tests/dsLayer.test.mjs`).
+- **One word added to the kit.** `StatusPill` maps `needs you` to the warning tone, the one reference word the kit lacked.
+- **Not changed.** Tokens (`tokens/`) are the core's. No server, route or setting changes.
 
 ### 12.71 Two test rules: wait for transitions, and run a class alone
 
