@@ -7,7 +7,7 @@ Purpose: The sidebar badges in one small payload (GET /api/badges): the same fil
 Date:    2026-10-29
 
 Keys: problems {items, counts} (problems.py, the single list), action_open (board fingerprints not handled), debt, knowledge, knowledge_pending, knowledge_docs, links, infra
-      {count, items}, builds {running, waiting}, core, alerts.
+      {count, items}, builds {running, waiting}, core, alerts, plans_stuck (slugs of plan trackers a reconcile gave up on, [] with no reconcile state).
 """
 
 import datetime as dt
@@ -149,4 +149,5 @@ def get():
         "infra": _infra(),
         "alerts": _call("alerts", "badge", 0),
         "problems": _problems(),
+        "plans_stuck": _call("plans", "stuck_slugs", []),
     }
