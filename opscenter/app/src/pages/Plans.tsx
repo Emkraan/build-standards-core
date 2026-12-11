@@ -33,17 +33,21 @@ import type {
   PlanTwin,
   PlanUntracked,
   PlanUntrackedRow,
+  TackleSession,
 } from '../lib/data'
 import {
   fetchPlanFile,
+  hermesSessionUrl,
   PlanCollisionError,
   postPlanArchive,
   postPlanCreate,
   postPlanDelete,
   postPlanDismiss,
+  postPlanFollowUp,
   postPlanRestore,
   postPlanUndelete,
   usePlans,
+  useTackleSessions,
 } from '../lib/data'
 import { stamp } from '../lib/time'
 import './Plans.css'
@@ -392,11 +396,17 @@ function ProjectCard({
   onOpen,
   onArchive,
   onDelete,
+  onFollowUp,
+  followBusy,
+  session,
 }: {
   p: PlanProject
   onOpen: (id: string) => void
   onArchive: () => void
   onDelete: () => void
+  onFollowUp: () => void
+  followBusy: boolean
+  session?: TackleSession
 }) {
   const t = p.tracker
   const prog = t?.progress
@@ -469,6 +479,21 @@ function ProjectCard({
             {t && (
               <Button size="sm" variant="primary" onClick={() => onOpen(t.id)}>
                 Open tracker
+              </Button>
+            )}
+            {session?.live && session.session_id ? (
+              <a className="pl-doc" href={hermesSessionUrl(session.session_id)} data-tip="Open the Follow up session">
+                Open session
+              </a>
+            ) : (
+              <Button
+                size="sm"
+                variant="ghost"
+                loading={followBusy}
+                onClick={onFollowUp}
+                data-tip="Starts a session that checks this tracker against live and brings it up to date"
+              >
+                Follow up
               </Button>
             )}
             <Button size="sm" variant="ghost" onClick={onArchive} data-tip="Moves the whole project folder to state/plans/archive/">
@@ -948,6 +973,19 @@ export default function Plans() {
     })
     reload()
   }
+  const { data: sessions, reload: reloadSessions } = useTackleSessions()
+  const followUp = async (p: PlanProject) => {
+    setBusy(`follow-${p.slug}`)
+    try {
+      await postPlanFollowUp(p.slug)
+      toast('success', `Follow up started for ${p.title}`)
+      reloadSessions()
+    } catch (e) {
+      toast('error', `Could not start a Follow up for ${p.title}`, { description: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setBusy('')
+    }
+  }
   const slugOf = (id: string) => (id.split('/').pop() || id).replace(/\.md$/, '')
   const remove = async (target: { id: string; version: string; name: string }) => {
     const slug = slugOf(target.id)
@@ -1089,6 +1127,9 @@ export default function Plans() {
                       onOpen={open}
                       onArchive={() => quick({ id: p.id, version: p.version, name: p.title }, false, true)}
                       onDelete={() => void remove({ id: p.id, version: p.version, name: p.title })}
+                      onFollowUp={() => void followUp(p)}
+                      followBusy={busy === `follow-${p.slug}`}
+                      session={sessions?.[`plan-${p.slug}`]}
                     />
                   ))}
                 </div>

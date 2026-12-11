@@ -2811,6 +2811,9 @@ async function planPost<T>(path: string, body: Record<string, unknown>): Promise
   }
   return (await res.json()) as T
 }
+// Follow up: start a runtime session that moves one tracker forward. 501 with the reason when no runtime is configured.
+export const postPlanFollowUp = (slug: string, context = '') =>
+  planPost<TackleSession & { fp: string }>('api/plans/follow-up', { slug, context })
 export const postPlanArchive = (path: string, version: string, onConflict?: PlanChoice) =>
   planPost<PlanMove>('api/plans/archive', { path, version, on_conflict: onConflict })
 export const postPlanDelete = (path: string, version: string) =>
