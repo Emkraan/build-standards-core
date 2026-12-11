@@ -1682,6 +1682,8 @@ the app already calls). Nothing is decided automatically.
 
 **Tile tones (server decided).** `GET /api/infra/runners` carries `tones` with `queue` and `backup`, so the client applies no threshold. `queue` is `warning` when more than `INFRA_QUEUE_WARN_ABOVE` runs wait (default 3) and `success` otherwise. `backup` is `danger` when the provider's backup status is not `ok`, `warning` when the latest snapshot is older than `INFRA_BACKUP_WARN_AFTER_H` hours (default 30) or its time cannot be read, and `success` otherwise. A tone is `null` when there is nothing to judge (no runner repo for the queue, no provider `backup()` for the backup), and the client hides it instead of guessing. A bad limit (not a number, zero or below) keeps the default. A naive snapshot time counts as UTC.
 
+**The CI tab reads them.** The tiles `jobs queued` and `last state backup` take their tone from `tones` through `app/src/lib/runnerTones.ts`, and the backup status pill follows `tones.backup` too. A tinted tile carries a word beside the number (`backing up`, `older than expected`, `reported a problem`), so a tone is never colour alone. With no `tones` (an older server), a null tone or a word the app does not know, the tile keeps its neutral blue hue and says nothing extra, and the pill falls back to green for `ok` and neutral otherwise. The client holds no limit of its own. `tests/runnerTones.test.mjs` pins both states.
+
 
 ### 12.34 Owner-applied roots
 
