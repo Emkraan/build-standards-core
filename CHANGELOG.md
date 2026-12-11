@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-11 (v2.92.0, owner apply: a card that failed on a sign-in re-plans by itself)
+
+- Added: auth heal in `server/modules/owner_roots.py`. A provider with `session(fresh)` returning `{state, user, error}` (open, closed, other, none or unknown) lets a card in state auth re-plan by itself once the session is open. The answer is cached while open and for four times as long otherwise, and a check that raises is unknown. The server tick starts the new `heal` worker only when a card waits on a sign-in, which plans main's cards first and then the owner's own non-draft pull requests, each at most once per `OWNER_ROOTS_AUTH_RETRY_GAP_S` (600) so a failure that is not the sign-in cannot loop. Another author's PR and a draft never heal.
+- Changed: a Sign in click while the session is open opens no prompt and starts the heal, unless every waiting card was already retried. A landed sign-in clears the retry marks, runs `plan-all` and then heals the PR cards that `plan-all` does not cover. The payload carries `session` (the cached answer, never a provider call from a GET) and each card carries `healing` and `working_text`, so the card shows Working instead of a sign-in button.
+- Changed: `pr_prereqs()` also reads `isDraft` from the provider's `open_prs()`.
+- Added: 18 tests in `server/modules/owner_roots_auth_heal_test.py` and 1 in `owner_roots_signin_test.py`. New settings `OWNER_ROOTS_SESSION_TTL_S` and `OWNER_ROOTS_AUTH_RETRY_GAP_S` in `SETTINGS.md`.
+- Docs: DESIGN 12.34 gains the auth heal paragraph.
+- Found on a real consumer: a sign-in window closed overnight, the owner signed in, and the cards waited for a second click or the next two hour refresh, and a PR card was never re-planned at all.
+- Adoption risk: low. Everything is opt-in by the provider's `session` hook, and a provider without it behaves exactly as before. Stacked on the protections and prerequisites change, which adds the PR cards that heal.
+
 ## 2026-12-11 (v2.91.0, owner apply: protections model and pull request prerequisites)
 
 - Added: `server/modules/owner_protections.py`, the protection model of the owner apply flow without any cloud in it. A provider that has `list_protections`, `lift_protection`, `restore_protection` (and optionally `protection_group`, `liftable_kinds`, `separator`, `restore_tries`, `settle_tries`, `gone_pattern`) now gets the whole lift and restore routine from `owner_roots.py` instead of writing `before_apply` and `after_apply` itself. Only a protection whose scope is a planned delete or a parent of one is lifted. A protection of a kind that is never lifted and covers a delete blocks the apply before any lift. What is about to be lifted is written to a file before the first lift. After the apply, whatever happened, each one is restored with its name, level and notes (retried, and a scope that is gone is reported not retried) and the list is read again to prove nothing differs. A provider with its own `before_apply` and `after_apply` is used as before.

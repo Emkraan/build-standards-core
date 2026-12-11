@@ -112,6 +112,18 @@ class Worker(unittest.TestCase):
         self.assertEqual(st["user"], ADMIN)
         self.assertEqual(len(self.planned), 1)
 
+    def test_a_landed_sign_in_heals_pr_cards_after_plan_all(self):
+        fake_az()
+        order = []
+        heal = o.heal_items
+        o.plan_all = lambda: order.append("plan_all")
+        o.heal_items = lambda main=True: order.append(("heal", main))
+        try:
+            self.assertEqual(o.signin_worker(), 0)
+        finally:
+            o.heal_items = heal
+        self.assertEqual(order, ["plan_all", ("heal", False)])
+
     def test_wrong_account_fails_and_does_not_plan(self):
         fake_az(user="other-account")
         self.assertEqual(o.signin_worker(), 1)

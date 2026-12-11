@@ -1903,6 +1903,8 @@ export interface PrivItem extends CardWatch {
 // an Owner-applied platform root (applied as owner_admin_account from a saved plan).
 export interface OwnerRoot extends CardWatch {
   key: string
+  healing?: boolean
+  working_text?: string | null
   name: string
   tier: string
   state: 'planning' | 'applying' | 'pending' | 'clean' | 'error' | 'auth'
@@ -1966,6 +1968,14 @@ export interface OwnerSignin {
   finished?: string | null
   user?: string | null
   error?: string | null
+}
+// the provider's answer to "is the sign-in good right now". open = a token request succeeds, closed = right account but
+// the sign-in window ended, other or none = wrong or no account, unknown = the check itself failed.
+export interface OwnerSession {
+  state: 'open' | 'closed' | 'other' | 'none' | 'unknown'
+  user?: string | null
+  error?: string | null
+  checked?: string
 }
 export const postOwnerRoot = (act: 'plan' | 'plan-all' | 'apply' | 'signin', body: Record<string, string> = {}) =>
   apiJson<{ done: string[] }>(`api/owner-roots/${act}`, body)
@@ -2121,6 +2131,7 @@ export interface PlatformReviews {
     updated?: string
     error?: string
     signin?: OwnerSignin | null
+    session?: OwnerSession | null
   }
   runbook_releases?: RunbookRelease[]
   runbook_releases_error?: string | null
