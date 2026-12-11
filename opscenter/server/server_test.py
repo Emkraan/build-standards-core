@@ -521,7 +521,7 @@ class Routes(unittest.TestCase):
             s, body = self.js("GET", "/api/platform-reviews")
             self.assertEqual((s, body["needs_me"], body["counts"]["needs_me"]), (200, [], 0))
             payload = {"pr": 1, "head_sha": "a" * 40}
-            for path in ("approve", "request-changes", "approve-merge"):
+            for path in ("approve", "request-changes", "approve-merge", "mark-ready"):
                 self.assertEqual(self.js("POST", f"/api/platform-reviews/{path}", payload)[0], 501)
         finally:
             os.environ.pop("OPSCENTER_REVIEWS_CONFIG", None)
