@@ -282,6 +282,266 @@ class Curation(Base):
         )
 
 
+WS_IMP = """
+
+### IMP-300: Own-PR card clarity
+- **Status**: suggested 2026-10-30 (workstream from the backlog cleanup, folds 3 entries)
+- **Goal**: G3
+- **Why together**: Own-PR cards hide the hold reason, the next step and the blocking PR.
+
+### IMP-301: Own-PR card names the blocking PR in the hold reason
+- **Status**: folded into IMP-300 (Own-PR card clarity) 2026-10-30
+- **Observed**: The own-PR card held for a stale plan never says which PR holds it, so the hold reason reads blank. Seen in deploy.json review on infra #628 under TKT-5284.
+
+### IMP-302: Own-PR card shows the next step button after a hold clears
+- **Status**: folded into IMP-300 (Own-PR card clarity) 2026-10-30
+- **Observed**: After the hold clears the own-PR card keeps the old hold reason and no next step button.
+
+### IMP-303: Own-PR card keeps waits on a PR that already merged
+- **Status**: folded into IMP-300 (Own-PR card clarity) 2026-10-30
+- **Observed**: The own-PR card keeps the hold reason waiting on a PR after that PR merged.
+
+### IMP-310: Grafana dashboard for Fleet enrollment failures
+- **Status**: suggested 2026-11-01
+- **Observed**: A Grafana panel for enrollment failures per day from the Fleet export table.
+"""
+
+
+class Workstreams(Base):
+    def setUp(self):
+        super().setUp()
+        p = self.dir / "imp.md"
+        p.write_text(p.read_text() + WS_IMP, encoding="utf-8")
+
+    def test_workstream_children_are_in_its_document(self):
+        rows = self.eb.all_rows()
+        idx = self.ec.workstream_index(rows, self.ec.open_rows(rows))
+        ws = next(r for r in idx.rows if r["id"] == "IMP-300")
+        self.assertIn("blocking PR", ws["title"])
+        # a member's status line repeats the parent title and must not weight the document
+        self.assertNotIn("folded into", ws["body"])
+
+    def test_add_routes_a_sibling_into_the_workstream(self):
+        self.ec.UPDATE_MATCH = 0.99  # only the workstream tier can match
+        out = self.ec.add(
+            "IMP",
+            "Own-PR card hold reason is blank when the hold is a stale plan",
+            "The own-PR card hold reason shows nothing.",
+        )
+        self.assertEqual(out["action"], "update")
+        self.assertEqual(out["into"], "IMP-300")
+        self.assertTrue(out["workstream"])
+        self.assertIn("Update", self.row("IMP-300")["body"])
+
+    def test_add_unrelated_finding_is_still_new(self):
+        out = self.ec.add(
+            "IMP",
+            "Vercel preview links on the Builds page",
+            "Show the preview URL beside each build row.",
+        )
+        self.assertEqual(out["action"], "new")
+
+    def test_run_folds_a_sibling_and_leaves_a_stranger(self):
+        self.ec.SUGGEST_FOLD = 0.99  # only the workstream tier can fold
+        p = self.dir / "imp.md"
+        p.write_text(
+            p.read_text()
+            + """
+### IMP-320: Own-PR card hold reason is blank when the hold is a stale plan
+- **Status**: suggested 2026-11-05
+- **Observed**: The own-PR card hold reason shows nothing for a stale plan, and the card keeps the old hold reason.
+
+### IMP-321: Vercel preview links on the Builds page
+- **Status**: suggested 2026-11-05
+- **Observed**: Show the preview URL beside each build row.
+""",
+            encoding="utf-8",
+        )
+        out = self.ec.run(gh=False)
+        folds = {a[1]: a[2] for a in out["actions"] if a[0] == "fold"}
+        self.assertIn("IMP-320", folds)
+        self.assertIn("folded into IMP-300", folds["IMP-320"])
+        self.assertIn("workstream match", folds["IMP-320"])
+        self.assertNotIn("IMP-321", folds)
+        self.assertEqual(self.row("IMP-320")["parent"], "IMP-300")
+
+    def test_shared_references_alone_never_route_into_a_workstream(self):
+        # a filename, a PR and a ticket shared with a workstream pushed an unrelated entry to 0.31
+        self.ec.SUGGEST_FOLD = 0.99
+        p = self.dir / "imp.md"
+        p.write_text(
+            p.read_text()
+            + """
+### IMP-330: Fail a PR that adds an app with an APIM route but no operations
+- **Status**: suggested 2026-11-10
+- **Observed**: infra #628 merged an app whose deploy.json declares edge.apim without operations, TKT-5284 reviewers missed it.
+""",
+            encoding="utf-8",
+        )
+        out = self.ec.run(gh=False)
+        self.assertNotIn("IMP-330", [a[1] for a in out["actions"]])
+
+    def test_run_never_folds_across_buckets(self):
+        self.ec.SUGGEST_FOLD = 0.99
+        p = self.dir / "imp.md"
+        p.write_text(
+            p.read_text()
+            + """
+### IMP-320: Own-PR card hold reason is blank when the hold is a stale plan
+- **Status**: approved 2026-11-05
+- **Observed**: The own-PR card hold reason shows nothing for a stale plan, and the card keeps the old hold reason.
+""",
+            encoding="utf-8",
+        )
+        out = self.ec.run(gh=False)
+        # the workstream tier only folds within a bucket, an approved entry is never routed by it
+        self.assertNotIn("IMP-320", [a[1] for a in out["actions"]])
+
+    def test_run_records_counts_in_the_summary(self):
+        self.ec.run(gh=False)
+        cur = self.ec.summary()
+        self.assertIn("decide", cur["counts"])
+
+    def test_group_folds_members_into_an_existing_workstream(self):
+        out = self.ec.group("IMP-300", ["IMP-200"])
+        self.assertEqual(out, ["IMP-200"])
+        self.assertEqual(self.row("IMP-200")["parent"], "IMP-300")
+        self.assertIn("IMP-200", self.row("IMP-300")["body"])
+        # one click undo still works
+        self.eb.set_status(self.row("IMP-200")["uid"], "undo")
+        self.assertEqual(self.row("IMP-200")["bucket"], "decide")
+
+    def test_group_refuses_a_folded_or_foreign_member(self):
+        with self.assertRaises(ValueError):
+            self.ec.group("IMP-300", ["IMP-301"])  # already folded
+        with self.assertRaises(ValueError):
+            self.ec.group("IMP-300", ["TD-010"])  # other kind
+
+    def test_workstream_writes_the_entry_and_folds_members(self):
+        out = self.ec.workstream(
+            "IMP",
+            "Grafana and enrollment views",
+            "Two Grafana views over the same Fleet export.",
+            ["IMP-310", "IMP-200"],
+        )
+        ws = self.row(out["id"])
+        self.assertEqual(ws["bucket"], "decide")
+        self.assertEqual(
+            sorted(ws["children"]), sorted([self.row("IMP-310")["uid"], self.row("IMP-200")["uid"]])
+        )
+        self.assertEqual(self.row("IMP-310")["parent"], out["id"])
+
+    def test_workstream_needs_two_members(self):
+        with self.assertRaises(ValueError):
+            self.ec.workstream("IMP", "Solo", "one", ["IMP-310"])
+
+
+class GroupingPending(Base):
+    """The grouping session is woken by new open single entries and shown match hints ."""
+
+    def setUp(self):
+        super().setUp()
+        p = self.dir / "imp.md"
+        p.write_text(p.read_text() + WS_IMP, encoding="utf-8")
+
+    def add_singles(self, n, start=0):
+        p = self.dir / "imp.md"
+        extra = "".join(
+            f"\n### IMP-4{i:02d}: Synthetic distinct topic number {i} alpha{i} beta{i}\n"
+            "- **Status**: suggested 2026-11-18\n"
+            f"- **Observed**: Synthetic body about gamma{i} delta{i}.\n"
+            for i in range(start, start + n)
+        )
+        p.write_text(p.read_text() + extra, encoding="utf-8")
+
+    def test_held_statuses_and_workstreams_are_not_eligible(self):
+        out = self.ec.grouping_pending()
+        ids = {x["id"] for x in out["entries"]}
+        self.assertNotIn("IMP-300", ids)  # a workstream
+        self.assertNotIn("IMP-202", ids)  # approved
+        self.assertIn("IMP-310", ids)
+
+    def test_new_entries_wake_it_and_mark_quiets_it(self):
+        first = self.ec.grouping_pending()
+        self.assertTrue(first["wake"])  # never run before, everything is new
+        self.ec.grouping_mark()
+        quiet = self.ec.grouping_pending()
+        self.assertEqual(quiet["new"], 0)
+        self.assertFalse(quiet["wake"])
+
+    def test_two_new_entries_wait_but_three_wake(self):
+        self.ec.grouping_mark()
+        self.add_singles(2)
+        self.assertFalse(self.ec.grouping_pending()["wake"])
+        self.add_singles(3, start=10)
+        out = self.ec.grouping_pending()
+
+        self.assertEqual(out["new"], 5)
+        self.assertTrue(out["wake"])
+
+    def test_a_lone_entry_wakes_after_the_wait(self):
+        self.ec.grouping_mark()
+        self.add_singles(1)
+        self.assertFalse(self.ec.grouping_pending()["wake"])
+        old = (self.ec._now() - dt.timedelta(hours=self.ec.GROUP_WAKE_HOURS + 1)).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
+        state = self.ec.load_state()
+        state["grouping"]["at"] = old
+        self.ec.save_state(state)
+        self.assertTrue(self.ec.grouping_pending()["wake"])
+
+    def test_hints_name_the_workstream(self):
+        out = self.ec.grouping_pending()
+        row = next(x for x in out["entries"] if x["id"] == "IMP-310")
+        self.assertIn("workstream_hints", row)
+        self.assertIn("IMP-300", {w["id"] for w in out["workstreams"]})
+
+    def test_duplicate_shortlist_pairs_a_new_entry_with_its_twin(self):
+        p = self.dir / "imp.md"
+        p.write_text(
+            p.read_text()
+            + """
+### IMP-330: Own-PR card hold reason is blank when the hold is a stale plan again
+- **Status**: suggested 2026-11-18
+- **Observed**: The own-PR card hold reason shows nothing when the hold is a stale plan, so the card keeps the old hold reason.
+""",
+            encoding="utf-8",
+        )
+        self.ec.grouping_mark()
+        p.write_text(
+            p.read_text()
+            + """
+### IMP-331: Own-PR card hold reason shows nothing for a stale plan hold
+- **Status**: suggested 2026-11-18
+- **Observed**: The own-PR card hold reason is blank for a stale plan hold and the card keeps the old hold reason.
+""",
+            encoding="utf-8",
+        )
+        pairs = self.ec.grouping_pending()["duplicate_candidates"]
+        self.assertTrue(any({x["a"], x["b"]} == {"IMP-330", "IMP-331"} for x in pairs))
+
+    def test_no_pairs_when_nothing_is_new(self):
+        self.ec.grouping_mark()
+        self.assertEqual(self.ec.grouping_pending()["duplicate_candidates"], [])
+
+    def test_oversized_workstream_wakes_once_then_waits_for_growth(self):
+        self.ec.WS_MAX_MEMBERS = 1  # IMP-300 holds more than one member
+        self.ec.grouping_mark()  # marking records the size, nothing has grown
+        quiet = self.ec.grouping_pending()
+        self.assertTrue(any(x["id"] == "IMP-300" for x in quiet["oversized"]))
+        self.assertFalse(quiet["wake"])
+        state = self.ec.load_state()
+        uid = next(r["uid"] for r in self.eb.all_rows() if r["id"] == "IMP-300")
+        state["grouping"]["sizes"][uid] = 0  # as if it had been smaller at the last pass
+        self.ec.save_state(state)
+        self.assertTrue(self.ec.grouping_pending()["wake"])
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
 class AutoWeek(Base):
     def test_the_week_count_is_the_job_own_log_of_the_last_seven_days(self):
         now = self.ec._now()
