@@ -315,10 +315,10 @@ def _runners():
     return out
 
 
-def _threshold(name, default):
-    """A positive number from the environment, or the default when it is unset, not a number or not above zero."""
+def _threshold(raw, default):
+    """A positive number from a setting's text, or the default when it is unset, not a number or not above zero."""
     try:
-        v = float(os.environ.get(name, "").strip() or default)
+        v = float(raw.strip() or default)
     except ValueError:
         return default
     return v if v > 0 else default
@@ -354,7 +354,11 @@ def runner_tones(fleet, now=None):
     queue = None
     if fleet.get("repo"):
         waiting = len(fleet.get("queued") or [])
-        queue = "warning" if waiting > _threshold("INFRA_QUEUE_WARN_ABOVE", 3.0) else "success"
+        queue = (
+            "warning"
+            if waiting > _threshold(os.environ.get("INFRA_QUEUE_WARN_ABOVE", ""), 3.0)
+            else "success"
+        )
     return {"queue": queue, "backup": backup}
 
 
