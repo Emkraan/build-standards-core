@@ -131,6 +131,7 @@ export interface Snapshot {
   files: number
   bytes: number
 }
+export type RunnerTone = 'success' | 'warning' | 'danger'
 export interface RunnerFleet {
   generated_utc: string
   repo: string
@@ -147,7 +148,7 @@ export interface RunnerFleet {
     drill?: { result: string; detail: string; ran_utc: string }
   } | null
   /** Tile tones decided by the server (null when there is nothing to judge), so the client applies no thresholds. */
-  tones?: { queue: StatusTone | null; backup: StatusTone | null }
+  tones?: { queue: RunnerTone | null; backup: RunnerTone | null }
   errors: string[]
   links: { actions: string; runners: string; pulls: string }
 }
