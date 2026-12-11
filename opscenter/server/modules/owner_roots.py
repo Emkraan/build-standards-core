@@ -9,6 +9,8 @@ Purpose: Owner-applied Terraform roots (a root whose spec says applied_by owner:
            owner_roots.py plan-all
            owner_roots.py plan <name> <tier>
            owner_roots.py apply <name> <tier> <plan_sha256>
+           owner_roots.py plan-pr <name> <tier> <pr> <head>                  (a PR's own worktree, never main's)
+           owner_roots.py apply-pr <name> <tier> <pr> <head> <plan_sha256>   (add or change only, leaves a hold)
            owner_roots.py guard <name> <tier> [--allow-pr N ...] [--allow-missing-status]
              read only: exit 3 when the saved plan would undo what a PR applied, and also (fail closed, the cause is
              printed) when the status file is corrupt or unreadable, or missing unless --allow-missing-status is given
@@ -38,7 +40,18 @@ Purpose: Owner-applied Terraform roots (a root whose spec says applied_by owner:
            error_kinds() -> [(kind, regex, next step)]      extra failure classes, checked before the built-in ones
            retry_kinds() -> [kind]                          error kinds (from error_kinds) that mean a lift has not
                                                             settled yet: the apply is retried on them after a lift
-         With no provider there is no identity check, no sign-in, no backend arguments and no lock handling.
+           list_protections(groups, log), protection_group(id), lift_protection(rec, log), restore_protection(rec, log),
+           liftable_kinds                                    the lock model (owner_protections.py): lift only the protection
+                                                            that covers a planned delete, record it before the first lift,
+                                                            put it back and read the list again to prove it. Used when the
+                                                            provider has no before_apply of its own
+           open_prs() -> [{number, headRefOid, title, url, author, isDraft}], pr_files(number) -> [paths],
+           own_author (str), pr_ref(number) -> refspec, ci_rerun(pr, head) -> text
+                                                            pull request prerequisites: an open PR that changes an owner
+                                                            root is planned from its head in its own worktree and, when
+                                                            its author is own_author, applied from there. Without open_prs
+                                                            there is no prerequisite, no worktree and no card
+         With no provider there is no identity check, no sign-in, no backend arguments, no lock handling and no prerequisite.
 Date:    2026-10-12
 """
 
@@ -59,6 +72,7 @@ import threading
 import time
 from pathlib import Path
 
+import owner_protections
 import paths
 
 HOME = Path.home()
@@ -67,6 +81,8 @@ STATUS = CACHE / "status.json"
 LOCK = CACHE / "op.lock"
 STATUS_LOCK = CACHE / "status.lock"
 WT = CACHE / "wt"
+WT_PR = CACHE / "wt-pr"
+PR_FILES = CACHE / "pr-files.json"
 PLANS = CACHE / "plans"
 LOGS = CACHE / "logs"
 SIGNIN = CACHE / "signin.json"
@@ -95,6 +111,8 @@ REPEAT_ALERT = (
 )
 ALERT_PREFIX = "owner-apply-"
 APPLY_TRIES = 3
+KIND_PR = "pr_prereq"
+PREREQ_TTL_S = int(os.environ.get("OWNER_ROOTS_PREREQ_TTL_S", "60"))
 
 _provider = {"spec": None, "obj": None}
 
@@ -135,6 +153,10 @@ def _hook(name, *args, default=None):
 
 def _expected_identity():
     return str(getattr(provider(), "expected_identity", "") or "")
+
+
+def _own_author():
+    return str(getattr(provider(), "own_author", "") or "")
 
 
 def _identity():
@@ -217,6 +239,15 @@ def _run(args, cwd=None, timeout=1200, log=None):
     return p
 
 
+def _pr_key(name, tier, pr, head):
+    """A PR prerequisite is keyed by root, PR number and head, so a new head is a new item."""
+    return f"{name}:{tier}#pr{int(pr)}@{str(head)[:8]}"
+
+
+def _stem(name, tier, pr=None, head=None):
+    return f"{name}-{tier}" + (f"-pr{int(pr)}-{str(head)[:8]}" if pr else "")
+
+
 def _key(name, tier):
     return f"{name}:{tier}"
 
@@ -268,30 +299,51 @@ def _log(rec):
         fh.write(json.dumps(rec) + "\n")
 
 
+def _checkout(wt, sha):
+    """Put a private worktree on a sha (created on first use)."""
+    if not (wt / ".git").exists():
+        _run([GIT, "-C", str(SRC_REPO), "worktree", "prune"])
+        r = _run(
+            [GIT, "-C", str(SRC_REPO), "worktree", "add", "-q", "--detach", str(wt), sha],
+            timeout=120,
+        )
+        if r.returncode:
+            raise RuntimeError(f"worktree add failed: {r.stderr.strip()[:200]}")
+    r = _run([GIT, "-C", str(wt), "checkout", "-q", "--force", "--detach", sha], timeout=120)
+    if r.returncode:
+        raise RuntimeError(f"checkout failed: {r.stderr.strip()[:200]}")
+
+
 def _checkout_main():
     """Fetch origin/main and put the private worktree on it. Returns the main sha."""
     r = _run([GIT, "-C", str(SRC_REPO), "fetch", "-q", "origin", "main"], timeout=120)
     if r.returncode:
         raise RuntimeError(f"git fetch failed: {r.stderr.strip()[:200]}")
     sha = _run([GIT, "-C", str(SRC_REPO), "rev-parse", "origin/main"]).stdout.strip()
-    if not (WT / ".git").exists():
-        _run([GIT, "-C", str(SRC_REPO), "worktree", "prune"])
-        r = _run(
-            [GIT, "-C", str(SRC_REPO), "worktree", "add", "-q", "--detach", str(WT), sha],
-            timeout=120,
-        )
-        if r.returncode:
-            raise RuntimeError(f"worktree add failed: {r.stderr.strip()[:200]}")
-    r = _run([GIT, "-C", str(WT), "checkout", "-q", "--force", "--detach", sha], timeout=120)
-    if r.returncode:
-        raise RuntimeError(f"checkout failed: {r.stderr.strip()[:200]}")
+    _checkout(WT, sha)
     return sha
 
 
-def owner_roots():
+def _checkout_pr(pr, head):
+    """Fetch the PR head and put the PR worktree on it. The sha fetched must be the head the plan was asked for, so a
+    push between the click and the plan never plans other code."""
+    ref = _hook("pr_ref", int(pr), default=None) or f"refs/pull/{int(pr)}/head"
+    r = _run([GIT, "-C", str(SRC_REPO), "fetch", "-q", "origin", str(ref)], timeout=180)
+    if r.returncode:
+        raise RuntimeError(f"git fetch of PR #{pr} failed: {r.stderr.strip()[:200]}")
+    sha = _run([GIT, "-C", str(SRC_REPO), "rev-parse", "FETCH_HEAD"]).stdout.strip()
+    if sha != head:
+        raise RuntimeError(
+            f"PR #{pr} head moved to {sha[:8]}, the plan was asked for {str(head)[:8]}. Refresh and plan again."
+        )
+    _checkout(WT_PR, sha)
+    return sha
+
+
+def owner_roots(wt=None):
     """[(name, tier, spec, tier_spec, backend)] for every applied_by owner root, from the worktree. The backend is the
     spec's state_backend with the tier's own settings merged in; what it means is the provider's business."""
-    data = json.loads((WT / SPEC_FILE).read_text())
+    data = json.loads(((wt or WT) / SPEC_FILE).read_text())
     sb = data.get("state_backend") or {}
     out = []
     for r in data["roots"]:
@@ -333,17 +385,22 @@ def _summarize(show):
     return counts, resources
 
 
-def plan(name, tier, sha=None):
-    key = _key(name, tier)
-    log = LOGS / f"{name}-{tier}.log"
+def plan(name, tier, sha=None, pr=None, head=None):
+    """Plan one owner root. From origin/main by default. With pr and head, from that PR's head in its own worktree,
+    saved under its own key and plan file, never touching the main plan."""
+    key = _pr_key(name, tier, pr, head) if pr else _key(name, tier)
+    stem = _stem(name, tier, pr, head)
+    wt = WT_PR if pr else WT
+    shaf = (lambda v: {"head_sha": v}) if pr else (lambda v: {"main_sha": v})
+    log = LOGS / f"{stem}.log"
     LOGS.mkdir(parents=True, exist_ok=True)
     PLANS.mkdir(parents=True, exist_ok=True)
     os.chmod(PLANS, 0o700)
     log.write_text(f"plan {key} at {_now()}\n")
     _update(key, name=name, tier=tier, state="planning", started=_now(), error=None)
     try:
-        sha = sha or _checkout_main()
-        roots = {(n, t): (ts, b) for n, t, _, ts, b in owner_roots()}
+        sha = _checkout_pr(pr, head) if pr else (sha or _checkout_main())
+        roots = {(n, t): (ts, b) for n, t, _, ts, b in owner_roots(wt)}
         if (name, tier) not in roots:
             _update(key, state="gone", finished=_now())
             return
@@ -355,12 +412,12 @@ def plan(name, tier, sha=None):
                 key,
                 state="auth",
                 finished=_now(),
-                main_sha=sha,
                 error=f"Signed in as {user or 'nobody'}, not {want}.",
+                **shaf(sha),
             )
             return
-        root = WT / ts["root"]
-        planfile = PLANS / f"{name}-{tier}.tfplan"
+        root = wt / ts["root"]
+        planfile = PLANS / f"{stem}.tfplan"
         planfile.unlink(missing_ok=True)
         _init(root, ts, b, log)
         args = [
@@ -381,15 +438,16 @@ def plan(name, tier, sha=None):
                 key,
                 state="clean",
                 finished=_now(),
-                main_sha=sha,
                 counts=None,
                 resources=[],
                 plan_sha256=None,
                 apply_failures=None,
-                ahead_of_main=_hold_check(name, tier, [], sha),
                 error=None,
+                **shaf(sha),
+                **({} if pr else {"ahead_of_main": _hold_check(name, tier, [], sha)}),
             )
-            _close_alert(name, tier, "The root re-planned clean, nothing is left to apply.")
+            if not pr:
+                _close_alert(name, tier, "The root re-planned clean, nothing is left to apply.")
             return
         if p.returncode != 2:
             raise RuntimeError("terraform plan failed: " + _tail(p))
@@ -401,14 +459,25 @@ def plan(name, tier, sha=None):
             key,
             state="pending",
             finished=_now(),
-            main_sha=sha,
             counts=counts,
             resources=resources,
             plan_sha256=digest,
             planned_at=_now(),
-            ahead_of_main=_hold_check(name, tier, resources, sha),
             error=None,
+            **shaf(sha),
+            **({} if pr else {"ahead_of_main": _hold_check(name, tier, resources, sha)}),
         )
+        if pr:
+            _log(
+                {
+                    "decision": "owner_apply_pr_planned",
+                    "root": key,
+                    "pr": int(pr),
+                    "head": sha,
+                    "plan_sha256": digest,
+                    "counts": counts,
+                }
+            )
         if not it.get("pending_since"):
             _update(key, pending_since=_now())
     except Exception as e:  # noqa: BLE001 - every failure lands on the card, never silent
@@ -821,6 +890,8 @@ def _before_apply(deletes, log, lock_state):
     before the first lift."""
     p = provider()
     fn = getattr(p, "before_apply", None) if p is not None else None
+    if not callable(fn) and owner_protections.configured(p):
+        return owner_protections.Hooks(p, _log).before_apply(deletes, log, Path(lock_state))
     if not callable(fn):
         return None
     try:
@@ -881,7 +952,15 @@ def _apply_with_hooks(key, root, planfile, deletes, lock_state, log):
     finally:
         planfile.unlink(missing_ok=True)
     restored, errs = 0, []
-    got = _hook("after_apply", state, log, default=None)
+    p = provider()
+    if (
+        p is not None
+        and not callable(getattr(p, "after_apply", None))
+        and owner_protections.configured(p)
+    ):
+        got = owner_protections.Hooks(p, _log).after_apply(state, log) if state else None
+    else:
+        got = _hook("after_apply", state, log, default=None)
     if got:
         restored, errs = got
     if errs:
@@ -962,7 +1041,7 @@ STALE_PENDING_MSG = (
 )
 
 
-def _replan_after_stale(name, tier, key, msg):
+def _replan_after_stale(name, tier, key, msg, pr=None, head=None):
     """Re-plan straight after a stale saved plan. True when it handled the failure: a clean plan means nothing is left
     to apply, so the card clears and the repeat alert closes; a plan with changes keeps one plain line asking for a
     review of the fresh plan. False (the normal failure path runs) when it is not a stale plan or the re-plan itself
@@ -970,7 +1049,7 @@ def _replan_after_stale(name, tier, key, msg):
     if classify_error(msg)[0] != "plan_changed" or not STALE_RE.search(msg or ""):
         return False
     try:
-        plan(name, tier)
+        plan(name, tier, **({"pr": pr, "head": head} if pr else {}))
     except Exception as e:  # noqa: BLE001 - the normal failure path reports it
         print(f"re-plan after a stale plan failed for {key}: {e}", file=sys.stderr)
         return False
@@ -983,7 +1062,8 @@ def _replan_after_stale(name, tier, key, msg):
             apply_failures=None,
             stale_replanned={"at": _now(), "state": state},
         )
-        _close_alert(name, tier, "The saved plan was stale and the re-plan came back clean.")
+        if not pr:
+            _close_alert(name, tier, "The saved plan was stale and the re-plan came back clean.")
         return True
     if state == "pending":
         _update(
@@ -996,18 +1076,49 @@ def _replan_after_stale(name, tier, key, msg):
     return False
 
 
-def apply(name, tier, digest):
-    key = _key(name, tier)
+def _pr_refusal(it):
+    """Why a PR prerequisite plan may not be applied, or None. It only adds or changes, never destroys."""
+    c = it.get("counts") or {}
+    n = (c.get("destroy") or 0) + (c.get("replace") or 0)
+    if n:
+        return (
+            f"This plan from the PR head would destroy or replace {n} resource(s). A PR prerequisite apply only "
+            "adds or changes, so it is refused. Merge the PR and apply the destroy from main, where it is reviewed."
+        )
+    return None
+
+
+def _ci_rerun(key, pr, head):
+    """After a PR prerequisite apply, ask the provider to re-run the PR's failed check (ci_rerun). A failure is recorded
+    on the card and never fails the apply."""
+    try:
+        said = _hook("ci_rerun", int(pr), head, default=None)
+    except Exception as e:  # noqa: BLE001 - the apply already landed
+        said = f"not re-run: {str(e)[:200]}"
+    if said:
+        _update(key, ci_rerun={"at": _now(), "result": str(said)[:300]})
+
+
+def apply(name, tier, digest, pr=None, head=None):
+    """Apply the saved plan of one owner root, exactly as pinned. With pr and head it is the plan made from that PR head:
+    it never carries a destroy, it leaves a hold on main's plan of the root and it asks the provider to re-run the PR's
+    failed check once the apply lands."""
+    key = _pr_key(name, tier, pr, head) if pr else _key(name, tier)
+    stem = _stem(name, tier, pr, head)
+    wt = WT_PR if pr else WT
+    dec = "owner_apply_pr_" if pr else "owner_apply_"
+    plan_sha = (lambda x: x.get("head_sha")) if pr else (lambda x: x.get("main_sha"))
+    extra = {"pr": int(pr), "head": head} if pr else {}
     it = _load_status().get("items", {}).get(key) or {}
-    log = LOGS / f"{name}-{tier}.log"
-    planfile = PLANS / f"{name}-{tier}.tfplan"
+    log = LOGS / f"{stem}.log"
+    planfile = PLANS / f"{stem}.tfplan"
     if it.get("state") != "pending" or it.get("plan_sha256") != digest or not planfile.exists():
         _apply_failed(key, "The saved plan changed before apply. Re-plan and review it again.")
         return
     if hashlib.sha256(planfile.read_bytes()).hexdigest() != digest:
         _apply_failed(key, "The saved plan file does not match what the owner reviewed. Re-plan.")
         return
-    refusal = _ahead_refusal(name, tier, it)
+    refusal = _pr_refusal(it) if pr else _ahead_refusal(name, tier, it)
     if refusal:
         _apply_failed(key, refusal)
         planfile.unlink(missing_ok=True)
@@ -1015,38 +1126,40 @@ def apply(name, tier, digest):
     _update(key, state="applying", started=_now(), error=None)
     _log(
         {
-            "decision": "owner_apply_started",
+            "decision": dec + "started",
             "root": key,
-            "sha": it.get("main_sha"),
+            "sha": plan_sha(it),
             "plan_sha256": digest,
             "counts": it.get("counts"),
             "by": _expected_identity(),
+            **extra,
         }
     )
     try:
-        head = _run([GIT, "-C", str(WT), "rev-parse", "HEAD"]).stdout.strip()
-        if head != it.get("main_sha"):
+        wt_head = _run([GIT, "-C", str(wt), "rev-parse", "HEAD"]).stdout.strip()
+        if wt_head != plan_sha(it):
             raise RuntimeError("the worktree moved since the plan. Re-plan.")
-        roots = {(n, t): (ts, b) for n, t, _, ts, b in owner_roots()}
+        roots = {(n, t): (ts, b) for n, t, _, ts, b in owner_roots(wt)}
         ts, b = roots[(name, tier)]
-        root = WT / ts["root"]
+        root = wt / ts["root"]
         _init(root, ts, b, log)
         # The provider may need to unprotect what the plan deletes (a lock, a policy) and must always restore it.
         show = _run([TF, "show", "-json", str(planfile)], cwd=root)
         if show.returncode:
             raise RuntimeError("terraform show failed: " + _tail(show))
         deletes = _plan_deletes(json.loads(show.stdout))
-        lock_state = CACHE / "locks" / f"{name}-{tier}-{int(time.time())}"
+        lock_state = CACHE / "locks" / f"{stem}-{int(time.time())}"
         with open(log, "a") as fh:
             fh.write(f"\napply {key} at {_now()} plan {digest}\n")
         summary, locks = _apply_with_hooks(key, root, planfile, deletes, lock_state, log)
         _log(
             {
-                "decision": "owner_apply_done",
+                "decision": dec + "done",
                 "root": key,
-                "sha": it.get("main_sha"),
+                "sha": plan_sha(it),
                 "result": summary,
                 "locks_restored": locks,
+                **extra,
             }
         )
         _update(
@@ -1054,7 +1167,7 @@ def apply(name, tier, digest):
             last_apply={
                 "at": _now(),
                 "result": summary,
-                "sha": it.get("main_sha"),
+                "sha": plan_sha(it),
                 "locks_restored": locks,
             },
             last_apply_error=None,
@@ -1063,45 +1176,128 @@ def apply(name, tier, digest):
     except Exception as e:  # noqa: BLE001
         msg = str(e)[:600]
         planfile.unlink(missing_ok=True)
-        if _replan_after_stale(name, tier, key, msg):
+        if _replan_after_stale(name, tier, key, msg, pr=pr, head=head):
             return
         kind, _ = classify_error(msg)
         prev = it.get("apply_failures") or {}
-        same = prev.get("kind") == kind and prev.get("main_sha") == it.get("main_sha")
+        same = prev.get("kind") == kind and prev.get("main_sha") == plan_sha(it)
         streak = {
             "kind": kind,
-            "main_sha": it.get("main_sha"),
+            "main_sha": plan_sha(it),
             "count": (prev.get("count") or 0) + 1 if same else 1,
             "since": prev.get("since") if same else _now(),
             "last": msg,
         }
         _log(
             {
-                "decision": "owner_apply_failed",
+                "decision": dec + "failed",
                 "root": key,
                 "detail": msg,
                 "kind": kind,
                 "repeat": streak["count"],
+                **extra,
             }
         )
         _apply_failed(key, msg, apply_failures=streak)
         planfile.unlink(missing_ok=True)
-        _alert_repeat(name, tier, streak)
+        # A PR prerequisite failure stays on its own card and never raises the main root's item. A protection left
+        # off is the exception: it is a live gap whichever path lifted it.
+        if not pr or kind == "locks_not_restored":
+            _alert_repeat(name, tier, streak)
         return
     _update(key, apply_failures=None)
-    _close_alert(name, tier, "The apply succeeded.")
-    # Verify: a fresh plan of the same main must come back clean.
-    plan(name, tier, sha=it.get("main_sha"))
+    if pr:
+        set_pr_hold(name, tier, pr, head, digest, it.get("resources") or [])
+        _ci_rerun(key, pr, head)
+        # main's plan of this root now sees the PR's resources as extra, so re-plan it at once and let the hold mark
+        # it ahead of main (best effort, the periodic refresh does it otherwise).
+        try:
+            plan(name, tier)
+        except Exception as e:  # noqa: BLE001
+            print(f"main re-plan after PR apply failed for {name}:{tier}: {e}", file=sys.stderr)
+        plan(name, tier, pr=pr, head=head)
+    else:
+        _close_alert(name, tier, "The apply succeeded.")
+        # Verify: a fresh plan of the same main must come back clean.
+        plan(name, tier, sha=it.get("main_sha"))
     after = _load_status()["items"].get(key, {})
     verified = after.get("state") == "clean"
     _update(key, last_apply=dict(after.get("last_apply") or {}, verified=verified))
     _log(
         {
-            "decision": "owner_apply_verified" if verified else "owner_apply_unverified",
+            "decision": dec + ("verified" if verified else "unverified"),
             "root": key,
             "state": after.get("state"),
+            **extra,
         }
     )
+
+
+def _touches(files, name, spec, ts):
+    """True when any changed file sits under the tier's root or one of the root's watch paths."""
+    base = (ts.get("root") or "").rstrip("/") + "/"
+    return any(f.startswith(w) or f == w for f in files for w in [base, *(spec.get("watch") or [])])
+
+
+def pr_prereqs():
+    """The open pull requests that change an owner root: [(name, tier, pr, head, own, title, url)]. Needs the provider's
+    open_prs; without it, or when the read fails, there is none (the cards of earlier reads stay as they were)."""
+    prs = _hook("open_prs", default=None)
+    if prs is None:
+        return None
+    me = _own_author().lower()
+    roots = owner_roots()
+    out = []
+    for x in prs:
+        num, head = int(x["number"]), x.get("headRefOid")
+        if not head:
+            continue
+        files = _hook("pr_files", num, default=None)
+        if files is None:
+            continue
+        for n, t, spec, ts, _ in roots:
+            if _touches(files, n, spec, ts):
+                out.append(
+                    (
+                        n,
+                        t,
+                        num,
+                        head,
+                        bool(me) and str(x.get("author") or "").lower() == me,
+                        x.get("title"),
+                        x.get("url"),
+                    )
+                )
+    return out
+
+
+def plan_prereqs():
+    """Plan each open PR that changes an owner root from its head. Only a PR by own_author is planned (and so applied);
+    another author's PR gets a card that says so and is never planned. A PR that merged, closed or moved to a new
+    head leaves its old card gone. A failed read changes nothing."""
+    try:
+        found = pr_prereqs()
+    except Exception as e:  # noqa: BLE001 - the cards stay as they were
+        print(f"pr prerequisite read failed: {e}", file=sys.stderr)
+        return
+    if found is None:
+        return
+    live = set()
+    for n, t, pr, head, own, title, url in found:
+        key = _pr_key(n, t, pr, head)
+        live.add(key)
+        prev = _load_status().get("items", {}).get(key) or {}
+        _update(key, kind=KIND_PR, name=n, tier=t, pr=pr, head=head, own=own, title=title, url=url)
+        if not own:
+            _update(key, state="foreign", finished=_now(), error=None)
+        elif prev.get("state") not in ("pending", "clean", "applying"):
+            plan(n, t, pr=pr, head=head)
+    for k, it in list(_load_status().get("items", {}).items()):
+        if it.get("kind") == KIND_PR and k not in live and it.get("state") != "gone":
+            _update(k, state="gone", finished=_now())
+            (PLANS / f"{_stem(it['name'], it['tier'], it['pr'], it['head'])}.tfplan").unlink(
+                missing_ok=True
+            )
 
 
 def plan_all():
@@ -1110,9 +1306,10 @@ def plan_all():
     for n, t, _, _, _ in owner_roots():
         seen.add(_key(n, t))
         plan(n, t, sha=sha)
+    plan_prereqs()
     st = _load_status()
-    for k in list(st.get("items", {})):
-        if k not in seen:
+    for k, it in list(st.get("items", {}).items()):
+        if k not in seen and it.get("kind") != KIND_PR:
             _update(k, state="gone")
 
 
@@ -1430,7 +1627,11 @@ def maybe_refresh():
         return
     refresh_holds()
     st = _load_status()
-    items = [i for i in st.get("items", {}).values() if i.get("state") != "gone"]
+    items = [
+        i
+        for i in st.get("items", {}).values()
+        if i.get("state") != "gone" and i.get("kind") != KIND_PR
+    ]
     newest = max((_epoch(i.get("finished")) for i in items if i.get("finished")), default=0)
     live = live_main()
     moved = bool(live and any(i.get("main_sha") and i["main_sha"] != live for i in items))
@@ -1476,6 +1677,9 @@ def request(payload, act):
             else (409, {"error": "a plan or apply is already running"})
         )
     name, tier = str(payload.get("name") or ""), str(payload.get("tier") or "")
+    pr, head = payload.get("pr"), str(payload.get("head") or "")
+    if pr not in (None, ""):
+        return _pr_request(st, act, name, tier, pr, head, payload)
     key = _key(name, tier)
     if key not in st:
         return 404, {"error": f"{key} is not an Owner-applied root I track"}
@@ -1509,6 +1713,47 @@ def request(payload, act):
             return 409, {"error": "a plan or apply is already running"}
         return 202, {"done": [f"applying the saved plan for {key}, then re-planning to verify"]}
     return 404, {"error": "unknown action"}
+
+
+def _pr_request(st, act, name, tier, pr, head, payload):
+    """POST /api/owner-roots/plan|apply with pr and head: the prerequisite card of a pull request."""
+    try:
+        pr = int(pr)
+    except (TypeError, ValueError):
+        return 400, {"error": "pr must be a number"}
+    key = _pr_key(name, tier, pr, head)
+    it = st.get(key)
+    if not it or it.get("kind") != KIND_PR or it.get("state") == "gone":
+        return 404, {"error": f"{key} is not a pull request prerequisite I track"}
+    if not it.get("own"):
+        return 403, {
+            "error": f"PR #{pr} is not yours. Only a PR by {_own_author() or 'you'} is applied."
+        }
+    if act == "plan":
+        return (
+            (202, {"done": [f"re-planning {key}"]})
+            if spawn("plan-pr", name, tier, str(pr), head)
+            else (409, {"error": "a plan or apply is already running"})
+        )
+    if act != "apply":
+        return 404, {"error": "unknown action"}
+    if it.get("state") != "pending":
+        return 409, {"error": f"{key} has nothing to apply ({it.get('state')})."}
+    if payload.get("plan_sha256") != it.get("plan_sha256"):
+        return 409, {"error": "The plan changed since you loaded it. Refresh and review it again."}
+    why = _pr_refusal(it)
+    if why:
+        return 409, {"error": why}
+    if str(payload.get("confirm") or "").strip() != name:
+        return 400, {"error": f"Type {name} to confirm."}
+    if time.time() - _epoch(it.get("planned_at")) > STALE_S:
+        return 409, {"error": "The plan is more than a day old. Re-plan first."}
+    state, _oid = _pr_state(pr)
+    if state != "open":
+        return 409, {"error": f"PR #{pr} is {state}, not open. Re-plan from main instead."}
+    if not spawn("apply-pr", name, tier, str(pr), head, it["plan_sha256"]):
+        return 409, {"error": "a plan or apply is already running"}
+    return 202, {"done": [f"applying the saved plan for {key}, then re-planning to verify"]}
 
 
 GUARD_REFUSED = 3
@@ -1624,6 +1869,10 @@ def main(argv):
             plan(argv[1], argv[2])
         elif argv[:1] == ["apply"] and len(argv) == 4:
             apply(argv[1], argv[2], argv[3])
+        elif argv[:1] == ["plan-pr"] and len(argv) == 5:
+            plan(argv[1], argv[2], pr=int(argv[3]), head=argv[4])
+        elif argv[:1] == ["apply-pr"] and len(argv) == 6:
+            apply(argv[1], argv[2], argv[5], pr=int(argv[3]), head=argv[4])
         else:
             print(__doc__)
             return 2

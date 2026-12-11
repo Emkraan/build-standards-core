@@ -405,5 +405,142 @@ class StaleSavedPlan(unittest.TestCase):
         self.assertNotEqual(it["state"], "error")
 
 
+PR_PROVIDER = S / "pr_provider.py"
+
+
+def _make_pr():
+    """A commit on a branch that changes roots/ident, pushed as refs/pull/7/head. Returns its sha."""
+    sh("git", "-C", str(CLONE), "checkout", "-q", "-B", "prbranch", "origin/main")
+    (CLONE / "roots" / "ident" / "main.tf").write_text("# changed by the pr\n")
+    sh(
+        "git",
+        "-C",
+        str(CLONE),
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=synthetic",
+        "commit",
+        "-qam",
+        "pr",
+    )
+    sha = sh("git", "-C", str(CLONE), "rev-parse", "HEAD").strip()
+    sh("git", "-C", str(CLONE), "push", "-q", "origin", f"{sha}:refs/pull/7/head")
+    sh("git", "-C", str(CLONE), "checkout", "-q", "--detach", "origin/main")
+    return sha
+
+
+class PrPrerequisite(unittest.TestCase):
+    """An open PR that changes an owner root is planned from its head, applied from there when it is the owner's, never
+    destroys, leaves a hold on main's plan and asks for the failed check to be re-run."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.head = _make_pr()
+        PR_PROVIDER.write_text(
+            "import pathlib\n"
+            "class P:\n"
+            "    expected_identity = 'admin-account'\n"
+            "    own_author = 'me'\n"
+            "    def identity(self): return 'admin-account'\n"
+            "    def backend_args(self, ts, b): return []\n"
+            "    def open_prs(self):\n"
+            "        if pathlib.Path('@CLOSED@').exists(): return []\n"
+            "        return [{'number': 7, 'headRefOid': '@HEAD@', 'title': 't', 'url': 'u', 'author': 'me'},\n"
+            "                {'number': 8, 'headRefOid': 'f' * 40, 'title': 'x', 'url': 'u', 'author': 'someone'}]\n"
+            "    def pr_files(self, n): return ['roots/ident/main.tf']\n"
+            "    def pr_state(self, n): return ('open', None)\n"
+            "    def ci_rerun(self, n, head):\n"
+            "        pathlib.Path('@RERUN@').write_text(f'{n} {head}')\n"
+            "        return 'rerun requested'\n"
+        )
+        PR_PROVIDER.write_text(
+            PR_PROVIDER.read_text()
+            .replace("@CLOSED@", str(S / "closed"))
+            .replace("@HEAD@", cls.head)
+            .replace("@RERUN@", str(S / "rerun"))
+        )
+
+    def setUp(self):
+        reset()
+        (S / "rerun").unlink(missing_ok=True)
+        (S / "closed").unlink(missing_ok=True)
+        os.environ["OWNER_ROOTS_PROVIDER"] = f"{PR_PROVIDER}:P"
+        o._checkout_main()
+
+    def tearDown(self):
+        os.environ.pop("OWNER_ROOTS_PROVIDER", None)
+
+    def key(self):
+        return o._pr_key("ident", "dev", 7, self.head)
+
+    def test_own_pr_is_planned_from_its_head_and_another_authors_is_not(self):
+        o.plan_prereqs()
+        items = o._load_status()["items"]
+        it = items[self.key()]
+        self.assertEqual(
+            (it["kind"], it["state"], it["head_sha"]), ("pr_prereq", "pending", self.head)
+        )
+        self.assertNotIn("main_sha", it)
+        foreign = items[o._pr_key("ident", "dev", 8, "f" * 40)]
+        self.assertEqual(foreign["state"], "foreign")
+        self.assertFalse((o.PLANS / "ident-dev-pr8-ffffffff.tfplan").exists())
+        self.assertTrue((o.PLANS / f"ident-dev-pr7-{self.head[:8]}.tfplan").exists())
+
+    def test_apply_leaves_a_hold_and_reruns_the_check(self):
+        o.plan_prereqs()
+        it = o._load_status()["items"][self.key()]
+        # the fake plan also carries a delete; a PR prerequisite refuses it
+        self.assertIsNotNone(o._pr_refusal(it))
+        status, body = o.request(
+            {
+                "name": "ident",
+                "tier": "dev",
+                "pr": 7,
+                "head": self.head,
+                "plan_sha256": it["plan_sha256"],
+                "confirm": "ident",
+            },
+            "apply",
+        )
+        self.assertEqual(status, 409)
+        self.assertIn("destroy or replace", body["error"])
+
+    def test_apply_with_an_add_only_plan(self):
+        o.plan_prereqs()
+        key = self.key()
+        o._update(key, counts={"add": 1, "change": 0, "destroy": 0, "replace": 0})
+        it = o._load_status()["items"][key]
+        self.assertIsNone(o._pr_refusal(it))
+        o.apply("ident", "dev", it["plan_sha256"], pr=7, head=self.head)
+        st = o._load_status()
+        self.assertEqual(
+            st["items"][key]["last_apply"]["result"], "Apply complete! Resources: 1 added."
+        )
+        self.assertEqual(st["pr_applied"]["ident:dev"]["pr"], 7)
+        self.assertEqual(st["pr_applied"]["ident:dev"]["head"], self.head)
+        self.assertEqual((S / "rerun").read_text(), f"7 {self.head}")
+        self.assertIn("owner_apply_pr_done", (S / "decisions.jsonl").read_text())
+
+    def test_a_pr_that_closed_leaves_its_card_gone(self):
+        o.plan_prereqs()
+        (S / "closed").write_text("x")
+        o.plan_prereqs()
+        self.assertEqual(o._load_status()["items"][self.key()]["state"], "gone")
+
+    def test_a_pr_head_that_moved_is_refused(self):
+        with self.assertRaises(RuntimeError):
+            o._checkout_pr(7, "0" * 40)
+
+    def test_request_refuses_a_foreign_pr(self):
+        o.plan_prereqs()
+        status, _ = o.request({"name": "ident", "tier": "dev", "pr": 8, "head": "f" * 40}, "plan")
+        self.assertEqual(status, 403)
+
+    def test_no_open_prs_hook_means_no_prerequisite(self):
+        os.environ["OWNER_ROOTS_PROVIDER"] = f"{PROVIDER}:P"
+        self.assertIsNone(o.pr_prereqs())
+
+
 if __name__ == "__main__":
     unittest.main()
