@@ -282,6 +282,18 @@ class Curation(Base):
         )
 
 
+class PagePayload(Base):
+    def test_every_row_carries_its_hints_and_the_week_log_rides_along(self):
+        self.ec.run(dry=False, gh=False)
+        data = self.ec.items_with_hints()
+        self.assertTrue(data["items"])
+        self.assertTrue(all(isinstance(r["hints"], list) for r in data["items"]))
+        self.assertEqual(set(data["curation"]), {"generated_utc", "auto_week"})
+        hinted = {u for u, h in self.ec.load_state()["hints"].items() if h}
+        self.assertEqual({r["uid"] for r in data["items"] if r["hints"]}, hinted)
+        self.assertEqual(data["counts"], self.eb.items()["counts"])
+
+
 class AutoWeek(Base):
     def test_the_week_count_is_the_job_own_log_of_the_last_seven_days(self):
         now = self.ec._now()

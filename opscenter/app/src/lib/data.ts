@@ -2586,13 +2586,38 @@ export interface EngItem {
   date: string
   body: string
   snoozed: { act: string; at: string; until: string } | null
+  // Folded rows point at the entry they were folded into, that entry lists them (eng_backlog.link_children).
+  parent: string
+  parent_uid?: string
+  children: string[]
+  // Curation hints from the scheduled pass (eng_curate.py run): fold, close, retired, stale, status, dup-id.
+  hints?: EngHint[]
+}
+export interface EngHint {
+  key: string
+  type: 'fold' | 'close' | 'retired' | 'stale' | 'status' | 'dup-id'
+  target: string
+  title?: string
+  reason?: string
+  score?: number
+  shared?: string[]
+}
+export interface EngAutoAction {
+  at: string
+  uid: string
+  id: string
+  by: string
+  what: 'close' | 'fold'
+  title: string
+  status: string
 }
 export interface EngBacklogData {
   generated_utc: string
   counts: Record<string, number>
   items: EngItem[]
+  curation?: { generated_utc: string | null; auto_week: EngAutoAction[] }
 }
-export type EngAct = 'approve' | 'park' | 'decline' | 'reopen' | 'accept' | 'resolve'
+export type EngAct = 'approve' | 'park' | 'decline' | 'reopen' | 'accept' | 'resolve' | 'ship' | 'withdraw' | 'fold' | 'undo'
 // Sidebar counts in one small payload (server applies each page's filter, see server.py _badges).
 export interface Badges {
   action_open: string[]
@@ -2804,7 +2829,9 @@ export const postPlanCreate = (key: string, slug: string, title: string) =>
 export const postPlanDismiss = (key: string) => docPost<{ dismissed: boolean; key: string }>('api/plans/dismiss', { key })
 export const postPlanRestore = (path: string, version: string, onConflict?: PlanChoice) =>
   planPost<PlanMove>('api/plans/restore', { path, version, on_conflict: onConflict })
-export const postEngDecide = (uid: string, act: EngAct, note = '') => docPost<EngItem>('api/eng-backlog/decide', { uid, act, note })
+export const postEngDecide = (uid: string, act: EngAct, note = '', target = '') =>
+  docPost<EngItem>('api/eng-backlog/decide', { uid, act, note, target })
+export const postEngDismiss = (uid: string, key: string) => docPost<{ uid: string }>('api/eng-backlog/dismiss', { uid, key })
 export const postEngHandle = (uid: string, act: 'snooze' | 'restore') => docPost<{ uid: string }>('api/eng-backlog/handle', { uid, act })
 export const postEngTackle = (uid: string, context = '') =>
   docPost<TackleSession & { fp: string }>('api/eng-backlog/tackle', { uid, context })

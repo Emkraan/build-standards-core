@@ -388,7 +388,7 @@ def _table():
         (P, "/api/approvals/decide", "change_approvals", "decide", None),
         (P, "/api/approvals/switch", "change_approvals", "switch", None),
         # debt and improvements (server/modules/eng_backlog.py)
-        (G, "/api/eng-backlog", "eng_backlog", "items", None),
+        (G, "/api/eng-backlog", "eng_curate", "items_with_hints", None),
         # what the curate job changed on its own this week (its own 7 day log), for the Auto-curated line
         (G, "/api/eng-backlog/curation", "eng_curate", "summary", None),
         (
