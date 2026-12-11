@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-11 (v2.112.0, app: the Worktrees page for the cleanup slot)
+
+- Added: the Worktrees item in Platform, Host and access (`/platform/host/worktrees`). It lists the last scan as the server sorted it (merged and safe, has work, idle), with Scan now and a Remove button per row, and Remove N merged for the safe rows.
+- Safety: Remove sends the dry run first, shows what would be lost, asks for the folder names typed back and repeats the server's approval and counts. A refusal keeps the dialog open with the server's words. The page says Removed only after every row of the answer says ok. One row with work in it per request.
+- Changed: with the slot off (a 404 from `GET /api/worktrees`) the item and the route are absent, and nothing else changes.
+- Added: `tests/worktreesSlot.test.mjs` (7 tests), part of `npm test`.
+- Docs: DESIGN 12.117.
+- Adoption risk: low. App only, no route, no setting. Stacks on the worktree engine PR and the ds layer PR.
+
 ## 2026-12-11 (v2.92.0, opscenter: an optional worktree cleanup slot with a dry run, typed confirm and a read back)
 
 - Added: `server/modules/worktree_cleanup.py`, the engine that finds the git worktrees that piled up under a repo and removes the ones whose work has landed. The engine is the core's, what to look at is data: every repo (key, path, slug), protected folder, protected branch, backup folder and limit sits in a JSON config (`OPSCENTER_WORKTREE_CONFIG`) or a provider's `config()` (`OPSCENTER_WORKTREE_PROVIDER`). With neither set there is no route, no state file and nothing imported.
@@ -10,6 +19,15 @@
 - Docs: DESIGN 12.116 and `SETTINGS.md` name the two settings.
 - Not here: the Worktrees page. It is a separate change that stacks on the Action Center work.
 - Adoption risk: low. Nothing changes without a setting, and a removal never touches a remote branch.
+
+## 2026-12-11 (v2.100.0, app: the ds layer binds the kit hub page parts to the app)
+
+- Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
+- Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
+- Added: `needs you` in the kit `StatusPill` words, mapped to the warning tone.
+- Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
+- Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
+- Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
 
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
