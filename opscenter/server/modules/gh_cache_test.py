@@ -912,16 +912,14 @@ class Defaults(Base):
         return [p for p in root.rglob("*") if p.is_file()] if root.exists() else []
 
     def test_the_gh_binary_is_named_by_the_cache_variable_then_the_shared_one_then_path(self):
-        os.environ["PATH"] = str(Path(self.tmp.name) / "empty")
+        real = gc.shutil.which
+        self.addCleanup(setattr, gc.shutil, "which", real)
+        gc.shutil.which = lambda name, *a, **k: None
         self.assertEqual(
             gc.default_gh(), "gh"
         )  # no path baked in: the bare name when gh is not on PATH
-        shim = Path(self.tmp.name) / "bin" / "gh"
-        shim.parent.mkdir()
-        shim.write_text("#!/bin/sh\n")
-        shim.chmod(shim.stat().st_mode | stat.S_IEXEC)
-        os.environ["PATH"] = str(shim.parent)
-        self.assertEqual(gc.default_gh(), str(shim))
+        gc.shutil.which = lambda name, *a, **k: "/on/path/gh"
+        self.assertEqual(gc.default_gh(), "/on/path/gh")
         os.environ["GH_BIN"] = "/x/shared-gh"
         self.assertEqual(gc.default_gh(), "/x/shared-gh")
         os.environ["GH_CACHE_GH_BIN"] = "/x/cache-gh"
