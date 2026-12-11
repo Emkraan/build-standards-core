@@ -76,7 +76,10 @@ class DiskError(Exception):
 
 class OverCap(DiskError):
     def __init__(self, category, rows, cap):
-        super().__init__(f"{category} is over the change cap of {cap} ({len(rows)} items), nothing was removed", 409)
+        super().__init__(
+            f"{category} is over the change cap of {cap} ({len(rows)} items), nothing was removed",
+            409,
+        )
         self.rows, self.cap = rows, cap
 
 
@@ -96,7 +99,9 @@ def _path(value, what):
     real = os.path.realpath(p)
     home = _home()
     if real == os.sep or real == home or home.startswith(real + os.sep):
-        raise DiskError(f"{what} may not be the filesystem root, the home folder or a parent of it", 500)
+        raise DiskError(
+            f"{what} may not be the filesystem root, the home folder or a parent of it", 500
+        )
     return p
 
 
@@ -122,7 +127,10 @@ def _category(raw):
     cid = raw["id"]
     policy, kind = raw.get("policy", "manual"), raw.get("kind", "age_dirs")
     if policy not in POLICIES or kind not in KINDS:
-        raise DiskError(f"category {cid}: policy is one of {', '.join(POLICIES)} and kind one of {', '.join(KINDS)}", 500)
+        raise DiskError(
+            f"category {cid}: policy is one of {', '.join(POLICIES)} and kind one of {', '.join(KINDS)}",
+            500,
+        )
     cap = raw.get("max_items", DEFAULT_CAP)
     if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
         raise DiskError(f"category {cid}: max_items must be a whole number of at least 1", 500)
@@ -143,7 +151,9 @@ def _category(raw):
             roots=[_path(r, f"category {cid} root") for r in roots],
             name_glob=str(raw.get("name_glob") or "*"),
             min_age_hours=_num(raw.get("min_age_hours"), "min_age_hours", 24.0, 0.01, 24 * 365),
-            emergency_age_hours=_num(raw.get("emergency_age_hours"), "emergency_age_hours", None, 0.01, 24 * 365),
+            emergency_age_hours=_num(
+                raw.get("emergency_age_hours"), "emergency_age_hours", None, 0.01, 24 * 365
+            ),
             busy_process=_names(raw.get("busy_process"), "busy_process"),
             busy_age_hours=_num(raw.get("busy_age_hours"), "busy_age_hours", None, 0.01, 24 * 365),
             keep_newest=int(_num(raw.get("keep_newest"), "keep_newest", 0, 0, 1000)),
@@ -160,7 +170,11 @@ def _category(raw):
             if not isinstance(e, dict) or not ID.match(str(e.get("id", ""))):
                 raise DiskError(f"category {cid}: an entry needs an id", 500)
             rows.append(
-                {"id": e["id"], "path": _path(e.get("path"), f"entry {e['id']}"), "processes": _names(e.get("processes"), "processes")}
+                {
+                    "id": e["id"],
+                    "path": _path(e.get("path"), f"entry {e['id']}"),
+                    "processes": _names(e.get("processes"), "processes"),
+                }
             )
         cat["entries"] = rows
     return cat
@@ -184,7 +198,9 @@ def load_config(raw):
     for m in raw.get("map_roots") or []:
         if not isinstance(m, dict):
             raise DiskError("a map root is an object with a path", 500)
-        maps.append({"path": _path(m.get("path"), "map root"), "hint": str(m.get("hint") or "")[:200]})
+        maps.append(
+            {"path": _path(m.get("path"), "map root"), "hint": str(m.get("hint") or "")[:200]}
+        )
     return {
         "volume": str(raw.get("volume") or os.sep),
         "pressure_pct": pressure,
@@ -201,7 +217,9 @@ def config_for(provider=None):
         try:
             return load_config(json.loads(Path(file).read_text(encoding="utf-8")))
         except (OSError, ValueError) as exc:
-            raise DiskError(f"the disk config could not be read ({type(exc).__name__})", 500) from exc
+            raise DiskError(
+                f"the disk config could not be read ({type(exc).__name__})", 500
+            ) from exc
     fn = op.method(provider, "config")
     return load_config(fn()) if fn else None
 
@@ -313,7 +331,11 @@ def _has(path, args):
 def _scan_age_dirs(cat, cmds, now, emergency):
     names = running_names(cmds)
     busy = any(b in names for b in cat["busy_process"])
-    age_h = cat["emergency_age_hours"] if emergency and cat["emergency_age_hours"] else cat["min_age_hours"]
+    age_h = (
+        cat["emergency_age_hours"]
+        if emergency and cat["emergency_age_hours"]
+        else cat["min_age_hours"]
+    )
     if busy and cat["busy_age_hours"]:
         age_h = max(age_h, cat["busy_age_hours"])
     cwds = process_cwds() if cat["skip_if_cwd"] else []
@@ -324,7 +346,11 @@ def _scan_age_dirs(cat, cmds, now, emergency):
         rows = []
         for name in os.listdir(root):
             p = os.path.join(root, name)
-            if os.path.islink(p) or not os.path.isdir(p) or not fnmatch.fnmatchcase(name, cat["name_glob"]):
+            if (
+                os.path.islink(p)
+                or not os.path.isdir(p)
+                or not fnmatch.fnmatchcase(name, cat["name_glob"])
+            ):
                 continue
             rows.append((p, name, (now.timestamp() - _last_touched(p)) / 3600.0))
         newest = {r[1] for r in sorted(rows, key=lambda r: r[2])[: cat["keep_newest"]]}
@@ -352,13 +378,21 @@ def _scan_cache_dirs(cat, cmds):
         if not os.path.isdir(p) or os.path.islink(p):
             continue
         busy = sorted(t for t in e["processes"] if t in names)
-        ok, note = (False, f"kept: {busy[0]} is running") if busy else (True, "rebuilds on next use")
-        items.append({"path": p, "name": e["id"], "ok": ok, "note": note, "root": p, "contents_only": True})
+        ok, note = (
+            (False, f"kept: {busy[0]} is running") if busy else (True, "rebuilds on next use")
+        )
+        items.append(
+            {"path": p, "name": e["id"], "ok": ok, "note": note, "root": p, "contents_only": True}
+        )
     return items
 
 
 def scan_category(cat, cmds, now, emergency, sizes=True):
-    items = _scan_age_dirs(cat, cmds, now, emergency) if cat["kind"] == "age_dirs" else _scan_cache_dirs(cat, cmds)
+    items = (
+        _scan_age_dirs(cat, cmds, now, emergency)
+        if cat["kind"] == "age_dirs"
+        else _scan_cache_dirs(cat, cmds)
+    )
     if sizes:
         todo = [i for i in items if "mb" not in i]
         for i, mb in zip(todo, measure([i["path"] for i in todo])):
@@ -369,7 +403,9 @@ def scan_category(cat, cmds, now, emergency, sizes=True):
         "policy": cat["policy"],
         "why": cat["why"],
         "cleanable": cat["clean"],
-        "items": [{k: v for k, v in i.items() if k not in ("root", "contents_only")} for i in items],
+        "items": [
+            {k: v for k, v in i.items() if k not in ("root", "contents_only")} for i in items
+        ],
         "total_mb": sum(max(0, i.get("mb", 0)) for i in items),
         "eligible_mb": sum(max(0, i.get("mb", 0)) for i in items if i["ok"]),
         "eligible": sum(1 for i in items if i["ok"]),
@@ -387,12 +423,25 @@ def build_map(cfg):
     for m in cfg["map_roots"]:
         base = os.path.expanduser(m["path"])
         if os.path.isdir(base):
-            targets += [(n, os.path.join(base, n), m["hint"]) for n in sorted(os.listdir(base)) if not os.path.islink(os.path.join(base, n))]
-    sizes = measure([t[1] for t in targets]) if time.monotonic() - t0 < MAP_BUDGET_S else [-1] * len(targets)
-    rows = sorted(
-        ({"name": n, "path": p, "mb": mb, "hint": h} for (n, p, h), mb in zip(targets, sizes)), key=lambda r: -r["mb"]
+            targets += [
+                (n, os.path.join(base, n), m["hint"])
+                for n in sorted(os.listdir(base))
+                if not os.path.islink(os.path.join(base, n))
+            ]
+    sizes = (
+        measure([t[1] for t in targets])
+        if time.monotonic() - t0 < MAP_BUDGET_S
+        else [-1] * len(targets)
     )
-    return {"checked_utc": iso(now_utc()), "entries": rows[:30], "measured_mb": sum(max(0, r["mb"]) for r in rows)}
+    rows = sorted(
+        ({"name": n, "path": p, "mb": mb, "hint": h} for (n, p, h), mb in zip(targets, sizes)),
+        key=lambda r: -r["mb"],
+    )
+    return {
+        "checked_utc": iso(now_utc()),
+        "entries": rows[:30],
+        "measured_mb": sum(max(0, r["mb"]) for r in rows),
+    }
 
 
 # ---- state ----------------------------------------------------------------------------------------------------
@@ -483,7 +532,9 @@ def _delete(cat, item, row, now, emergency):
         again = scan_category(cat, process_commands(), now, emergency, sizes=False)
         live = next((i for i in again["_raw"] if i["path"] == p), None)
         if live is None or not live["ok"]:
-            return dict(row, ok=False, message="kept: " + (live["note"] if live else "it is gone"), mb=0)
+            return dict(
+                row, ok=False, message="kept: " + (live["note"] if live else "it is gone"), mb=0
+            )
         if item.get("contents_only"):
             for child in os.listdir(p):
                 _rmtree(os.path.join(p, child))
@@ -502,7 +553,9 @@ def clean(cfg, categories=None, auto=False, dry_run=True, now=None):
 
     Each category is scanned again now, each item is re-verified immediately before its delete, a read error refuses the run, a category the
     config did not approve (`clean` false) is refused, and one with more eligible items than its cap removes none (OverCap)."""
-    if categories is not None and (not isinstance(categories, list) or not all(isinstance(c, str) for c in categories)):
+    if categories is not None and (
+        not isinstance(categories, list) or not all(isinstance(c, str) for c in categories)
+    ):
         raise DiskError("categories must be a list of text")
     by_id = {c["id"]: c for c in cfg["categories"]}
     unknown = [c for c in categories or [] if c not in by_id]
@@ -512,9 +565,16 @@ def clean(cfg, categories=None, auto=False, dry_run=True, now=None):
     try:
         now = now or now_utc()
         disk = usage(cfg)
-        pressure, emergency = disk["used_pct"] >= cfg["pressure_pct"], disk["used_pct"] >= cfg["emergency_pct"]
+        pressure, emergency = (
+            disk["used_pct"] >= cfg["pressure_pct"],
+            disk["used_pct"] >= cfg["emergency_pct"],
+        )
         if auto:
-            wanted = [c["id"] for c in cfg["categories"] if c["policy"] == "auto" or (c["policy"] == "pressure" and pressure)]
+            wanted = [
+                c["id"]
+                for c in cfg["categories"]
+                if c["policy"] == "auto" or (c["policy"] == "pressure" and pressure)
+            ]
         else:
             wanted = categories or []
         refused = [c for c in wanted if not by_id[c]["clean"]]
@@ -522,20 +582,33 @@ def clean(cfg, categories=None, auto=False, dry_run=True, now=None):
             if auto:
                 wanted = [c for c in wanted if by_id[c]["clean"]]
             else:
-                raise DiskError(f"category {refused[0]} is not approved for cleaning in the config", 403)
+                raise DiskError(
+                    f"category {refused[0]} is not approved for cleaning in the config", 403
+                )
         results = []
         for cid in wanted:
             cat = by_id[cid]
             scanned = scan_category(cat, process_commands(), now, emergency, sizes=False)
             raw = [i for i in scanned["_raw"] if i["ok"]]
             if len(raw) > cat["max_items"]:
-                raise OverCap(cid, [{"name": i["name"], "path": i["path"]} for i in raw], cat["max_items"])
+                raise OverCap(
+                    cid, [{"name": i["name"], "path": i["path"]} for i in raw], cat["max_items"]
+                )
             todo = [i for i in raw if "mb" not in i]
             for i, mb in zip(todo, measure([i["path"] for i in todo])):
                 i["mb"] = mb
             for i in raw:
-                row = {"category": cid, "name": i["name"], "path": i["path"], "mb": max(0, i.get("mb", 0))}
-                results.append(dict(row, ok=None, message="would remove") if dry_run else _delete(cat, i, row, now, emergency))
+                row = {
+                    "category": cid,
+                    "name": i["name"],
+                    "path": i["path"],
+                    "mb": max(0, i.get("mb", 0)),
+                }
+                results.append(
+                    dict(row, ok=None, message="would remove")
+                    if dry_run
+                    else _delete(cat, i, row, now, emergency)
+                )
         freed = sum(r["mb"] for r in results if r["ok"])
         after = []
         if not dry_run:
@@ -651,7 +724,9 @@ def main(argv=None):
         return 1
     bad = 0
     for row in res["results"]:
-        verb = "Would remove" if row["ok"] is None else "Removed" if row["ok"] else "Could not remove"
+        verb = (
+            "Would remove" if row["ok"] is None else "Removed" if row["ok"] else "Could not remove"
+        )
         bad += row["ok"] is False
         print(f"{verb} {row['category']}: {row['name']} ({row['mb']} MB) - {row['message']}")
     return 1 if bad else 0

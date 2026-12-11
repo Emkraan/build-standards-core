@@ -134,7 +134,19 @@ class DiskSlot(Base):
         import optional
 
         cfg = self.d / "disk.json"
-        cfg.write_text(json.dumps({"categories": [{"id": "caches", "kind": "cache_dirs", "entries": [{"id": "a", "path": str(self.d / "c")}]}]}))
+        cfg.write_text(
+            json.dumps(
+                {
+                    "categories": [
+                        {
+                            "id": "caches",
+                            "kind": "cache_dirs",
+                            "entries": [{"id": "a", "path": str(self.d / "c")}],
+                        }
+                    ]
+                }
+            )
+        )
         os.environ["OPSCENTER_DISK_CONFIG"] = str(cfg)
         self.addCleanup(os.environ.pop, "OPSCENTER_DISK_CONFIG", None)
         probe = reg.Registry()

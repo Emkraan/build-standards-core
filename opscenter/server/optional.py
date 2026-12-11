@@ -115,7 +115,10 @@ def register(r):
 
         phone_pairing.register(r, op.load("OPSCENTER_PHONE_PROVIDER"))
         on.append("phone_pairing")
-    if os.environ.get("OPSCENTER_DISK_CONFIG", "").strip() or os.environ.get("OPSCENTER_DISK_PROVIDER", "").strip():
+    if (
+        os.environ.get("OPSCENTER_DISK_CONFIG", "").strip()
+        or os.environ.get("OPSCENTER_DISK_PROVIDER", "").strip()
+    ):
         # Either one is the opt in: with neither there is no route and no Disk tab. A clean is dry run first, typed confirm, loopback only (12.115).
         import disk_cleanup
 

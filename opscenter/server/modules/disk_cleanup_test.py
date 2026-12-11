@@ -63,7 +63,13 @@ class Base(unittest.TestCase):
             mock.patch.object(dc, "process_commands", lambda: list(self.procs)),
             mock.patch.object(dc, "process_cwds", lambda: list(self.cwds)),
             mock.patch.object(
-                dc, "usage", lambda cfg: {"total_gb": 500.0, "free_gb": 500 - self.used * 5, "used_pct": self.used}
+                dc,
+                "usage",
+                lambda cfg: {
+                    "total_gb": 500.0,
+                    "free_gb": 500 - self.used * 5,
+                    "used_pct": self.used,
+                },
             ),
         ]
         for p in patches:
@@ -158,9 +164,11 @@ class Scan(Base):
 
     def test_an_unreadable_process_list_refuses_the_scan(self):
         make(self.root, "run-old")
-        with mock.patch.object(dc, "process_commands", side_effect=OSError("no ps")):
-            with self.assertRaises(OSError):
-                dc.scan(self.cfg())
+        with (
+            mock.patch.object(dc, "process_commands", side_effect=OSError("no ps")),
+            self.assertRaises(OSError),
+        ):
+            dc.scan(self.cfg())
 
     def test_a_missing_root_is_an_empty_category_not_an_error(self):
         out = dc.scan(self.cfg(runs_cat(self.d / "nowhere")))
@@ -233,9 +241,11 @@ class Clean(Base):
 
     def test_an_unreadable_process_list_refuses_a_real_clean(self):
         d = make(self.root, "run-old")
-        with mock.patch.object(dc, "process_commands", side_effect=OSError("no ps")):
-            with self.assertRaises(OSError):
-                dc.clean(self.cfg(), ["runs"], dry_run=False)
+        with (
+            mock.patch.object(dc, "process_commands", side_effect=OSError("no ps")),
+            self.assertRaises(OSError),
+        ):
+            dc.clean(self.cfg(), ["runs"], dry_run=False)
         self.assertTrue(d.exists())
 
     def test_a_path_outside_its_root_is_refused_at_the_delete(self):
@@ -349,9 +359,13 @@ class Routes(Base):
 
     def test_a_forwarded_request_may_not_clean_but_may_read(self):
         make(self.root, "run-old")
-        status, out = self.call("disk.clean", {"categories": ["runs"]}, headers={"X-Forwarded-For": "10.0.0.9"})
+        status, out = self.call(
+            "disk.clean", {"categories": ["runs"]}, headers={"X-Forwarded-For": "10.0.0.9"}
+        )
         self.assertEqual(status, 403)
-        self.assertEqual(self.call("disk.get", headers={"X-Forwarded-For": "10.0.0.9"})["categories"], [])
+        self.assertEqual(
+            self.call("disk.get", headers={"X-Forwarded-For": "10.0.0.9"})["categories"], []
+        )
 
     def test_a_provider_with_authorize_decides_and_the_null_default_refuses(self):
         root = self.root
@@ -363,16 +377,24 @@ class Routes(Base):
             def config(self):
                 return {"categories": [runs_cat(root)]}
 
-        for name, body in (("disk.get", None), ("disk.scan", {}), ("disk.clean", {"categories": ["runs"]})):
+        for name, body in (
+            ("disk.get", None),
+            ("disk.scan", {}),
+            ("disk.clean", {"categories": ["runs"]}),
+        ):
             status, out = self.call(name, body, provider=P())
             self.assertEqual(status, 403, name)
-        self.assertEqual(self.call("disk.get", headers={"X-User": "me"}, provider=P())["categories"], [])
+        self.assertEqual(
+            self.call("disk.get", headers={"X-User": "me"}, provider=P())["categories"], []
+        )
 
     def test_over_the_cap_is_a_409_pair_with_the_rows(self):
         for n in "abc":
             make(self.root, f"run-{n}")
         self.file.write_text(json.dumps({"categories": [runs_cat(self.root, max_items=1)]}))
-        status, out = self.call("disk.clean", {"categories": ["runs"], "dry_run": False, "confirm": "runs"})
+        status, out = self.call(
+            "disk.clean", {"categories": ["runs"], "dry_run": False, "confirm": "runs"}
+        )
         self.assertEqual((status, out["cap"], len(out["rows"])), (409, 1, 3))
 
     def test_a_broken_config_is_a_500_pair_and_no_config_a_404(self):
