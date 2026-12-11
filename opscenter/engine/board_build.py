@@ -18,6 +18,13 @@ Config:  OPSCENTER_ROOT, OPSCENTER_STATE_DIR (paths.py), OPSCENTER_AGENT_HOME
                                     (default <state>/public-data)
          OPSCENTER_BUNDLE_DATASETS  JSON {file name: source JSON file}: further datasets copied through as they are
          OPSCENTER_MONITORS         JSON [{"name", "path"}]: monitor state files whose last run time the board shows
+         OPSCENTER_SCHEDULE         JSON {"tz", "days", "from", "to", "slot_min", "grace_min", "synth_stale_min"}: when the
+                                    collectors and the analysis are expected to run. Unset means no schedule: no monitor
+                                    verdict (`lapsed`) and no `synth_stale` is written
+         OPSCENTER_FREEZE_SYNC_STATUS  the freeze sync status file (default freeze-sync-status.json beside the freeze file)
+         OPSCENTER_FREEZE_SYNC_STALE_H hours after the last good freeze sync that the header calls it stale (default 36)
+         OPSCENTER_BUNDLE_LOCK      the one-bundler lock file (default <state>/dashboard/.bundle.lock)
+         OPSCENTER_BUNDLE_WAIT_S    how long --wait waits for the lock (default 60)
          OPSCENTER_TZ               the zone of the "refreshed" stamp (default UTC)
          OPSCENTER_PEOPLE           plug-in with agenda_action_items() and harvest(force): the 1:1 board
          OPSCENTER_BOARD_SOURCES    JSON list of plug-ins with action_items() (and harvest_feeds()): extra items
@@ -30,6 +37,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -68,16 +76,52 @@ def load_json(p, default=None):
         return default if default is not None else {}
 
 
-def freeze_status(p):
+def _int_env(name, default):
+    try:
+        return int(os.environ.get(name) or default)
+    except ValueError:
+        return default
+
+
+def _freeze_sync(status_path, now_utc=None):
+    """How fresh the freeze mirror is, from the freeze sync status file ({"checked_at", "last_ok", "ok", "error"}).
+    None when no sync has ever written one (nothing is shown). stale is true when the last run failed or the last
+    good read is older than OPSCENTER_FREEZE_SYNC_STALE_H hours (default 36), so a job that stopped or a lapsed
+    sign-in shows on the header instead of a quiet old calendar. A missing or unreadable last_ok is stale."""
+    st = load_json(status_path, None)
+    if not isinstance(st, dict) or not st:
+        return None
+    try:
+        last_ok = dt.datetime.fromisoformat(str(st.get("last_ok")).replace("Z", "+00:00"))
+        now = (now_utc or dt.datetime.now(dt.timezone.utc)).astimezone(
+            last_ok.tzinfo or dt.timezone.utc
+        )
+        old = (now - last_ok).total_seconds() > _int_env("OPSCENTER_FREEZE_SYNC_STALE_H", 36) * 3600
+    except (TypeError, ValueError):
+        old = True  # no good read on record (fail closed)
+    failed = st.get("ok") is False
+    return {
+        "checked_at": st.get("checked_at"),
+        "last_ok": st.get("last_ok"),
+        "ok": not failed,
+        "error": str(st.get("error"))[:300] if failed and st.get("error") else None,
+        "stale": failed or old,
+    }
+
+
+def freeze_status(p, now_utc=None, sync_status=None):
     """Current and next change-freeze window from the freeze file ({"timezone", "windows": [{name, start, end,
     exception, kind?}], "synced"}). Window times are wall clock in the file's zone (default UTC). A window of kind
-    go-live is not a freeze: it goes to `go_live` (awareness) and never moves in_freeze, current or next."""
+    go-live is not a freeze: it goes to `go_live` (awareness) and never moves in_freeze, current or next. When the
+    freeze sync status file exists (sync_status, else OPSCENTER_FREEZE_SYNC_STATUS, else freeze-sync-status.json
+    beside the freeze file) the answer also carries `sync` (see _freeze_sync). With no status file the answer has no
+    `sync` key. now_utc is for tests."""
     cf = load_json(p, {})
     try:
         zone = ZoneInfo(cf.get("timezone") or "UTC")
     except Exception:  # noqa: BLE001
         zone = ZoneInfo("UTC")
-    now = dt.datetime.now(zone).replace(tzinfo=None)
+    now = (now_utc or dt.datetime.now(dt.timezone.utc)).astimezone(zone).replace(tzinfo=None)
     current, upcoming = None, None
     go_live = []
     for w in sorted(cf.get("windows") or [], key=lambda w: w.get("start") or ""):
@@ -107,18 +151,125 @@ def freeze_status(p):
             current = rec
         elif start > now and upcoming is None:
             upcoming = {**rec, "days_out": (start.date() - now.date()).days}
-    return {
+    out = {
         "in_freeze": current is not None,
         "current": current,
         "next": upcoming,
         "go_live": go_live[:5],
         "synced": cf.get("synced") or (cf.get("source_workbook") or {}).get("last_synced"),
     }
+    status = (
+        sync_status
+        or os.environ.get("OPSCENTER_FREEZE_SYNC_STATUS")
+        or Path(p).parent / "freeze-sync-status.json"
+    )
+    sync = _freeze_sync(status, now_utc)
+    if sync is not None:
+        out["sync"] = sync
+    return out
 
 
-def monitor_health():
+# The schedule the collectors and the analysis are expected to keep (OPSCENTER_SCHEDULE). The server owns the rule, so a
+# page only shows the verdict and a quiet weekend or night never reads as a failure. A lapse is a last read older than the
+# newest slot that had a full grace period to finish, with one more slot of grace.
+
+
+def schedule():
+    """The parsed OPSCENTER_SCHEDULE, or None when it is unset or not usable (a note is printed for a bad one).
+    Keys: tz (default UTC), days (weekday numbers, Monday 0, default 0-4), from and to (hours, default 0 and 24, the
+    window is from <= hour < to), slot_min (10), grace_min (30), synth_stale_min (120)."""
+    raw = os.environ.get("OPSCENTER_SCHEDULE")
+    if not raw:
+        return None
+    try:
+        c = json.loads(raw)
+        if not isinstance(c, dict):
+            raise ValueError("not an object")
+        days = c.get("days", [0, 1, 2, 3, 4])
+        lo, hi = int(c.get("from", 0)), int(c.get("to", 24))
+        if not (
+            isinstance(days, list)
+            and days
+            and all(isinstance(d, int) and 0 <= d <= 6 for d in days)
+        ):
+            raise ValueError("days must be a list of weekday numbers 0 to 6")
+        if not 0 <= lo < hi <= 24:
+            raise ValueError("from and to must satisfy 0 <= from < to <= 24")
+        return {
+            "zone": ZoneInfo(c.get("tz") or "UTC"),
+            "days": sorted(set(days)),
+            "from": lo,
+            "to": hi,
+            "slot_min": int(c.get("slot_min", 10)),
+            "grace_min": int(c.get("grace_min", 30)),
+            "synth_stale_min": int(c.get("synth_stale_min", 120)),
+        }
+    except Exception as e:  # noqa: BLE001 - a bad schedule turns the verdicts off, it never breaks the board
+        print(f"OPSCENTER_SCHEDULE ignored: {e}")
+        return None
+
+
+def _in_window(t, sch):
+    return t.weekday() in sch["days"] and sch["from"] <= t.hour < sch["to"]
+
+
+def last_expected_read(now_utc, sch):
+    """The newest moment in the schedule that is at least grace_min old, as an aware datetime in the schedule zone."""
+    t = now_utc.astimezone(sch["zone"]) - dt.timedelta(minutes=sch["grace_min"])
+    end = {"hour": sch["to"] - 1, "minute": 59, "second": 0, "microsecond": 0}
+    for _ in range(15):
+        if _in_window(t, sch):
+            return t
+        if t.weekday() in sch["days"] and t.hour >= sch["to"]:
+            t = t.replace(**end)
+        else:
+            t = (t - dt.timedelta(days=1)).replace(**end)
+    return t
+
+
+def _aware(stamp):
+    """The stamp as an aware datetime (no zone means UTC), or None when it is missing or unreadable."""
+    try:
+        got = dt.datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return got if got.tzinfo else got.replace(tzinfo=dt.timezone.utc)
+
+
+def monitor_lapsed(updated, now_utc=None, sch=None):
+    """True when a collector missed its schedule, False when it kept it, None when there is no schedule. A missing or
+    unreadable stamp is a lapse (fail closed)."""
+    sch = sch or schedule()
+    if sch is None:
+        return None
+    read_at = _aware(updated)
+    if read_at is None:
+        return True
+    now_utc = now_utc or dt.datetime.now(dt.timezone.utc)
+    return read_at < last_expected_read(now_utc, sch) - dt.timedelta(minutes=sch["slot_min"])
+
+
+def synth_stale(generated, now_utc=None, sch=None):
+    """True when the analysis is older than synth_stale_min inside the schedule window (days and hours). Outside the
+    window nothing is expected to run, so an old analysis is not a problem then. None when there is no schedule. A
+    missing or unreadable stamp inside the window counts as stale (fail closed)."""
+    sch = sch or schedule()
+    if sch is None:
+        return None
+    now_utc = now_utc or dt.datetime.now(dt.timezone.utc)
+    if not _in_window(now_utc.astimezone(sch["zone"]), sch):
+        return False
+    made = _aware(generated)
+    if made is None:
+        return True
+    return now_utc - made > dt.timedelta(minutes=sch["synth_stale_min"])
+
+
+def monitor_health(now_utc=None):
     """Last run time of each monitor named in OPSCENTER_MONITORS ([{"name", "path"}]). A monitor state writes its
-    last run under "updated"; the legacy keys are read as a fallback."""
+    last run under "updated", and the legacy keys are read as a fallback. With OPSCENTER_SCHEDULE set each carries
+    `lapsed` (monitor_lapsed). With none the answer is the name and the time only."""
+    sch = schedule()
     try:
         listed = json.loads(os.environ.get("OPSCENTER_MONITORS") or "[]")
     except ValueError:
@@ -129,7 +280,10 @@ def monitor_health():
             continue
         d = load_json(m["path"])
         updated = d.get("updated") or d.get("last_check_utc") or d.get("updated_utc")
-        out.append({"name": m.get("name") or Path(m["path"]).stem, "updated": updated})
+        rec = {"name": m.get("name") or Path(m["path"]).stem, "updated": updated}
+        if sch is not None:
+            rec["lapsed"] = monitor_lapsed(updated, now_utc, sch)
+        out.append(rec)
     return out
 
 
@@ -267,6 +421,9 @@ def load_action_center(p):
     is on the Action Center, linked back to the person's 1:1."""
     contract = settle_analysis(Path(p).parent)
     ac = load_json(p, {})
+    sch = schedule()
+    if sch is not None:
+        ac["synth_stale"] = synth_stale(ac.get("generated_utc"), sch=sch)
     ac["contract"] = {k: contract[k] for k in ("status", "errors", "coverage_checked", "streak")}
     items = ac.setdefault("items", []) or []
     # Items the ops center raises by itself (1:1 agenda oo-, files file-, automations auto-), deterministic, merged
@@ -350,7 +507,63 @@ def load_action_center(p):
     return ac
 
 
-def main():
+def bundle_lock_path():
+    return Path(os.environ.get("OPSCENTER_BUNDLE_LOCK") or STATE / "dashboard" / ".bundle.lock")
+
+
+def take_lock(wait_s=0):
+    """One bundler at a time (a refresh tick, a live state watch and a card action can all start one). Returns the
+    open lock file, or None when another run holds it and wait_s ran out. A host with no fcntl runs unlocked and
+    gets a dummy that closes."""
+    try:
+        import fcntl
+    except ImportError:
+        return open(os.devnull)  # noqa: SIM115 - the caller closes it
+    path = bundle_lock_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fh = open(path, "a+")  # noqa: SIM115 - held open for the lock, closed by the caller
+    end = time.time() + wait_s
+    while True:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fh
+        except OSError:
+            if time.time() >= end:
+                fh.close()
+                return None
+            time.sleep(0.5)
+
+
+def write_if_changed(path, text):
+    """Atomic write (temp file, then rename) and no write at all when the content is the same, so a reader never
+    sees half a file and a watcher sees no change for an unchanged dataset. True when written."""
+    path = Path(path)
+    try:
+        if path.read_text(encoding="utf-8") == text:
+            return False
+    except OSError:
+        pass
+    tmp = path.with_name(path.name + f".tmp-{os.getpid()}")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+    return True
+
+
+def main(argv=None):
+    """Compose and write the data files. One run at a time: a second run exits at once (or waits up to
+    OPSCENTER_BUNDLE_WAIT_S with --wait) and writes nothing."""
+    argv = sys.argv[1:] if argv is None else argv
+    lock = take_lock(_int_env("OPSCENTER_BUNDLE_WAIT_S", 60) if "--wait" in argv else 0)
+    if lock is None:
+        print("bundle skipped: another run holds the lock")
+        return 0
+    try:
+        return _bundle()
+    finally:
+        lock.close()
+
+
+def _bundle():
     for d in OUT_DIRS:
         d.mkdir(parents=True, exist_ok=True)
     # Keep the 1:1 topic ledger current even when no browser is open (people plug-in, pure parsing).
@@ -382,8 +595,8 @@ def main():
     written = 0
     for out in OUT_DIRS:
         for fname, data in datasets.items():
-            (out / fname).write_text(json.dumps(data, indent=2), encoding="utf-8")
-            written += 1
+            if write_if_changed(out / fname, json.dumps(data, indent=2)):
+                written += 1
     print(f"bundled {len(datasets)} datasets x {len(OUT_DIRS)} targets ({written} files)")
     return 0
 

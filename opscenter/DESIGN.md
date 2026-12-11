@@ -1312,7 +1312,7 @@ Plug-ins, each a python file named by an environment variable, each optional (ab
 
 The bundle step writes to `OPSCENTER_BUNDLE_OUT` (default `<state>/public-data`), copies the datasets named in
 `OPSCENTER_BUNDLE_DATASETS` through, reads monitor files from `OPSCENTER_MONITORS`, and stamps the refresh time in
-`OPSCENTER_TZ`. The design's direction is live reads with no bundle (2.4); this is the step a consumer still on a bundle runs.
+`OPSCENTER_TZ`. The design's direction is live reads with no bundle (2.4), and this is the step a consumer still on a bundle runs. The schedule, freeze sync and lock settings are in 12.117.
 
 Differences from the running code, marked honestly: the running collector had Teams, Slack, Jira and a named owner in
 its adapters. They are generic here (`chat_feeds`, `tracker`, `owner_name`), so the source ids are `chat.*`, `tracker.assigned`
@@ -2392,6 +2392,17 @@ Operator decision, 2026-12-02: build the remaining LAN login in the core, as the
 - **Provider.** `lan_access.LanProvider` has `lan()`, `trusted()`, `signout(id)` and `signout_all()` over the store, for `phone_pairing.register`. Targets come from the constructor or `OPSCENTER_LAN_TARGETS`. The routes keep rule 6 (loopback only, 403 on a forwarding header).
 - **Password.** `python3 server/lan_access.py set-password [user]` reads a hidden prompt, prints nothing secret and signs every device out. Files default to `~/.opscenter/` and are set by `OPSCENTER_LAN_LOGIN_FILE` and `OPSCENTER_LAN_STATE_FILE`.
 - **Not here.** The https edge, the certificate authority and the trust page (rules 3 and 4) stay the consumer's, so `OPSCENTER_LAN_HTTPS` is a statement by the consumer that its listener is served over https.
+
+### 12.117 Board build hardening (parity item 8)
+
+`engine/board_build.py` gains four guards a consumer that runs the bundle on a timer needed. Each is off or unchanged until configured, so a bundle with none of the settings writes the same files as before.
+
+- **Schedule verdicts.** `OPSCENTER_SCHEDULE` is JSON `{tz, days, from, to, slot_min, grace_min, synth_stale_min}`: the zone (default UTC), the weekdays (Monday is 0, default 0 to 4), the hours the collectors run in (`from <= hour < to`, default 0 to 24), the collector interval in minutes (10), the time a read gets to finish (30) and how old the analysis may be inside the window (120). With it set, every monitor row carries `lapsed` and the board carries `synth_stale`. A lapse is a last read older than the newest scheduled moment that is `grace_min` old, less one `slot_min`, so a quiet weekend or night is never a lapse. `synth_stale` is only ever true inside the window. A missing or unreadable stamp is a lapse and is stale (fail closed). The server owns the rule and a page shows the verdict. With the variable unset or unusable (a note is printed) neither key is written.
+- **Freeze sync.** `freeze.json` carries `sync` when a status file exists (`OPSCENTER_FREEZE_SYNC_STATUS`, else `freeze-sync-status.json` beside the freeze file): `{checked_at, last_ok, ok, error, stale}`. `stale` is true when the last run failed or the last good read is older than `OPSCENTER_FREEZE_SYNC_STALE_H` hours (36), or has none. A stopped job or a lapsed sign-in shows on the header instead of a quiet old calendar. With no status file there is no `sync` key. The page that reads it is the consumer's.
+- **Build lock.** One bundler at a time. A second run exits at once (or waits up to `OPSCENTER_BUNDLE_WAIT_S`, 60, with `--wait`) and writes nothing. The lock file is `OPSCENTER_BUNDLE_LOCK`, else `<state>/dashboard/.bundle.lock`. A host with no `fcntl` runs unlocked.
+- **Atomic, quiet writes.** `write_if_changed` writes a temp file and renames it, and writes nothing when the content is the same, so a reader never sees half a file and a file watcher sees no change for an unchanged dataset.
+
+`freeze_status` and `monitor_health` take the moment as an argument for tests. Not ported: the freeze source links (they name one wiki product), the list of source files for a live state watch and the fixed collector schedule, which is now the setting above.
 
 ### 12.71 Two test rules: wait for transitions, and run a class alone
 

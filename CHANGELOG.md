@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-11 (v2.93.0, opscenter: board build hardening)
+
+- Added: `OPSCENTER_SCHEDULE` (the zone, weekdays, hours, slot and grace of the collectors, and how old the analysis may be). With it set, each monitor row carries `lapsed` and the board carries `synth_stale`, both decided on the server so a page only shows a verdict, and a quiet weekend or night is never a lapse. A missing or unreadable stamp fails closed. Unset, neither key is written.
+- Added: `freeze.json` carries `sync` (`ok`, `last_ok`, `error`, `stale`) when a freeze sync status file exists, so a stopped job or a lapsed sign-in shows instead of a quiet old calendar. Settings `OPSCENTER_FREEZE_SYNC_STATUS` and `OPSCENTER_FREEZE_SYNC_STALE_H` (default 36).
+- Added: one bundler at a time. A second run exits and writes nothing, or waits with `--wait`. Settings `OPSCENTER_BUNDLE_LOCK` and `OPSCENTER_BUNDLE_WAIT_S`.
+- Changed: the bundle writes each file atomically and not at all when the content is unchanged, so a reader never sees half a file and a watcher sees no change for an unchanged dataset. `board_build.main` takes `argv`.
+- Added: 18 tests in `engine/board_build_test.py` (null state, bad schedule, the weekday rules, a schedule that is not New York, the freeze sync cases, the lock and the quiet write). The 9 existing tests pass unchanged.
+- Found on a real consumer: a collector that stopped overnight read as a failure every morning, and a stopped freeze sync left a stale calendar on the header with no sign.
+- Adoption risk: low. With none of the new settings the bundle writes the same data as before, apart from the atomic write.
+
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
 - Changed: archiving or restoring a plan whose name was already taken at the destination failed with "Rename one of them first", and the page gave no way to act on it. `server/modules/plans.py` now raises a `Collision` (a `Conflict`, still 409) whose body carries both copies and a free `keep_both_to` name, and `POST /api/plans/archive` and `/restore` accept `on_conflict` of `replace` or `keep_both`. Replace moves the copy it replaces to the trash first, so nothing is lost. Any other value is 403. The Plans page shows the two copies side by side and offers Keep both or Replace.

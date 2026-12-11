@@ -54,6 +54,11 @@ class Board(unittest.TestCase):
             "OPSCENTER_TEAM_AWAY",
             "OPSCENTER_MONITORS",
             "OPSCENTER_BUNDLE_DATASETS",
+            "OPSCENTER_SCHEDULE",
+            "OPSCENTER_FREEZE_SYNC_STATUS",
+            "OPSCENTER_FREEZE_SYNC_STALE_H",
+            "OPSCENTER_BUNDLE_LOCK",
+            "OPSCENTER_BUNDLE_WAIT_S",
         ):
             os.environ.pop(k, None)
         import routing
@@ -257,6 +262,218 @@ class Board(unittest.TestCase):
         )
         self.assertEqual(json.loads((out / "extra.json").read_text()), {"hello": 1})
         self.assertIn("generated_et", json.loads((out / "manifest.json").read_text()))
+
+    # ---- schedule verdicts, freeze sync, the build lock (parity item 8) ----
+
+    NY = {"tz": "America/New_York", "days": [0, 1, 2, 3, 4], "from": 7, "to": 20}
+
+    def schedule_on(self, **kw):
+        os.environ["OPSCENTER_SCHEDULE"] = json.dumps({**self.NY, **kw})
+
+    @staticmethod
+    def ny(y, m, d, hh, mm):
+        """A New York winter wall time (UTC-5) as an aware UTC datetime."""
+        return dt.datetime(y, m, d, hh, mm, tzinfo=dt.timezone.utc) + dt.timedelta(hours=5)
+
+    def lapsed(self, read, now):
+        return self.B.monitor_lapsed(None if read is None else read.isoformat(), now)
+
+    def test_null_state_with_no_schedule_no_verdict_key_is_written(self):
+        m = self.d / "mon.json"
+        m.write_text(json.dumps({"updated": "2000-01-01T00:00:00Z"}))
+        os.environ["OPSCENTER_MONITORS"] = json.dumps([{"name": "Mail", "path": str(m)}])
+        self.assertIsNone(self.B.schedule())
+        self.assertIsNone(self.B.monitor_lapsed("2000-01-01T00:00:00Z"))
+        self.assertIsNone(self.B.synth_stale("2000-01-01T00:00:00Z"))
+        self.assertEqual(
+            self.B.monitor_health(), [{"name": "Mail", "updated": "2000-01-01T00:00:00Z"}]
+        )
+        self.assertNotIn("synth_stale", self.B.load_action_center(self.write_analysis([item()])))
+
+    def test_a_bad_schedule_turns_the_verdicts_off_and_never_raises(self):
+        for bad in (
+            "nope",
+            "[]",
+            '{"days": []}',
+            '{"days": [9]}',
+            '{"from": 9, "to": 9}',
+            '{"tz": "No/Such"}',
+        ):
+            os.environ["OPSCENTER_SCHEDULE"] = bad
+            self.assertIsNone(self.B.schedule(), bad)
+            self.assertIsNone(self.B.monitor_lapsed("x"), bad)
+
+    def test_fresh_read_on_a_weekday_is_fine(self):
+        self.schedule_on()
+        self.assertFalse(self.lapsed(self.ny(2026, 11, 16, 9, 55), self.ny(2026, 11, 16, 10, 0)))
+
+    def test_missed_weekday_slots_are_a_lapse(self):
+        self.schedule_on()
+        self.assertTrue(self.lapsed(self.ny(2026, 11, 16, 8, 0), self.ny(2026, 11, 16, 10, 0)))
+
+    def test_a_quiet_weekend_or_night_is_never_a_lapse(self):
+        self.schedule_on()
+        friday = self.ny(2026, 11, 13, 19, 50)
+        self.assertFalse(self.lapsed(friday, self.ny(2026, 11, 15, 23, 0)))  # Sunday night
+        self.assertFalse(self.lapsed(friday, self.ny(2026, 11, 16, 6, 0)))  # Monday before open
+        self.assertTrue(
+            self.lapsed(self.ny(2026, 11, 10, 12, 0), self.ny(2026, 11, 15, 23, 0))
+        )  # days stale
+
+    def test_a_missing_or_garbled_stamp_fails_closed_and_a_naive_one_is_utc(self):
+        self.schedule_on()
+        now = self.ny(2026, 11, 16, 10, 0)
+        self.assertTrue(self.lapsed(None, now))
+        self.assertTrue(self.B.monitor_lapsed("not a date", now))
+        self.assertFalse(self.B.monitor_lapsed(now.replace(tzinfo=None).isoformat(), now))
+
+    def test_the_schedule_is_a_parameter_not_a_new_york_weekday_rule(self):
+        # a seven day collector in Auckland, every 5 minutes, round the clock
+        os.environ["OPSCENTER_SCHEDULE"] = json.dumps(
+            {
+                "tz": "Pacific/Auckland",
+                "days": [0, 1, 2, 3, 4, 5, 6],
+                "slot_min": 5,
+                "grace_min": 10,
+            }
+        )
+        now = dt.datetime(2026, 11, 14, 3, 0, tzinfo=dt.timezone.utc)  # a Saturday
+        self.assertFalse(self.B.monitor_lapsed((now - dt.timedelta(minutes=12)).isoformat(), now))
+        self.assertTrue(self.B.monitor_lapsed((now - dt.timedelta(minutes=40)).isoformat(), now))
+        # a Wednesday only schedule reaches back to the last Wednesday
+        os.environ["OPSCENTER_SCHEDULE"] = json.dumps(
+            {"tz": "UTC", "days": [2], "from": 9, "to": 10}
+        )
+        sat = dt.datetime(2026, 11, 14, 12, 0, tzinfo=dt.timezone.utc)
+        wed = dt.datetime(2026, 11, 11, 9, 55, tzinfo=dt.timezone.utc)
+        self.assertFalse(self.B.monitor_lapsed(wed.isoformat(), sat))
+
+    def test_monitor_health_rows_carry_the_verdict_when_scheduled(self):
+        self.schedule_on()
+        m = self.d / "mon.json"
+        m.write_text(json.dumps({"updated": self.ny(2026, 11, 16, 9, 55).isoformat()}))
+        os.environ["OPSCENTER_MONITORS"] = json.dumps([{"name": "Mail", "path": str(m)}])
+        rows = self.B.monitor_health(self.ny(2026, 11, 16, 10, 0))
+        self.assertEqual([r["lapsed"] for r in rows], [False])
+
+    def test_synth_stale_only_counts_inside_the_window(self):
+        self.schedule_on()
+        s = self.B.synth_stale
+        self.assertTrue(s(self.ny(2026, 11, 16, 12, 0).isoformat(), self.ny(2026, 11, 16, 15, 0)))
+        self.assertFalse(s(self.ny(2026, 11, 16, 14, 0).isoformat(), self.ny(2026, 11, 16, 15, 0)))
+        old = self.ny(2026, 11, 10, 12, 0).isoformat()
+        self.assertFalse(s(old, self.ny(2026, 11, 15, 12, 0)))  # weekend
+        self.assertFalse(s(old, self.ny(2026, 11, 16, 3, 0)))  # night
+        self.assertTrue(s(None, self.ny(2026, 11, 16, 10, 0)))  # unreadable, fail closed
+        self.schedule_on(synth_stale_min=30)
+        self.assertTrue(s(self.ny(2026, 11, 16, 14, 0).isoformat(), self.ny(2026, 11, 16, 15, 0)))
+
+    def test_the_board_carries_synth_stale_when_scheduled(self):
+        self.schedule_on(days=[0, 1, 2, 3, 4, 5, 6], to=24, **{"from": 0})
+        ac = self.B.load_action_center(self.write_analysis([item()]))
+        self.assertIs(ac["synth_stale"], False)  # the fixture says 2099
+
+    def freeze_file(self, **extra):
+        f = self.d / "freeze.json"
+        f.write_text(json.dumps({"timezone": "UTC", "windows": [], **extra}))
+        return f
+
+    def test_null_state_freeze_with_no_sync_status_has_no_sync_key(self):
+        self.assertNotIn("sync", self.B.freeze_status(self.freeze_file()))
+
+    def test_freeze_sync_fresh_failed_old_and_unreadable(self):
+        f = self.freeze_file()
+        status = self.d / "freeze-sync-status.json"
+        now = dt.datetime(2026, 11, 16, 12, 0, tzinfo=dt.timezone.utc)
+        iso = lambda h: (now - dt.timedelta(hours=h)).isoformat()  # noqa: E731
+
+        def sync(doc):
+            status.write_text(json.dumps(doc))
+            return self.B.freeze_status(f, now)["sync"]
+
+        got = sync({"ok": True, "checked_at": iso(1), "last_ok": iso(1)})
+        self.assertEqual((got["ok"], got["stale"], got["error"]), (True, False, None))
+        got = sync(
+            {"ok": False, "checked_at": iso(1), "last_ok": iso(2), "error": "sign-in expired"}
+        )
+        self.assertEqual((got["ok"], got["stale"], got["error"]), (False, True, "sign-in expired"))
+        self.assertTrue(sync({"ok": True, "checked_at": iso(1), "last_ok": iso(40)})["stale"])
+        self.assertTrue(sync({"ok": True, "checked_at": iso(1)})["stale"])  # no good read on record
+        self.assertTrue(sync({"ok": True, "last_ok": "garbage"})["stale"])
+        status.write_text("{}")
+        self.assertNotIn("sync", self.B.freeze_status(f, now))
+        status.write_text("not json")
+        self.assertNotIn("sync", self.B.freeze_status(f, now))
+
+    def test_freeze_sync_age_limit_and_path_are_parameters(self):
+        f = self.freeze_file()
+        now = dt.datetime(2026, 11, 16, 12, 0, tzinfo=dt.timezone.utc)
+        other = self.d / "elsewhere.json"
+        other.write_text(
+            json.dumps({"ok": True, "last_ok": (now - dt.timedelta(hours=5)).isoformat()})
+        )
+        os.environ["OPSCENTER_FREEZE_SYNC_STATUS"] = str(other)
+        self.assertFalse(self.B.freeze_status(f, now)["sync"]["stale"])
+        os.environ["OPSCENTER_FREEZE_SYNC_STALE_H"] = "4"
+        self.assertTrue(self.B.freeze_status(f, now)["sync"]["stale"])
+        os.environ["OPSCENTER_FREEZE_SYNC_STALE_H"] = "bad"
+        self.assertFalse(self.B.freeze_status(f, now)["sync"]["stale"])  # back to 36
+
+    def test_freeze_window_follows_the_moment_given(self):
+        f = self.freeze_file(
+            windows=[{"name": "w", "start": "2026-11-16T00:00:00", "end": "2026-11-16T23:59:59"}]
+        )
+        inside = dt.datetime(2026, 11, 16, 12, 0, tzinfo=dt.timezone.utc)
+        self.assertTrue(self.B.freeze_status(f, inside)["in_freeze"])
+        self.assertFalse(self.B.freeze_status(f, inside + dt.timedelta(days=1))["in_freeze"])
+
+    def test_a_second_bundler_is_refused_while_one_holds_the_lock(self):
+        first = self.B.take_lock(0)
+        try:
+            self.assertIsNotNone(first)
+            self.assertIsNone(self.B.take_lock(0))
+            self.assertEqual(self.B.main([]), 0)  # skipped, nothing written
+            self.assertFalse((self.d / "out").exists() and any((self.d / "out").iterdir()))
+        finally:
+            first.close()
+        again = self.B.take_lock(0)
+        self.assertIsNotNone(again)
+        again.close()
+
+    def test_the_lock_file_and_the_wait_are_parameters(self):
+        os.environ["OPSCENTER_BUNDLE_LOCK"] = str(self.d / "locks" / "mine.lock")
+        first = self.B.take_lock(0)
+        self.assertTrue((self.d / "locks" / "mine.lock").exists())
+        self.assertFalse((self.state / "dashboard" / ".bundle.lock").exists())
+        os.environ["OPSCENTER_BUNDLE_WAIT_S"] = "0"
+        self.assertEqual(self.B.main(["--wait"]), 0)  # waits 0 seconds, skips
+        first.close()
+
+    def test_write_if_changed_is_atomic_and_quiet_when_nothing_changed(self):
+        p = self.d / "x.json"
+        self.assertTrue(self.B.write_if_changed(p, "a"))
+        mtime = p.stat().st_mtime_ns
+        self.assertFalse(self.B.write_if_changed(p, "a"))
+        self.assertEqual(p.stat().st_mtime_ns, mtime)
+        self.assertTrue(self.B.write_if_changed(p, "b"))
+        self.assertEqual(p.read_text(), "b")
+        self.assertEqual([f.name for f in self.d.iterdir() if ".tmp-" in f.name], [])
+
+    def test_a_second_main_writes_nothing_when_the_data_did_not_change(self):
+        p = self.write_analysis([item(key="k1")])
+        os.utime(p, (1, 1))
+        self.assertEqual(self.B.main(), 0)
+        out = self.d / "out"
+        # the board file carries a time derived field, so the unchanged ones are freeze and monitors
+        stamps = {
+            f.name: f.stat().st_mtime_ns
+            for f in out.iterdir()
+            if f.name in ("freeze.json", "monitors.json")
+        }
+        self.assertEqual(self.B.main(), 0)
+        self.assertEqual(
+            {f.name: f.stat().st_mtime_ns for f in out.iterdir() if f.name in stamps}, stamps
+        )
 
 
 if __name__ == "__main__":
