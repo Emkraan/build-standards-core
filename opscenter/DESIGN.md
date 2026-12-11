@@ -2391,6 +2391,7 @@ Operator decision, 2026-12-02: build the remaining LAN login in the core, as the
 - **Host list.** With the gate on, a Host is also the host's `.local` name or an IPv4 literal on the server port, plus `OPSCENTER_ALLOWED_HOSTS`. A name that only resolves to the host stays refused. The Origin check uses the same list.
 - **Provider.** `lan_access.LanProvider` has `lan()`, `trusted()`, `signout(id)` and `signout_all()` over the store, for `phone_pairing.register`. Targets come from the constructor or `OPSCENTER_LAN_TARGETS`. The routes keep rule 6 (loopback only, 403 on a forwarding header).
 - **Password.** `python3 server/lan_access.py set-password [user]` reads a hidden prompt, prints nothing secret and signs every device out. Files default to `~/.opscenter/` and are set by `OPSCENTER_LAN_LOGIN_FILE` and `OPSCENTER_LAN_STATE_FILE`.
+- **Lockout.** Five wrong passwords from one address inside five minutes lock it, and a locked address is refused (429) without the password being checked. The strikes are timestamps, so a slip that is older than the window no longer counts. `OPSCENTER_LAN_LOCK_AFTER` and `OPSCENTER_LAN_LOCK_SECONDS` change the two numbers and a bad value keeps the default. At most 1024 addresses are tracked.
 - **Not here.** The https edge, the certificate authority and the trust page (rules 3 and 4) stay the consumer's, so `OPSCENTER_LAN_HTTPS` is a statement by the consumer that its listener is served over https.
 
 ### 12.71 Two test rules: wait for transitions, and run a class alone

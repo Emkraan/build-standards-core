@@ -9,7 +9,8 @@ form, the session cookie, the Host list and the provider class that connects `mo
 
 Config (environment): OPSCENTER_LAN_LOGIN_FILE (default ~/.opscenter/lan-login.json), OPSCENTER_LAN_STATE_FILE (default
 ~/.opscenter/lan-state.json), OPSCENTER_LAN_HTTPS (1 when the listener is served over https by the consumer's edge; trusted devices and the
-Secure cookie flag need it, rule 5), OPSCENTER_LAN_TARGETS (comma separated hosts the phone can reach, for the Device access card).
+Secure cookie flag need it, rule 5), OPSCENTER_LAN_TARGETS (comma separated hosts the phone can reach, for the Device access card), OPSCENTER_LAN_LOCK_AFTER (wrong passwords that lock an address, default 5)
+and OPSCENTER_LAN_LOCK_SECONDS (the window they count in and the lock, default 300). A value that is not a positive whole number keeps the default.
 The core makes no certificate authority and no trust page; those stay the consumer's (rules 3 and 4).
 """
 
@@ -50,7 +51,16 @@ def paths(env=None):
 
 def make_login(env=None, clock=None):
     login_path, state_path = paths(env)
-    return ll.LanLogin(login_path, state_path, **({"clock": clock} if clock else {}))
+    env = os.environ if env is None else env
+    extra = {"clock": clock} if clock else {}
+    for key, name in (("lock_after", "OPSCENTER_LAN_LOCK_AFTER"), ("lock_seconds", "OPSCENTER_LAN_LOCK_SECONDS")):
+        try:
+            value = int(env.get(name) or 0)
+        except ValueError:
+            value = 0  # not a number: the default stands, the gate never fails open on a typo
+        if value > 0:
+            extra[key] = value
+    return ll.LanLogin(login_path, state_path, **extra)
 
 
 def bind_host(env=None):
@@ -176,7 +186,7 @@ class LanGate:
             h._send(
                 429,
                 {"error": "too many attempts, try again later"},
-                extra={"Retry-After": str(ll.LOCK_SECONDS)},
+                extra={"Retry-After": str(self.login.lock_seconds)},
             )
         elif verdict == "deny":
             h._send(401, {"error": "sign in required"})
@@ -204,7 +214,7 @@ class LanGate:
             h._send(
                 429,
                 {"error": "too many attempts, try again later"},
-                extra={"Retry-After": str(ll.LOCK_SECONDS)},
+                extra={"Retry-After": str(self.login.lock_seconds)},
             )
             return True
         try:
