@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-11 (v2.94.0, reviews: a privileged card says its plan is stale when main moved past it)
+
+- Added: `superseded(s)` in `server/modules/card_brief.py`. For a privileged run on main it lists the commits main took after the run's commit that change a file declaring a resource the plan touches. It is empty for any other card, when main has not moved, and when git cannot answer.
+- Changed: a stale card carries `superseded` and a warning that says to reject it, because approving applies the older code and undoes that change. It skips the open PR check, and the auto-approve rule never clears it.
+- Changed: the privileged review card shows a `superseded by <sha>` tag, hides Approve and offers Reject, and the brief header reads "Superseded, reject this run".
+- Added: 1 test in `server/modules/card_brief_test.py` covering the stale state, the auto rule, a run off main, another lane, an empty sha, main not moved and git failing.
+- Depends on the terraform card facts change (`main_changes_since`, `files_defining` at a ref).
+- Adoption risk: low. With no later commit on the touched files, nothing changes.
+
 ## 2026-12-11 (v2.93.0, reviews: terraform card facts for a stale plan and a role shown by id)
 
 - Added: `main_changes_since(sha, files)` in `server/modules/tf_context.py`, the commits main took after a run's commit that change given files, newest first. It returns an empty list for a short or missing sha or no files and raises `CtxError` when git cannot answer.
