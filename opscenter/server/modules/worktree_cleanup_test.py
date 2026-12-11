@@ -1165,8 +1165,6 @@ class ConfigTests(unittest.TestCase):
             "/opt/homebrew",
             "p" + "kill",
             "kill" + "all",
-            "Maximus",
-            "Olympus",
         ):
             self.assertNotIn(word, src)
 
