@@ -41,6 +41,10 @@ A consumer page that lifts the plan screen can read three server decided flags f
 
 Stuck is a thing that needs the owner and is counted: `GET /api/badges` carries `plans_stuck`, the slugs. Waiting is not counted, because nothing can move it. A consumer with no reconcile job leaves `PLANS_GATE_STATE` unset and gets `null` for both and an empty `plans_stuck`, with no extra index read on the badge call.
 
+## Follow up (a runtime session for one tracker)
+
+`POST /api/plans/follow-up` with `{slug}` builds the prompt on the server from the index (never from the browser) and starts one session through the runtime slot, fp `plan-<slug>`, kind `item`. The prompt carries the tracker path, the ticket status, the review flags, what landed after the last write and the open steps, and a fixed neutral rule set: verify each step against live, ask the owner at a decision, never archive or delete, send nothing. A second press returns the live session. With no `OPSCENTER_RUNTIME_CMD` the route answers 501 `no runtime configured`. A consumer that needs its own paths, repositories or voice in the prompt sends them as `context`, or wraps the `start` verb of its runtime command.
+
 ## What stays out of the core
 
 - No plan screen, route, tab or navigation entry in the core app.

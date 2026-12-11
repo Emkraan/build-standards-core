@@ -1148,6 +1148,94 @@ def _mark_stuck(projects, library, now=None):
     return n
 
 
+# ---- Follow up: the item a runtime session is started with to move one tracker forward ----
+
+FOLLOW_UP_STEPS = 12
+FOLLOW_UP_EVENTS = 6
+FOLLOW_UP_RULES = (
+    "Verify every open step against live before you change the tracker. Do the work that is the owner's to do. "
+    "Stop and ask the owner at a step that needs a decision. A step that belongs to another team becomes a Log line naming who owns it. "
+    "Rewrite the tracker in place so its summary, next and Log agree, and mark it done only when every Next steps box is ticked with live evidence. "
+    "Never archive or delete it. Send, merge, deploy or file nothing unless the owner says so."
+)
+
+
+def _flag_lines(p):
+    r = p.get("review") or {}
+    out = []
+    if r.get("stuck"):
+        out.append(
+            f"Stuck: handed over {r['stuck']['handoffs']} times and still flagged. "
+            + ". ".join(r["stuck"]["reasons"])
+            + "."
+        )
+    elif r.get("waiting"):
+        out.append(
+            "Waiting: written recently with nothing landed since. The open steps wait on something outside the tracker."
+        )
+    else:
+        if r.get("closed_out"):
+            out.append("Every ticket is Closed while the tracker still says active.")
+        if r.get("quiet_days"):
+            out.append(f"Not written for {r['quiet_days']} days.")
+    fresh = p.get("freshness") or {}
+    if fresh.get("state") == "ok":
+        for e in (fresh.get("events") or [])[:FOLLOW_UP_EVENTS]:
+            out.append(
+                f"Landed after the last write: {e.get('ref', '')} {e.get('title', '')}".strip()
+            )
+    return out
+
+
+def follow_up_item(slug, data=None):
+    """The item the runtime slot starts a Follow up session with (server/runtime_slot.py), built from the index and never from the browser.
+    Raises KeyError for a slug with no live project."""
+    data = data if data is not None else items()
+    p = next((x for x in data["projects"] if x["slug"] == slug), None)
+    if p is None:
+        raise KeyError(f"no live project {slug}")
+    t = p.get("tracker")
+    lines = [
+        f"Move the tracker of project {p['title']} forward. It is meant to be live. Find what is true and make it say so."
+    ]
+    if t:
+        lines.append(f"Tracker file: {t['path']}")
+        lines.append(
+            "Tickets: "
+            + (
+                ", ".join(
+                    f"{k} ({(t['ticket_status'].get(k) or {}).get('status') or '?'})"
+                    for k in t["tickets"]
+                )
+                or "none"
+            )
+        )
+        lines.extend(_flag_lines(p))
+        try:
+            text = Path(t["path"]).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        m = re.search(r"^##\s+Next steps\s*$(.*?)(?=^##\s|\Z)", text, re.M | re.S | re.I)
+        steps = [
+            x.strip()[:200]
+            for x in re.findall(r"^\s*[-*]\s+\[ \]\s+(.+)$", m.group(1) if m else text, re.M)
+        ]
+        lines.append(f"Open steps ({len(steps)}):")
+        lines.extend(f"- {x}" for x in steps[:FOLLOW_UP_STEPS])
+        if len(steps) > FOLLOW_UP_STEPS:
+            lines.append(f"- and {len(steps) - FOLLOW_UP_STEPS} more in the file")
+    else:
+        lines.append(
+            "There is no tracker file yet. Read the project documents, check live, and write the first tracker. Invent no ticket or step they do not support."
+        )
+    lines.append(FOLLOW_UP_RULES)
+    return {
+        "title": f"Follow up: {p['title']}"[:160],
+        "summary": "\n".join(lines)[:6000],
+        "refs": [f"plan-{slug}"],
+    }
+
+
 def stuck_slugs(data=None):
     """Slugs of live trackers the reconcile gave up on (review.stuck), for the Plans badge.
     items() answers from caches (stale while revalidate), so this adds no code host or tracker call."""

@@ -111,6 +111,19 @@ def _eng_tackle(mod):
     return h
 
 
+def _plan_follow_up(mod):
+    import runtime_slot as rt
+
+    def h(req):
+        rt._need()
+        p = req.payload()
+        item = mod.follow_up_item(str(p.get("slug") or ""))
+        fp = item["refs"][0]
+        return dict(rt.start(fp, "item", item["title"], item, str(p.get("context") or "")), fp=fp)
+
+    return h
+
+
 def _plan_collision(m, call):
     """Run a plans write. A taken name answers 409 with both copies, so the page offers Replace or Keep both."""
     try:
@@ -509,6 +522,7 @@ def _table():
         ),
         # plans (server/modules/plans.py)
         (G, "/api/plans", "plans", "items", None),
+        (P, "/api/plans/follow-up", "plans", "follow_up_item", lambda m: _plan_follow_up(m)),
         (G, "/api/plans/file", "plans", "read", lambda m: lambda r: m.read(r.arg("path"))),
         (
             P,
