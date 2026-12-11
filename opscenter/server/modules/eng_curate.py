@@ -665,6 +665,16 @@ def summary():
     }
 
 
+def items_with_hints():
+    """GET /api/eng-backlog payload: the backlog rows with each entry's curation hints and the week's auto log."""
+    data = eb.items()
+    cur = summary()
+    for r in data["items"]:
+        r["hints"] = cur["hints"].get(r["uid"], [])
+    data["curation"] = {"generated_utc": cur["generated_utc"], "auto_week": cur["auto_week"]}
+    return data
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="backlog.py", description=(__doc__ or "").split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
