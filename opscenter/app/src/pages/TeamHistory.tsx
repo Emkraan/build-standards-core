@@ -1,13 +1,18 @@
-import type { SegmentedOption, TableColumn } from '@kit'
-import { Badge, Card, CardHead, EmptyState, Input, Segmented, Skeleton, Table, Toolbar } from '@kit'
+import type { TableColumn } from '@kit'
+import { Badge, Input, Skeleton, Table, Toolbar } from '@kit'
 import { useMemo, useState } from 'react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { HistoryMaster } from '../lib/data'
 import { useData } from '../lib/data'
+import { EmptyState } from '../components/ds/EmptyState'
+import { Panel } from '../components/ds/Panel'
+import { Section } from '../components/ds/Section'
+import type { SegOption } from '../components/ds/Segmented'
+import { Segmented } from '../components/ds/Segmented'
 import { ChartLegend, ChartTip, usePeopleChart } from './people/chart'
 import './Team.css'
 
-const SERIES: SegmentedOption<string>[] = [
+const SERIES: SegOption<string>[] = [
   { value: 'completion_pct', label: 'Completion %' },
   { value: 'points_delivered', label: 'Points delivered' },
   { value: 'done', label: 'Tickets done' },
@@ -116,7 +121,7 @@ export default function TeamHistory() {
   return (
     <div className="th pp-table">
       <p className="pp-lede">
-        Month-over-month and year-over-year record for performance reviews &middot; {data.run_count} assessment run(s) on file
+        {data.run_count} assessment run(s) on file, month over month and year over year.
       </p>
 
       <Toolbar label="Trend filters">
@@ -129,15 +134,13 @@ export default function TeamHistory() {
         />
       </Toolbar>
 
-      <Card>
-        <CardHead
-          title={`Trend: ${label}`}
-          subtitle={
-            single
-              ? 'One run recorded so far. The trend line fills in as each sprint closes.'
-              : `${runs.length} runs, one line per engineer`
-          }
-        />
+      <Section
+        title={`Trend: ${label}`}
+        description={
+          single ? 'One run recorded so far. The trend line fills in as each sprint closes.' : `${runs.length} runs, one line per engineer`
+        }
+      >
+        <Panel>
         <ResponsiveContainer width="100%" height={320}>
           <LineChart data={chartData} margin={{ top: 12, right: 20, left: -10, bottom: 0 }}>
             <CartesianGrid stroke={chart.t.grid} strokeDasharray="3 3" vertical={false} />
@@ -150,24 +153,24 @@ export default function TeamHistory() {
           </LineChart>
         </ResponsiveContainer>
         <ChartLegend items={engineers.map((e, i) => ({ label: e, color: color(i) }))} />
-      </Card>
+        </Panel>
+      </Section>
 
-      <div className="pp-label">Run ledger</div>
-      <Card>
-        <CardHead
-          title="Every assessment run"
-          subtitle="One row per engineer per run, newest first"
-          controls={
-            <Input
-              type="search"
-              className="tp-filter"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Filter runs"
-              aria-label="Filter runs"
-            />
-          }
-        />
+      <Section
+        title="Every assessment run"
+        description="One row per engineer per run, newest first"
+        actions={
+          <Input
+            type="search"
+            className="tp-filter"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Filter runs"
+            aria-label="Filter runs"
+          />
+        }
+      >
+        <Panel flush>
         <Table
           caption="Run ledger"
           columns={LEDGER_COLS}
@@ -175,10 +178,12 @@ export default function TeamHistory() {
           rowKey={(r) => r.id}
           filter={q}
           defaultSort={{ key: 'period', dir: 'desc' }}
-          empty={<EmptyState compact title="No runs recorded for this year" />}
-          noMatch={<EmptyState compact title="No matching runs" body="Try a shorter or different filter." />}
+          empty={<EmptyState title="No runs recorded for this year" />}
+          noMatch={<EmptyState title="No matching runs" body="Try a shorter or different filter." />}
+          mobile="cards"
         />
-      </Card>
+        </Panel>
+      </Section>
     </div>
   )
 }

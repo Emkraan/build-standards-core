@@ -4,11 +4,13 @@
 // the per-sprint numbers live on the This cycle and Trends tabs.
 //
 import type { StatTone } from '@kit'
-import { IconChart } from '../components/icons'
-import { StatRow } from '../components/StatRow'
-import { Badge, Card, CardHead, EmptyState, IconChevronRight, IconClock, IconInfo, Skeleton } from '@kit'
+import { Badge, IconChevronRight, Skeleton } from '@kit'
 import { useMemo } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { EmptyState } from '../components/ds/EmptyState'
+import { Panel } from '../components/ds/Panel'
+import { Section } from '../components/ds/Section'
+import { StatRow, StatTile } from '../components/ds/StatTile'
 import { Tkt } from '../components/ui'
 import type { HistoryEngineer, HistoryMaster, HistoryRun, MemberProfile, MemberProfiles } from '../lib/data'
 import { useData, useYearlyReviews } from '../lib/data'
@@ -71,11 +73,11 @@ function monthsSpan(a: string, b: string) {
   return Math.max(1, Math.round((y.getTime() - x.getTime()) / (30.44 * 86400000)))
 }
 
-function Points({ title, items, hue }: { title: string; items: { title: string; detail: string }[]; hue: 'green' | 'amber' }) {
+function Points({ title, items, tone }: { title: string; items: { title: string; detail: string }[]; tone: 'success' | 'warning' }) {
   if (!items.length) return null
   return (
-    <Card tone={hue} className="mr-card">
-      <CardHead title={title} level={3} subtitle={`${items.length} on record`} />
+    <Section title={title} tone={tone} description={`${items.length} on record`}>
+      <Panel tone={tone} className="mr-card">
       <div className="mr-points">
         {items.map((x, i) => (
           <div key={i} className="mr-point">
@@ -86,15 +88,16 @@ function Points({ title, items, hue }: { title: string; items: { title: string; 
           </div>
         ))}
       </div>
-    </Card>
+      </Panel>
+    </Section>
   )
 }
 
-function Bullets({ title, items, hue }: { title: string; items: string[]; hue?: 'blue' | 'teal' }) {
+function Bullets({ title, items, tone }: { title: string; items: string[]; tone?: 'info' }) {
   if (!items.length) return null
   return (
-    <Card tone={hue} className="mr-card">
-      <CardHead title={title} level={3} />
+    <Section title={title} tone={tone}>
+      <Panel tone={tone} className="mr-card">
       <ul className="pp-list">
         {items.map((x, i) => (
           <li key={i}>
@@ -102,7 +105,8 @@ function Bullets({ title, items, hue }: { title: string; items: string[]; hue?: 
           </li>
         ))}
       </ul>
-    </Card>
+      </Panel>
+    </Section>
   )
 }
 
@@ -111,6 +115,7 @@ export default function MemberReviews() {
   const { data: hist } = useData<HistoryMaster>('history-master.json')
   const { data: yr } = useYearlyReviews()
   const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
 
   const people = useMemo(() => {
     const s = new Set<string>(Object.keys(prof?.profiles || {}))
@@ -176,12 +181,10 @@ export default function MemberReviews() {
       </PersonRail>
 
       {!p || !traj ? (
-        <Card>
-          <EmptyState title={`No overall review for ${first} yet.`} body="It is written on the next monthly assessment." />
-        </Card>
+        <EmptyState page title={`No overall review for ${first} yet.`} body="It is written on the next monthly assessment." />
       ) : (
         <>
-          <Card elevated className="mr-hero">
+          <Panel className="mr-hero">
             <div className="mr-hero-main">
               <div className="page-eyebrow">Overall review &middot; full history</div>
               <h2 className="mr-name">{p.name}</h2>
@@ -192,48 +195,44 @@ export default function MemberReviews() {
               </p>
             </div>
             <div className="mr-hero-stats">
-              <StatRow
-                label="Member summary"
-                stats={[
-                  { key: 'dp', label: 'Datapoints drawn on', value: p.evidence.datapoints, icon: <IconInfo /> },
-                  {
-                    key: 'mo',
-                    label: 'Months on record',
-                    value: monthsSpan(p.evidence.first_seen, p.evidence.last_seen),
-                    sub: `${fmtMonth(p.evidence.first_seen)} to ${fmtMonth(p.evidence.last_seen)}`,
-                    icon: <IconClock />,
-                  },
-                  { key: 'tr', label: 'Trajectory', value: `${traj.glyph} ${traj.label}`, icon: <IconChart /> },
-                ]}
-              />
+              <StatRow>
+                <StatTile value={p.evidence.datapoints} label="Datapoints drawn on" />
+                <StatTile
+                  value={monthsSpan(p.evidence.first_seen, p.evidence.last_seen)}
+                  label="Months on record"
+                  sub={`${fmtMonth(p.evidence.first_seen)} to ${fmtMonth(p.evidence.last_seen)}`}
+                />
+                <StatTile value={`${traj.glyph} ${traj.label}`} label="Trajectory" />
+              </StatRow>
             </div>
-          </Card>
+          </Panel>
 
-          <Card className="mr-card">
-            <CardHead title={`How ${first} has changed`} level={3} />
-            <p className="mr-text">
-              <Linked text={p.trajectory.detail} />
-            </p>
-          </Card>
+          <Section title={`How ${first} has changed`}>
+            <Panel className="mr-card">
+              <p className="mr-text">
+                <Linked text={p.trajectory.detail} />
+              </p>
+            </Panel>
+          </Section>
 
           <div className="pp-grid-2 mr-row">
-            <Points title="Consistent strengths" items={p.strengths} hue="green" />
-            <Points title="Where to grow" items={p.growth} hue="amber" />
+            <Points title="Consistent strengths" items={p.strengths} tone="success" />
+            <Points title="Where to grow" items={p.growth} tone="warning" />
           </div>
 
           <div className="pp-grid-3 mr-row">
             <Bullets title="How they work" items={p.working_style} />
-            <Bullets title={`What ${first} needs from me`} items={p.needs_from_me} hue="blue" />
-            <Bullets title="Development focus" items={p.development_focus} hue="teal" />
+            <Bullets title={`What ${first} needs from me`} items={p.needs_from_me} tone="info" />
+            <Bullets title="Development focus" items={p.development_focus} />
           </div>
 
-          <div className="pp-label">Yearly reviews</div>
+          <Section title="Yearly reviews">
           <div className="mr-years">
             {years.map((y) => {
               const r = yr?.reviews?.[y]?.[name]
               const label = r ? (r.status === 'final' ? 'Final' : 'Draft') : 'Not started'
               return (
-                <Link key={y} className="card card-interactive mr-year" to={`/team/yearly?year=${y}&p=${first.toLowerCase()}`}>
+                <Panel key={y} as="button" interactive className="mr-year" onClick={() => navigate(`/team/yearly?year=${y}&p=${first.toLowerCase()}`)}>
                   <b>{y}</b>
                   <Badge tone={r?.status === 'final' ? 'success' : r ? 'warning' : 'neutral'} dot>
                     {label}
@@ -242,10 +241,11 @@ export default function MemberReviews() {
                   <span className="mr-year-go">
                     Open <IconChevronRight size={14} />
                   </span>
-                </Link>
+                </Panel>
               )
             })}
           </div>
+          </Section>
           <p className="pp-foot">
             Drawn from {p.evidence.sources.join(', ')}. Rebuilt on each monthly assessment. Last rebuilt{' '}
             {prof?.updated_utc ? new Date(prof.updated_utc).toLocaleDateString() : '-'}.

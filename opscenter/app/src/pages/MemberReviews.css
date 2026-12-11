@@ -61,9 +61,6 @@
 .mr-card {
   margin-bottom: var(--space-4);
 }
-.mr-card .card-head {
-  margin-bottom: var(--space-3);
-}
 .mr-row {
   margin-bottom: var(--space-4);
 }
@@ -93,21 +90,16 @@
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: var(--space-3);
 }
-a.mr-year.card {
+button.mr-year {
   display: flex;
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
   color: var(--text-primary);
-  text-decoration: none;
-  transition:
-    transform var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
-}
-a.mr-year.card:hover,
-a.mr-year.card:focus-visible {
-  text-decoration: none;
 }
 .mr-year b {
   font-family: var(--font-display);
@@ -193,16 +185,10 @@ a.mr-year.card:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.yr-empty.empty-state {
-  margin: 0 0 var(--space-4);
-}
 .yr-side {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-}
-.yr-side .card-head {
-  margin-bottom: var(--space-3);
 }
 .yr-muted {
   margin: 0;
