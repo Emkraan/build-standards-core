@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-11 (v2.100.0, infrastructure: Run now from the scheduled job dialog)
+
+- Added: the dialog of a scheduled job on Infrastructure has a Run now button. It posts to the existing `POST /api/cron-pulse/<id>/run` through the same helper as the watcher chips on Pull requests, and a toast says started, already running or queued, or why it could not start. A paused job shows the button disabled with the reason.
+- Added: `lib/jobRun.ts`, the pure rule for the button, and 4 tests in `app/tests/jobRun.test.mjs` (wired into `npm test`).
+- Changed: the button is hidden while the cron pulse is not available, so a consumer with no scheduler sees no button that would fail. The server route already accepted any job id, so there is no server change.
+- Adoption risk: low. The dialog gains one button and one shared poll that the Scheduled jobs tab did not have before, the same 20 second poll the Reviews page already runs.
+
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
 - Changed: archiving or restoring a plan whose name was already taken at the destination failed with "Rename one of them first", and the page gave no way to act on it. `server/modules/plans.py` now raises a `Collision` (a `Conflict`, still 409) whose body carries both copies and a free `keep_both_to` name, and `POST /api/plans/archive` and `/restore` accept `on_conflict` of `replace` or `keep_both`. Replace moves the copy it replaces to the trash first, so nothing is lost. Any other value is 403. The Plans page shows the two copies side by side and offers Keep both or Replace.
