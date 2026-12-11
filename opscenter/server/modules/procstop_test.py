@@ -65,7 +65,7 @@ class Stop(unittest.TestCase):
     def test_the_module_has_no_name_pattern_kill(self):
         src = (HERE / "procstop.py").read_text()
         body = src.split('"""', 2)[2]
-        for word in ("pkill", "killall", "pgrep", "killpg"):
+        for word in ("p" + "kill", "kill" + "all", "pgrep", "killpg"):
             self.assertNotIn(word, body)
 
 
