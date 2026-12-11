@@ -10,6 +10,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { AgentLanded, BuildPipeline, BuildRefusal, BuildRun, Builds as BuildsData, app_eLanded } from '../../lib/data'
 import { postBuildDispatch, postUpdateFromMain, relTime, useBuilds } from '../../lib/data'
+import { runLabelText } from '../../lib/runLabel'
 import { dur, stateLabel, stateTone, useTick } from '../infra/data'
 import { JobRow } from '../infra/LiveJobs'
 import { FeedPending, StatePill } from '../infra/parts'
@@ -89,7 +90,7 @@ function RefusalNote({ run: r, refusal: f }: { run: BuildRun; refusal: BuildRefu
   )
 }
 
-function RunRow({ run: r, now }: { run: BuildRun; now: number }) {
+function RunRow({ run: r, now, pipeLabel }: { run: BuildRun; now: number; pipeLabel: string }) {
   const live = ACTIVE.has(r.status)
   const [open, setOpen] = useState(false)
   const show = live || open
@@ -122,6 +123,7 @@ function RunRow({ run: r, now }: { run: BuildRun; now: number }) {
           Run {r.id}
           {r.attempt && r.attempt > 1 ? ` (attempt ${r.attempt})` : ''}
         </a>
+        {runLabelText(r.label, pipeLabel) && <StatePill tone="neutral">{runLabelText(r.label, pipeLabel)}</StatePill>}
         <span className="infra-muted">
           {r.branch} &middot; {r.sha}
           {r.actor ? ` \u00b7 ${r.actor}` : ''}
@@ -210,10 +212,10 @@ function PipelineBlock({ p, now, refresh }: { p: BuildPipeline; now: number; ref
       {p.runs.length === 0 && <p className="infra-muted">No runs yet.</p>}
       <div className="infra-stack">
         {active.map((r) => (
-          <RunRow key={r.id} run={r} now={now} />
+          <RunRow key={r.id} run={r} now={now} pipeLabel={p.label} />
         ))}
         {shown.map((r) => (
-          <RunRow key={r.id} run={r} now={now} />
+          <RunRow key={r.id} run={r} now={now} pipeLabel={p.label} />
         ))}
       </div>
       {(hidden > 0 || (all && older.length > 0)) && (

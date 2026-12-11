@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-12-11 (v2.101.0, app: Stop on active builds and the run label on the Builds tab)
+
+- Added: a Stop button on an Active builds row, drawn only when the row is `stoppable` and running or stuck, so a consumer with no builds provider or no `stop_build` sees nothing new. It asks the server for a dry run, shows a confirm dialog that wants the build title typed, sends the approval from that plan, and reports the read back (stopped, not confirmed, or could not read the source) instead of trusting the signal.
+- Added: the Builds tab shows a run's `label` as a pill when it differs from the pipeline name, and nothing when it is absent or the same.
+- Added: `lib/runLabel.ts`, and `canStop`, `stopRequest` and `stopResultText` in `lib/activeBuilds.ts`.
+- Tests: 4 new in `tests/activeBuilds.test.mjs` (Stop drawn only for a stoppable running or stuck row, dry run then typed confirm body, read back wording, run label rule), and the old no-write-path guard now holds the panel to exactly one write function behind `canStop`. 21 pass.
+- Docs: DESIGN 12.94 describes the button and the label.
+- Stacked: on the guarded Stop route branch and on the ds layer branch. The run label needs the builds label change to show anything, and without it the Builds tab looks as before.
+- Adoption risk: none without `stop_build`.
+
+## 2026-12-11 (v2.100.0, app: the ds layer binds the kit hub page parts to the app)
+
+- Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
+- Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
+- Added: `needs you` in the kit `StatusPill` words, mapped to the warning tone.
+- Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
+- Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
+- Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
+
+## 2026-12-11 (v2.92.0, builds: a guarded Stop for active builds, by process id only)
+
+- Added: `POST /api/active-builds/stop`, present only when the builds provider has `stop_build(id)`. It authorises `active-builds.stop` (read never grants it), re-reads the source live and fails closed on an unreadable one, answers a dry run by default, needs the typed build title and an approval bound to the row as read now, reads the result back before saying `stopped`, and writes one audit line per attempt.
+- Added: `server/modules/procstop.py`, the helper a provider uses to stop by recorded process id: it re-reads the process table, checks the command line with the provider's own test, signals the id and its direct children, and refuses on an empty table or a reused id. No name pattern kill.
+- Added: a row carries `stoppable`, true only when the provider says so.
+- Tests: 9 in `server/optional_test.py` (dry run, authorisation, typed title and approval, a restarted build, read back, a failed provider, unmarked and ended builds, an unreadable source, no route without the method) and 5 in `server/modules/procstop_test.py`.
+- Docs: DESIGN 12.94 describes the route in place of the held back note.
+- Adoption risk: none without `stop_build`. A consumer opts in by adding the method and marking rows `stoppable`.
+
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
 - Changed: archiving or restoring a plan whose name was already taken at the destination failed with "Rename one of them first", and the page gave no way to act on it. `server/modules/plans.py` now raises a `Collision` (a `Conflict`, still 409) whose body carries both copies and a free `keep_both_to` name, and `POST /api/plans/archive` and `/restore` accept `on_conflict` of `replace` or `keep_both`. Replace moves the copy it replaces to the trash first, so nothing is lost. Any other value is 403. The Plans page shows the two copies side by side and offers Keep both or Replace.

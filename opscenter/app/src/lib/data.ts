@@ -1,7 +1,7 @@
 // Central data access. The app is fully static; all data comes from JSON files
 // bundled under public/data by bundle_data.py. This hook fetches once and caches.
 import { useEffect, useRef, useState } from 'react'
-import type { ActiveBuildsFeed, ActiveBuildsState } from './activeBuilds'
+import type { ActiveBuildsFeed, ActiveBuildsState, StopAnswer } from './activeBuilds'
 import type { ExtensionManifest, ExtensionRows, ExtensionsState } from './extensions'
 import type { PlatformArea } from './platformAreas'
 import { apiTopic, dataTopic, declare, onStatus, stretchedMs, subscribe } from './live'
@@ -1028,6 +1028,9 @@ export const useActiveBuilds = createLiveStore<ActiveBuildsState>(async () => {
   if (!res.ok) throw new Error(`api/active-builds -> ${res.status}`)
   return { configured: true, ...((await res.json()) as ActiveBuildsFeed) }
 }, 30_000)
+// POST /api/active-builds/stop exists only when the builds provider can stop. The first call is a dry run that returns the plan and its
+// approval, the second carries the typed title and that approval. A failure throws the server's sentence.
+export const postActiveBuildStop = (body: Record<string, unknown>) => docPost<StopAnswer>('api/active-builds/stop', body)
 // GET /api/extensions exists only when the consumer configured an extensions provider (server/modules/extensions.py), so a 404 means there
 // is none and the rail adds nothing. It is read only and every answer is fresh, so a page the consumer removed leaves the rail at once.
 export const useExtensions = createLiveStore<ExtensionsState>(async () => {
@@ -2831,6 +2834,8 @@ export interface BuildRun {
   reason: { where: string; message: string } | null
   summary: string | null
   refusal?: BuildRefusal | null
+  /** What this run is called, when the server names it (a run on main can carry a different name than the same workflow on a branch). */
+  label?: string
 }
 // A dev_tier deploy refused because the branch is behind main. The server decides the phase.
 export interface BuildRefusal {
