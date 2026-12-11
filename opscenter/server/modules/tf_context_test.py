@@ -155,7 +155,18 @@ class Ctx(unittest.TestCase):
         self.assertEqual(t.main_changes_since(base, []), [])
         (CLONE / "modules" / "m" / "main.tf").write_text('resource "thing_one" "a" {\n  x = 1\n}\n')
         sh("git", "-C", str(CLONE), "add", "-A")
-        sh("git", "-C", str(CLONE), "-c", "user.name=t", "-c", "user.email=synthetic", "commit", "-qm", "change a")
+        sh(
+            "git",
+            "-C",
+            str(CLONE),
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=synthetic",
+            "commit",
+            "-qm",
+            "change a",
+        )
         sh("git", "-C", str(CLONE), "push", "-q", "origin", "HEAD:main")
         sh("git", "-C", str(CLONE), "fetch", "-q", "origin")
         t._mem.clear()
@@ -184,9 +195,9 @@ class Ctx(unittest.TestCase):
                 [
                     "  # azurerm_role_assignment.x will be created",
                     '  + resource "azurerm_role_assignment" "x" {',
-                    "      + principal_id = \"%s\"" % GUID2,
-                    "      + role_definition_id = \"%s\"" % rid,
-                    '      + role_definition_name = (known after apply)',
+                    f'      + principal_id = "{GUID2}"',
+                    f'      + role_definition_id = "{rid}"',
+                    "      + role_definition_name = (known after apply)",
                     '      + scope = "/subscriptions/s"',
                     "    }",
                     "",

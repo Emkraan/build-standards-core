@@ -794,6 +794,7 @@ def principal_names(ids, blocking=False):
 
 # ---- plain sentences ----
 
+
 def _role_names():
     """{role id: role name} from the file TF_CONTEXT_ROLE_NAMES names (a JSON object), for display only.
     Null default: no file, no names, so a role written by id shows a short id instead."""
