@@ -181,7 +181,9 @@ class LanLogin:
 
     def _record_failure(self, peer, now):
         with self.lock:
-            if len(self.fails) >= MAX_TRACKED:  # bounded: drop the addresses whose strikes all expired, then the oldest
+            if (
+                len(self.fails) >= MAX_TRACKED
+            ):  # bounded: drop the addresses whose strikes all expired, then the oldest
                 for key in list(self.fails):
                     self._recent(key, now)
                 while len(self.fails) >= MAX_TRACKED:

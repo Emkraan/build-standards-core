@@ -114,7 +114,12 @@ class Gate(Base):
 
     def test_the_limit_and_the_window_are_parameters(self):
         lg = ll.LanLogin(
-            self.dir / "login.json", self.dir / "state.json", self.clock, rounds=1000, lock_after=2, lock_seconds=60
+            self.dir / "login.json",
+            self.dir / "state.json",
+            self.clock,
+            rounds=1000,
+            lock_after=2,
+            lock_seconds=60,
         )
         for _ in range(2):
             lg.sign_in(LAN, "owner", "wrong password!!")
@@ -123,7 +128,12 @@ class Gate(Base):
         self.clock.t += 61
         self.assertFalse(lg.locked(LAN))
         self.assertEqual(lg.lock_after, 2)
-        self.assertEqual(ll.LanLogin(self.dir / "l.json", self.dir / "s.json", lock_after=0, lock_seconds=-5).lock_after, 1)
+        self.assertEqual(
+            ll.LanLogin(
+                self.dir / "l.json", self.dir / "s.json", lock_after=0, lock_seconds=-5
+            ).lock_after,
+            1,
+        )
 
     def test_the_strike_table_is_bounded(self):
         for i in range(ll.MAX_TRACKED + 50):

@@ -53,7 +53,10 @@ def make_login(env=None, clock=None):
     login_path, state_path = paths(env)
     env = os.environ if env is None else env
     extra = {"clock": clock} if clock else {}
-    for key, name in (("lock_after", "OPSCENTER_LAN_LOCK_AFTER"), ("lock_seconds", "OPSCENTER_LAN_LOCK_SECONDS")):
+    for key, name in (
+        ("lock_after", "OPSCENTER_LAN_LOCK_AFTER"),
+        ("lock_seconds", "OPSCENTER_LAN_LOCK_SECONDS"),
+    ):
         try:
             value = int(env.get(name) or 0)
         except ValueError:
