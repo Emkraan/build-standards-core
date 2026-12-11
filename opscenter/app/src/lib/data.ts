@@ -2613,6 +2613,8 @@ export interface Badges {
   core?: number
   // The single problem list that builds, scheduled jobs, CI, spend and core read (problems.py).
   problems?: Problems
+  // Plan trackers a reconcile job gave up on and that are stale; empty without the reconcile state.
+  plans_stuck?: string[]
 }
 export const useBadges = createLiveStore(() => fetchApi<Badges>('api/badges'), 30_000)
 /** What the curate job changed on its own in the last 7 days, from its own log (GET api/eng-backlog/curation). */
@@ -2652,6 +2654,8 @@ export interface PlanItem {
   mtime: string
   size: number
   progress?: { done: number; total: number }
+  /** The open steps when every one is documentation or a ticket close; absent or empty otherwise. */
+  wrap_steps?: string[]
   /** A document backed library entry: the address of the document where it lives (http or https only). It has no file here to open or archive. */
   link?: string
   /** The same name sits in the other place (live and archived), or a live plan reads like this one. */
@@ -2670,6 +2674,18 @@ export interface PlanSimilar {
   title: string
   reason: 'same title' | 'same tickets'
 }
+// Stale shapes the Behind check cannot see: every ticket Closed on an active tracker, or no write for a week.
+export interface PlanReview {
+  closed_out: boolean
+  open_steps: number
+  quiet_days: number
+  /** Every open step is documentation or a ticket close. */
+  wrap_up: boolean
+  /** Flagged and handed over twice by a consumer's reconcile job, and stale: nothing automatic moves it. Null without the reconcile state. */
+  stuck?: { handoffs: number; reasons: string[] } | null
+  /** Given up on too, but written recently: an outside event holds the open steps. */
+  waiting?: { handoffs: number; reasons: string[]; open_steps: number } | null
+}
 export interface PlanProject {
   id: string
   slug: string
@@ -2682,6 +2698,8 @@ export interface PlanProject {
   docs: PlanItem[]
   // PRs and ticket moves that landed after the tracker's updated day. Only active trackers.
   freshness?: PlanFreshness
+  // Live active trackers only: the stale shapes the freshness check cannot see.
+  review?: PlanReview
   // Done with only an open intake left: waiting on person's work ticket, listed apart from active work.
   awaiting_ticket?: boolean
   twin?: PlanTwin | null
