@@ -6,12 +6,12 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8')
-const MIGRATED = ['Alerts', 'NeedsMe']
+const MIGRATED = ['Alerts', 'NeedsMe', 'Links', 'links/LinkHealth', 'TeamHub']
 
 test('a migrated page imports its surfaces from the ds layer and no longer uses Card or CardHead', () => {
   for (const page of MIGRATED) {
     const src = read(`../src/pages/${page}.tsx`)
-    assert.match(src, /from '\.\.\/components\/ds['\/]/, page)
+    assert.match(src, /from '(?:\.\.\/)+components\/ds['\/]/, page)
     const kitImport = src.match(/import \{([^}]*)\} from '@kit'/g)?.join(' ') ?? ''
     assert.doesNotMatch(kitImport, /\b(Card|CardHead|EmptyState)\b/, `${page}: a kit card or empty state`)
     assert.doesNotMatch(src, /<Card\b|<CardHead\b/, page)
@@ -39,4 +39,26 @@ test('the stat tiles of a migrated page are children of the one StatRow, and a n
     assert.match(src, /import \{ StatRow, StatTile \} from '\.\.\/components\/ds\/StatTile'/, page)
     assert.match(src, /tone=\{[^}]+\? '(warning|danger)' : undefined\}/, page)
   }
+})
+
+test('a hub page header is the ds PageHeader, which takes its title and chip from the rail and so is given no title', () => {
+  for (const page of ['Links', 'TeamHub']) {
+    const src = read(`../src/pages/${page}.tsx`)
+    assert.match(src, /<PageHeader\b/, page)
+    assert.doesNotMatch(src, /<HubHeader\b/, page)
+    assert.doesNotMatch(src, /<PageHeader[^>]*\btitle=/, page)
+  }
+})
+
+test('the Team tabs are keyed items, the index tab is the empty key, and the yearly count is a tab count', () => {
+  const src = read('../src/pages/TeamHub.tsx')
+  assert.match(src, /indexKey=""/)
+  for (const k of ["key: ''", "key: 'members'", "key: 'yearly'", "key: 'history'"]) assert.ok(src.includes(k), k)
+  assert.match(src, /count: yr \? notFinal : undefined/)
+})
+
+test('Link health is a Section over a Panel that takes the danger tone while a link is dead', () => {
+  const src = read('../src/pages/links/LinkHealth.tsx')
+  assert.match(src, /<Section\b[\s\S]*countTone="danger"/)
+  assert.match(src, /<Panel tone=\{open \? 'danger' : undefined\}>/)
 })

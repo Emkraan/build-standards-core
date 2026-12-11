@@ -69,6 +69,11 @@ test('a hub page titles itself with the rail label, so a consumer label renames 
   const nav = read('../src/shell/nav.tsx')
   for (const [page, route] of [['JiraHub', '/work'], ['OneOnOnes', '/people'], ['Operations', '/platform'], ['TeamHub', '/team'], ['EngBacklog', '/debt'], ['Reviews', '/reviews']]) {
     const src = read(`../src/pages/${page}.tsx`)
+    // A page on the ds layer gives its header no title at all: the ds PageHeader reads the rail label (components/ds/PageHeader.tsx).
+    if (/<PageHeader\b/.test(src)) {
+      assert.doesNotMatch(src, /<PageHeader[^>]*\btitle=/, `${page} passes no title to the ds header`)
+      continue
+    }
     const m = src.match(new RegExp(`title=\\{pageTitle\\('${route}', '([^']+)'\\)\\}`))
     assert.ok(m, `${page} uses pageTitle for ${route}`)
     assert.ok(nav.includes(`to: '${route}',\n    label: '${m[1]}'`) || nav.includes(`to: '${route}', label: '${m[1]}'`), `${page} default title equals the rail label`)

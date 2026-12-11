@@ -2,18 +2,18 @@
 // annual review I write once a year, and the month-over-month trend. One
 // sidebar entry; tabs are routes (/team, /team/members, /team/yearly,
 // /team/history).
-import { useParams } from 'react-router-dom'
-import { HubHeader } from '../components/HubHeader'
+import { useNavigate, useParams } from 'react-router-dom'
+import { PageHeader } from '../components/ds/PageHeader'
 import { useYearlyReviews } from '../lib/data'
 import MemberReviews from './MemberReviews'
 import TeamHistory from './TeamHistory'
 import TeamPerformance from './TeamPerformance'
 import YearlyReview from './YearlyReview'
 import './Team.css'
-import { pageTitle } from '../lib/config'
 
 export default function TeamHub() {
   const { tab } = useParams()
+  const navigate = useNavigate()
   const { data: yr } = useYearlyReviews()
   const year = String(new Date().getFullYear())
   const recs = yr?.reviews?.[year] || {}
@@ -23,15 +23,18 @@ export default function TeamHub() {
     tab === 'history' ? <TeamHistory /> : tab === 'members' ? <MemberReviews /> : tab === 'yearly' ? <YearlyReview /> : <TeamPerformance />
   return (
     <div className="hub">
-      <HubHeader
-        title={pageTitle('/team', 'Team')}
+      <PageHeader
         subtitle="How the team did this cycle, each member's review, the yearly review and the trends."
+        base="/team"
+        indexKey=""
         tabs={[
-          { to: '/team', label: 'This cycle', end: true },
-          { to: '/team/members', label: 'Member reviews' },
-          { to: '/team/yearly', label: `Yearly review ${year}`, n: yr ? notFinal : undefined },
-          { to: '/team/history', label: 'Trends' },
+          { key: '', label: 'This cycle' },
+          { key: 'members', label: 'Member reviews' },
+          { key: 'yearly', label: `Yearly review ${year}`, count: yr ? notFinal : undefined },
+          { key: 'history', label: 'Trends' },
         ]}
+        item={tab ?? ''}
+        onNavigate={(path) => navigate(path)}
       />
       <div className="hub-body">{body}</div>
     </div>
