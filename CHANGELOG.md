@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-11 (v2.112.0, app: the Worktrees page for the cleanup slot)
+
+- Added: the Worktrees item in Platform, Host and access (`/platform/host/worktrees`). It lists the last scan as the server sorted it (merged and safe, has work, idle), with Scan now and a Remove button per row, and Remove N merged for the safe rows.
+- Safety: Remove sends the dry run first, shows what would be lost, asks for the folder names typed back and repeats the server's approval and counts. A refusal keeps the dialog open with the server's words. The page says Removed only after every row of the answer says ok. One row with work in it per request.
+- Changed: with the slot off (a 404 from `GET /api/worktrees`) the item and the route are absent, and nothing else changes.
+- Added: `tests/worktreesSlot.test.mjs` (7 tests), part of `npm test`.
+- Docs: DESIGN 12.117.
+- Adoption risk: low. App only, no route, no setting. Stacks on the worktree engine PR and the ds layer PR.
+
 ## 2026-12-11 (v2.92.0, opscenter: an optional worktree cleanup slot with a dry run, typed confirm and a read back)
 
 - Added: `server/modules/worktree_cleanup.py`, the engine that finds the git worktrees that piled up under a repo and removes the ones whose work has landed. The engine is the core's, what to look at is data: every repo (key, path, slug), protected folder, protected branch, backup folder and limit sits in a JSON config (`OPSCENTER_WORKTREE_CONFIG`) or a provider's `config()` (`OPSCENTER_WORKTREE_PROVIDER`). With neither set there is no route, no state file and nothing imported.

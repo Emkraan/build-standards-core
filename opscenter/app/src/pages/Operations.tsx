@@ -11,7 +11,10 @@ import HermesEngineCard from '../components/HermesEngineCard'
 import PhoneAccess from '../components/PhoneAccess'
 import StatusFilesView from '../components/StatusFilesView'
 import LiveAutomation from '../components/LiveAutomation'
+import Worktrees from '../components/Worktrees'
 import { useBadges, useBuilds, useDarkLaunches } from '../lib/data'
+import { useWorktrees } from '../lib/worktreesData'
+import { worktreeSlot } from '../lib/worktreesSlot'
 import { splitLaunches } from '../lib/darkLaunches'
 import { areaRows } from '../lib/platformAreas'
 import type { ProblemItem, ProblemTone } from '../lib/data'
@@ -25,7 +28,7 @@ import { StatRow } from '../components/StatRow'
 import { navFor } from '../shell/nav'
 import BuildTab from './operations/Builds'
 import { renamedItem } from './operations/routes'
-import { LIVE_AUTOMATION, OPERATIONS_BASE, operationsSections } from './operations/sections'
+import { LIVE_AUTOMATION, OPERATIONS_BASE, operationsSections, WORKTREES } from './operations/sections'
 import './Infrastructure.css'
 import { pageTitle } from '../lib/config'
 
@@ -48,6 +51,7 @@ const BODY: Record<string, ComponentType> = {
   spend: Spend,
   core: CoreConsumption,
   'live-automation': LiveAutomation,
+  worktrees: Worktrees,
   hermes: HermesEngineCard,
   devices: PhoneAccess,
   'status-files': StatusFilesView,
@@ -66,16 +70,21 @@ export default function Operations() {
   const { data: badges } = useBadges()
   const { data: builds } = useBuilds()
   const { data: launches, error: launchesErr } = useDarkLaunches()
+  const { data: wt, error: wtErr } = useWorktrees()
   const problems = badges?.problems
+  // Worktrees exists only when the cleanup slot answers (a 404 is off, the route is then absent).
+  const wtOn = worktreeSlot(wt) === 'on'
   // Live automation exists only when a dark launch registry has entries (a null provider hides the tab).
   const liveOn = !!launches && launches.launches.length > 0
-  const sections = operationsSections(builds, problems, liveOn)
+  const sections = operationsSections(builds, problems, liveOn, wtOn)
   const moved = renamedItem(section, item, search, hash)
   const route = resolveHubRoute(OPERATIONS_BASE, sections, section, item)
   // The build items exist once the pipelines feed has loaded: wait for it before sending a deep link to the Overview.
   if (route.kind === 'redirect' && section === 'builds' && !builds) return <Skeleton />
   // The same wait for the Live automation deep link, until the registry has answered.
   if (route.kind === 'redirect' && item === LIVE_AUTOMATION.key && !launches && !launchesErr) return <Skeleton />
+  // The same wait for the Worktrees deep link, until the slot has answered.
+  if (route.kind === 'redirect' && item === WORKTREES.key && !wt && !wtErr) return <Skeleton />
   if (moved) return <Navigate to={moved} replace />
   if (route.kind === 'redirect') return <Navigate to={`${route.to}${search}${hash}`} replace />
   const needs = problems?.counts.needs_me ?? 0
