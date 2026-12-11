@@ -1710,6 +1710,14 @@ The rail badge, the section and item tab counts and the Overview cards read one 
 
 **Infrastructure.** `infra.badge_problems()` returns `{count, items, areas, looks}`: `areas` (`jobs`, `spend`, `ci`) are the lines that need the owner, `looks` the lines worth a look, both read from the cache only so a badge never waits on the code host; `infra.configured()` says whether the page has anything to read, and an unconfigured page has no cards.
 
+### 12.20a Builds: run label, release landed check, conditional run list
+
+`main_labels` in `BUILDS_CONFIG` (`{pipeline key: name}`) names what a run on `main` of that pipeline is called, since one workflow can be a production apply on main and a trial on a branch. Every run in the feed carries `label`: the main label for a run on main when one is set, else the pipeline's `label`. A branch run never takes the main label.
+
+`release_landed` (`{product: {tag_prefix, version_file?, version_key?}}`) is a built in landed reader for a product whose release is a published release with a tagged name. It reads the newest non draft release whose tag starts with `tag_prefix` and, when `version_file` is set, the JSON file of that path on main (`version_key`, default `version`). The block is `{latest: {tag, version, published, url} | null, main_version, errors, pending?}`, and `pending` says main is ahead of the newest release. A failed read is a line in `errors`, never a made up version. A product with both `release_landed` and a `landed` command uses the command.
+
+The run list of each workflow is a conditional read: the entity tag of the last answer goes back as `If-None-Match`, and a 304 replays the cached list at no cost against the hourly limit. Any other answer that is not a 200 is an error and never replaces the cached list. The cache is shared by the feed's worker threads and every touch is under one lock, so a concurrent refresh cannot hand a half written list to another thread.
+
 ### 12.49 The run contract (start buttons)
 
 Every runnable thing has a start button in the UI, and the server side of every one follows one contract. Writes are same-origin and loopback only (the server gate, 12.21). The form opens with safe defaults (a dry run) and says plainly when a run will publish; the server says it too (`publishes`). The button only queues the run: environment approvals still gate every job that writes.
