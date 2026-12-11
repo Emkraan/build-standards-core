@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-11 (v2.98.0, team: the run ledger gets the shared filter bar and a row cap)
+
+- Added: `components/FilterBar.tsx` and `lib/tableFilters.ts`, a list filter bar with search (F), facet dropdowns with live counts, Show only chips, removable pills, Clear all and an N of M line. OR inside a facet, AND across facets, the state in the URL.
+- Changed: the Team run ledger replaces its single text box with the bar (engineer and sprint facets, low completion and high carryover chips) and shows the newest 20 rows. Show all lifts the cap and so does any active filter, so a match on an older run is never hidden. The ledger rows are now sorted newest first before the cap is applied.
+- Added: 7 node tests in `app/tests/tableFilters.test.mjs` (6 on the filter logic, 1 on the ledger wiring), wired into `npm test`. DESIGN 12.49 describes the bar.
+- Adoption risk: low. A ledger of 20 rows or fewer looks as before apart from the bar. The `tp-filter` style stays for the performance page.
+
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
 - Changed: archiving or restoring a plan whose name was already taken at the destination failed with "Rename one of them first", and the page gave no way to act on it. `server/modules/plans.py` now raises a `Collision` (a `Conflict`, still 409) whose body carries both copies and a free `keep_both_to` name, and `POST /api/plans/archive` and `/restore` accept `on_conflict` of `replace` or `keep_both`. Replace moves the copy it replaces to the trash first, so nothing is lost. Any other value is 403. The Plans page shows the two copies side by side and offers Keep both or Replace.

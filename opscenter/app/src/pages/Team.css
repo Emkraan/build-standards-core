@@ -79,6 +79,9 @@
 .tp-filter {
   width: 220px;
 }
+.th-more.btn {
+  margin-top: var(--space-3);
+}
 
 /* ---- Trends ---- */
 .th .toolbar {
