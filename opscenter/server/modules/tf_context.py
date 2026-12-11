@@ -207,10 +207,10 @@ def touches(files, paths):
     return hit
 
 
-def files_defining(resources):
-    """The .tf files on origin/main that declare these plan resources (resource "<type>" "<name>"),
-    so a privileged run is tied to the roots its plan really changes, not only the PR it started
-    from. [] when none is found or git cannot be read."""
+def files_defining(resources, ref="origin/main"):
+    """The .tf files at ref (origin/main unless given) that declare these plan resources
+    (resource "<type>" "<name>"), so a privileged run is tied to the roots its plan really changes,
+    not only the PR it started from. [] when none is found or git cannot be read."""
     pats = set()
     for r in resources or []:
         addr = re.sub(r"\[[^\]]*\]", "", r.get("address") or "")
@@ -219,20 +219,40 @@ def files_defining(resources):
             pats.add(f'resource "{parts[-2]}" "{parts[-1]}"')
     if not pats:
         return []
-    key = ("defining", tuple(sorted(pats)))
+    key = ("defining", ref, tuple(sorted(pats)))
     hit = _mem.get(key)
     if hit and time.time() - hit[0] < 600:
         return hit[1]
     out = set()
     for p in sorted(pats):
         try:
-            hits = _git("grep", "-l", "-F", p, "origin/main", "--", "*.tf", timeout=30)
+            hits = _git("grep", "-l", "-F", p, ref, "--", "*.tf", timeout=30)
         except CtxError:
             continue
         for ln in hits.splitlines():
-            out.add(ln.split(":", 1)[1] if ln.startswith("origin/main:") else ln)
+            out.add(ln.split(":", 1)[1] if ln.startswith(ref + ":") else ln)
     _mem[key] = (time.time(), sorted(out))
     return sorted(out)
+
+
+def main_changes_since(sha, files):
+    """The commits on origin/main after sha that change any of these files, newest first, as
+    [{"sha", "subject"}]. [] when sha is not a full commit id, no file is given or nothing changed.
+    Raises CtxError when git cannot answer (for example sha is not in the clone)."""
+    if not files or not re.fullmatch(r"[0-9a-f]{40}", sha or ""):
+        return []
+    main = _git("rev-parse", "origin/main").strip()
+    key = ("since", sha, main, tuple(sorted(files)))
+    if key in _mem:
+        return _mem[key]
+    raw = _git("log", "--format=%H%x09%s", f"{sha}..{main}", "--", *sorted(files))
+    out = []
+    for ln in raw.splitlines():
+        h, _, subj = ln.partition("\t")
+        if re.fullmatch(r"[0-9a-f]{40}", h):
+            out.append({"sha": h, "subject": subj.strip()})
+    _mem[key] = out
+    return out
 
 
 def roots_for_files(files):
@@ -774,6 +794,37 @@ def principal_names(ids, blocking=False):
 
 # ---- plain sentences ----
 
+
+def _role_names():
+    """{role id: role name} from the file TF_CONTEXT_ROLE_NAMES names (a JSON object), for display only.
+    Null default: no file, no names, so a role written by id shows a short id instead."""
+    path = os.environ.get("TF_CONTEXT_ROLE_NAMES", "").strip()
+    if not path:
+        return {}
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k).lower(): str(v) for k, v in data.items() if v}
+
+
+def role_label(at):
+    """The role a role assignment gives, for display only. The plan name when it is known, else the
+    name of the role id from TF_CONTEXT_ROLE_NAMES, else a short id, so a card never shows
+    'known after apply' as a role. Empty when the plan names neither."""
+    at = at or {}
+    name = str(at.get("role_definition_name") or "")
+    if name and "known after apply" not in name:
+        return name
+    ids = _GUID.findall(str(at.get("role_definition_id") or ""))
+    if ids:
+        gid = ids[-1].lower()
+        return _role_names().get(gid) or f"a role with no name on file (id {gid[:8]})"
+    return ""
+
+
 ROLE_MEANING = {
     "storage blob data contributor": "read, write and delete blobs",
     "storage blob data reader": "read blobs",
@@ -944,7 +995,7 @@ def explain(res, names=None, comments=None):
         key = r.get("key") or ""
         ref = f"({r.get('address')})"
         if t == "azurerm_role_assignment":
-            role = at.get("role_definition_name") or "an unknown role"
+            role = role_label(at) or "an unknown role"
             who = _who(at.get("principal_id") or "", key, names, comments)
             scope = scope_plain(at.get("scope"))
             meaning = ROLE_MEANING.get(role.lower(), "")
@@ -1068,6 +1119,7 @@ def access_rows(res, names=None):
         change = "remove" if r.get("action") in ("destroy", "delete") else "add"
         pid = (at.get("principal_id") or "").lower()
         role = at.get("role_definition_name") or ""
+        shown = role_label(at)
         n = names.get(pid) or {}
         k = (change, pid, role.lower()) if pid and role else (change, r.get("address"), "")
         row = idx.get(k)
@@ -1082,8 +1134,11 @@ def access_rows(res, names=None):
                 ),
                 "who_kind": at.get("principal_type") or n.get("kind") or "",
                 "principal_id": pid,
-                "role": role or "not shown in the plan",
-                "means": ROLE_MEANING.get(role.lower(), ""),
+                # role is what the card shows. role_raw is the plan's own name and is what every rule
+                # reads, so naming a role from its id never widens what an auto-approve rule accepts.
+                "role": shown or "not shown in the plan",
+                "role_raw": role or "not shown in the plan",
+                "means": ROLE_MEANING.get(shown.lower(), ""),
                 "on": [],
                 "scopes": [],
                 "keys": [],
@@ -1099,17 +1154,17 @@ def access_rows(res, names=None):
         if r.get("key"):
             row["keys"].append(r["key"])
     held = {
-        (r["principal_id"], r["role"].lower())
+        (r["principal_id"], r["role_raw"].lower())
         for r in rows
         if r["change"] == "remove" and r["principal_id"]
     }
     got = {
-        (r["principal_id"], r["role"].lower())
+        (r["principal_id"], r["role_raw"].lower())
         for r in rows
         if r["change"] == "add" and r["principal_id"]
     }
     for r in rows:
-        if r["principal_id"] and (r["principal_id"], r["role"].lower()) in (held & got):
+        if r["principal_id"] and (r["principal_id"], r["role_raw"].lower()) in (held & got):
             r["move"] = True
     return rows
 

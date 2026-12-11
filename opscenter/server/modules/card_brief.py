@@ -1272,10 +1272,13 @@ def _auto(s, f, grants, other):
             kinds.append("an access removal")
         elif g["move"]:
             kinds.append("the same identity keeping the same role on renamed resources")
-        elif g["role"].lower() in END_USER_ROLES and g["who_kind"].lower() == "group":
+        elif (
+            g.get("role_raw", g["role"]).lower() in END_USER_ROLES
+            and g["who_kind"].lower() == "group"
+        ):
             kinds.append("a desktop sign-in grant to a group")
         elif (
-            g["role"].lower() in {x.lower() for x in _d("host_group_roles", [])}
+            g.get("role_raw", g["role"]).lower() in {x.lower() for x in _d("host_group_roles", [])}
             and g["who_kind"].lower() == "group"
             and _host_scopes(g)
         ):

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-11 (v2.93.0, reviews: terraform card facts for a stale plan and a role shown by id)
+
+- Added: `main_changes_since(sha, files)` in `server/modules/tf_context.py`, the commits main took after a run's commit that change given files, newest first. It returns an empty list for a short or missing sha or no files and raises `CtxError` when git cannot answer.
+- Changed: `files_defining(resources, ref)` reads the declaring files at a given commit, default still main, and the memo key carries the ref.
+- Added: `role_label(at)`. A role assignment whose plan name is "known after apply" now shows the role by its id, resolved through the optional `TF_CONTEXT_ROLE_NAMES` file (a JSON object of role id to name), else a short id, instead of showing the placeholder as a role. Null default: no file, a short id.
+- Changed: access rows carry `role_raw` beside `role`. The move check and the sign-in grant rules in `card_brief.py` read `role_raw`, so naming a role from its id never widens what an auto-approve rule accepts. Added the Key Vault Reader meaning.
+- Added: 2 tests in `server/modules/tf_context_test.py` (later main commits and ref reads against a scratch origin, role naming with no file, a file, a bad file and the raw name kept). The card brief suite still passes (67 tests).
+- Docs: DESIGN 12 tf_context paragraph and `SETTINGS.md` name the new setting.
+- Adoption risk: low. With no role file the only visible change is a short id where the card used to show a placeholder.
+
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
 - Changed: archiving or restoring a plan whose name was already taken at the destination failed with "Rename one of them first", and the page gave no way to act on it. `server/modules/plans.py` now raises a `Collision` (a `Conflict`, still 409) whose body carries both copies and a free `keep_both_to` name, and `POST /api/plans/archive` and `/restore` accept `on_conflict` of `replace` or `keep_both`. Replace moves the copy it replaces to the trash first, so nothing is lost. Any other value is 403. The Plans page shows the two copies side by side and offers Keep both or Replace.
