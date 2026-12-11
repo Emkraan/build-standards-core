@@ -7,7 +7,7 @@ Date:    2026-12-11
 API:     stop_pids(pids, accept, table=None, kill=None) -> {signalled: [pid], errors: [text]}
          accept(command_line) -> bool    the caller's own test that this id is still its build (for example it holds the build's own
                                          marker). An id that fails it is skipped with an error line, so a reused id is never signalled.
-Notes:   No pkill, no killall and no match by program name exist in this module, and a test reads the source to keep it so. An empty or
+Notes:   No process-name kill and no match by program name exist in this module, and a test reads the source to keep it so. An empty or
          unreadable process table is an error and nothing is signalled, because "no process" and "could not tell" are different answers.
 """
 
