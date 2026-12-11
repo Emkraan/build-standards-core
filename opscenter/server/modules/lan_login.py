@@ -14,11 +14,11 @@ Files:   login file   {"v": 1, "user", "salt", "rounds", "hash", "password_chang
 
 Rules:   decide(peer_ip, path, token=None) -> "allow" | "login" | "deny" | "locked"
              a loopback peer is always allowed; every other peer needs a valid token, else a page is sent to the login form ("login") and an /api
-             route answers 401 ("deny"); only the health path stays open; five wrong passwords from one address lock it for five minutes
+             route answers 401 ("deny"); only the health path stays open; five wrong passwords from one address inside five minutes lock it until the oldest of them is five minutes old (both numbers are parameters)
          device: stays signed in 180 days from its last use (the expiry slides), at most 25, offered only over https (`trust=True` at sign in)
          session: 12 hours, no slide; a new password signs out every device and session
          list and revoke are for a loopback peer only: the routes refuse the rest (phone_pairing.py), this module never sees a peer for them
-API:     LanLogin(login_path, state_path, clock=time.time)
+API:     LanLogin(login_path, state_path, clock=time.time, rounds=600000, lock_after=5, lock_seconds=300)
          .enabled()  .set_password(user, password)  .sign_in(peer, user, password, https, label)  .decide(peer, path, token)
          .devices()  .sign_out(device_id)  .sign_out_all()  .provider_facts(https, ...)
 """
@@ -44,6 +44,7 @@ LOCK_AFTER = 5
 LOCK_SECONDS = 300
 HEALTH_PATHS = ("/api/health",)
 MAX_LABEL = 80
+MAX_TRACKED = 1024  # addresses the lockout remembers at once
 
 
 def _iso(t):
@@ -67,10 +68,20 @@ def is_loopback(peer):
 
 
 class LanLogin:
-    def __init__(self, login_path, state_path, clock=time.time, rounds=MIN_ROUNDS):
+    def __init__(
+        self,
+        login_path,
+        state_path,
+        clock=time.time,
+        rounds=MIN_ROUNDS,
+        lock_after=LOCK_AFTER,
+        lock_seconds=LOCK_SECONDS,
+    ):
         self.login_path, self.state_path = Path(login_path), Path(state_path)
         self.clock, self.rounds = clock, max(int(rounds), MIN_ROUNDS)
-        self.fails = {}
+        self.lock_after = max(int(lock_after), 1)
+        self.lock_seconds = max(int(lock_seconds), 1)
+        self.fails = {}  # address -> times of the wrong passwords still inside the window
         self.lock = threading.Lock()
 
     # ---- the login file (rule 1) ----
@@ -155,10 +166,27 @@ class LanLogin:
         st["sessions"] = [s for s in st["sessions"] if _parse(s["expires"]) > now]
 
     # ---- sign in and the lockout (rule 2) ----
+    def _recent(self, peer, now):
+        """The wrong passwords of this address inside the window. Older ones stop counting, so a slip last week is not a strike now."""
+        recent = [t for t in self.fails.get(peer, ()) if now - t < self.lock_seconds]
+        if recent:
+            self.fails[peer] = recent
+        else:
+            self.fails.pop(peer, None)
+        return recent
+
     def locked(self, peer):
         with self.lock:
-            n, until = self.fails.get(peer, (0, 0))
-            return n >= LOCK_AFTER and self.clock() < until
+            return len(self._recent(peer, self.clock())) >= self.lock_after
+
+    def _record_failure(self, peer, now):
+        with self.lock:
+            if len(self.fails) >= MAX_TRACKED:  # bounded: drop the addresses whose strikes all expired, then the oldest
+                for key in list(self.fails):
+                    self._recent(key, now)
+                while len(self.fails) >= MAX_TRACKED:
+                    self.fails.pop(min(self.fails, key=lambda k: self.fails[k][-1]))
+            self.fails.setdefault(peer, []).append(now)
 
     def sign_in(self, peer, user, password, https=False, label="", trust=False):
         """The token for a valid user and password, shown once, else None. A trusted device needs https (rule 5). Five wrong passwords from one
@@ -166,11 +194,7 @@ class LanLogin:
         if is_loopback(peer) or not self.enabled() or self.locked(peer):
             return None
         if not self._check(user, password):
-            with self.lock:
-                n, _ = self.fails.get(peer, (0, 0))
-                if n >= LOCK_AFTER:  # the lock ran out: start counting again
-                    n = 0
-                self.fails[peer] = (n + 1, self.clock() + LOCK_SECONDS)
+            self._record_failure(peer, self.clock())
             return None
         with self.lock:
             self.fails.pop(peer, None)
