@@ -1,9 +1,11 @@
 // The detail dialog for one Hermes cron job: what it does, schedule, spend, delivery and recent runs.
 // Shared by the Scheduled jobs tab and the "Jobs feeding this page" strip on Reviews, so it brings its
 // own stylesheet (every selector in it is infra- scoped).
-import { Badge, Modal, ModalSection } from '@kit'
+import { Badge, Modal, ModalSection, useToast } from '@kit'
 import type { ReactNode } from 'react'
-import { relTime } from '../../lib/data'
+import { useState } from 'react'
+import { postCronRun, relTime, useCronPulse } from '../../lib/data'
+import { runNowButton } from '../../lib/jobRun'
 import '../Infrastructure.css'
 import { fmtWhen, healthTone, kindTone, nextIn, usd, useCron, useSpend } from './data'
 import { KeyValues, StatePill } from './parts'
@@ -30,7 +32,25 @@ export function HealthPill({ j }: { j: CronJob }) {
 
 export function JobModal({ job: j, open, onClose }: { job: CronJob | undefined; open: boolean; onClose: () => void }) {
   const spend = useSpend().data
+  const pulse = useCronPulse().data
+  const { toast } = useToast()
+  const [running, setRunning] = useState(false)
   if (!j) return null
+  // Run now goes through the same cron API as the watcher chips on Pull requests.
+  const runNow = async () => {
+    setRunning(true)
+    try {
+      const r = await postCronRun(j.id)
+      toast(r.already ? 'info' : 'success', r.already ? 'Already running or queued' : `${j.name} started`, {
+        description: 'Last run updates here when the scheduler picks it up.',
+      })
+    } catch (e) {
+      toast('error', 'Could not start the job', { description: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setRunning(false)
+    }
+  }
+  const button = runNowButton(j, !!pulse, running)
   const cost = spend?.jobs.find((x) => x.id === j.id)
   const rows: [string, ReactNode][] = [
     ['Schedule', <code key="s">{j.schedule}</code>],
@@ -63,6 +83,7 @@ export function JobModal({ job: j, open, onClose }: { job: CronJob | undefined; 
       subtitle={j.category}
       hue={failing ? 'red' : j.health === 'overdue' ? 'amber' : 'blue'}
       cancelLabel="Close"
+      {...(button ? { primaryAction: { ...button, onClick: runNow } } : {})}
     >
       <div className="infra-pills">
         <StatePill tone={kindTone(j.kind)}>{j.kind}</StatePill>
