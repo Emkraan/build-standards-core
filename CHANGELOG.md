@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-11 (v2.97.0, backlog: a tackle session gets the scope rule for its kind)
+
+- Changed: the tackle item for a Debt and improvements entry now carries a scope rule before the entry body. An improvement is built exactly as written and asks before the scope grows. A debt entry fixes the root cause where safe and needs an explicit yes before anything destructive, any risk acceptance or any change to another team's component.
+- Changed: the item also tells the session to update the entry's Status line in the source file when the work is done.
+- Added: 1 test in `server/modules/eng_backlog_test.py` for each kind, an unknown kind, and the rule coming before the entry body that is cut at 6000 characters.
+- Adoption risk: low. Only the text a session starts with grows. The slot, the routes and the item keys are unchanged.
+
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
 - Changed: archiving or restoring a plan whose name was already taken at the destination failed with "Rename one of them first", and the page gave no way to act on it. `server/modules/plans.py` now raises a `Collision` (a `Conflict`, still 409) whose body carries both copies and a free `keep_both_to` name, and `POST /api/plans/archive` and `/restore` accept `on_conflict` of `replace` or `keep_both`. Replace moves the copy it replaces to the trash first, so nothing is lost. Any other value is 403. The Plans page shows the two copies side by side and offers Keep both or Replace.
