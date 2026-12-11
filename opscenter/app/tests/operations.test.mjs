@@ -85,6 +85,13 @@ test('without a builds feed there is no builds section and the others stay', () 
   assert.deepEqual(sections.operationsSections(null, null).map((s) => s.key), ['automation', 'host', 'cost'])
 })
 
+test('the Disk item exists in Host and access only when the disk slot answers', () => {
+  const host = (disk) => sections.operationsSections(null, null, false, disk).find((s) => s.key === 'host').items.map((i) => i.key)
+  assert.equal(host(false).includes('disk'), false)
+  assert.equal(host(true).includes('disk'), true)
+  assert.equal(sections.operationsSections(null, null).find((s) => s.key === 'host').items.some((i) => i.key === 'disk'), false)
+})
+
 test('every old route redirects and keeps its tab, query string and hash', () => {
   const r = routes.redirectOld
   assert.equal(r('/builds', '?run=7', '#x'), '/platform/builds?run=7#x')

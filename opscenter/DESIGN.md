@@ -2426,6 +2426,15 @@ what the kit cannot know.
 - **One word added to the kit.** `StatusPill` maps `needs you` to the warning tone, the one reference word the kit lacked.
 - **Not changed.** Tokens (`tokens/`) are the core's. No server, route or setting changes.
 
+### 12.134 The Disk page (Platform, Host and access)
+
+The page for the disk cleanup slot of 12.115. It is an item of Host and access, `/platform/host/disk`, and it exists only while `GET /api/disk` answers: a 404 means the slot is off, the item is absent and a deep link lands on the Overview (the same wait as Live automation until the first answer). No route is added, so `routes.lock.json` is unchanged.
+
+- **What it shows.** The volume (used percent, free space, pressure against the two limits the server sent, and no claim when no limits came), the total eligible, the last clean, and one row per category with its label, policy in plain words, eligible and total size and the reason it exists.
+- **Gating.** A row has a Clean button only when the server marked the category `clean: true`, its last scan had no error and something is eligible. Otherwise the row says why (scan only, scan failed, nothing eligible). The client holds no rule about what is safe to remove.
+- **How a clean goes.** The dry run is sent first and its items are shown with sizes. The confirm is typed (the category ids, sorted and joined with commas, the same text the server compares). The real call repeats it. A refusal, including a category over its item cap, keeps the dialog open with the server's words. The page says Cleaned only after every row of the answer says ok, which is the server's read back of the disk, and warns when the scan after the clean still lists eligible items.
+- **State.** `lib/diskSlot.ts` holds the decisions free of React, `lib/diskData.ts` the store and the three calls, `components/Disk.tsx` the page. `tests/diskSlot.test.mjs` pins them.
+
 ### 12.71 Two test rules: wait for transitions, and run a class alone
 
 Two defects in the core's own tests showed up while building 12.70. Neither was a product bug, and each is now a rule the tests enforce.
