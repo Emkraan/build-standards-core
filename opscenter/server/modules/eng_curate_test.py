@@ -17,7 +17,7 @@ TD = """# Technical debt
 ## TD-010: Charting viewer grant drift on dashboards-app
 
 - **Severity**: Medium
-- **Description**: The viewer grant in grafana-rbac.tf drifts after every Owner apply.
+- **Description**: The viewer grant in access-policy.tf drifts after every Owner apply.
 - **Owner**: Owner
 - **Status**: OPEN 2026-10-20
 
@@ -291,7 +291,7 @@ WS_IMP = """
 
 ### IMP-301: Own-PR card names the blocking PR in the hold reason
 - **Status**: folded into IMP-300 (Own-PR card clarity) 2026-10-30
-- **Observed**: The own-PR card held for a stale plan never says which PR holds it, so the hold reason reads blank. Seen in deploy manifest review on tools #628 under WORK-100.
+- **Observed**: The own-PR card held for a stale plan never says which PR holds it, so the hold reason reads blank. Seen in deploy manifest review on project alpha under ticket ABC-1.
 
 ### IMP-302: Own-PR card shows the next step button after a hold clears
 - **Status**: folded into IMP-300 (Own-PR card clarity) 2026-10-30
@@ -374,7 +374,7 @@ class Workstreams(Base):
             + """
 ### IMP-330: Fail a PR that adds an app with an gateway route but no operations
 - **Status**: suggested 2026-11-10
-- **Observed**: tools #628 merged an app whose deploy manifest declares edge.apim without operations, WORK-100 reviewers missed it.
+- **Observed**: project alpha merged an app whose deploy manifest declares edge.apim without operations, ABC-1 reviewers missed it.
 """,
             encoding="utf-8",
         )
