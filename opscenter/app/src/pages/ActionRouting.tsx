@@ -1,7 +1,6 @@
 /*
  * ActionRouting - the Action Center Routing tab.
  *
- *
  * Shows what decides my board, as data: the routing rules in ac-routing.json (seed rules
  * migrated from the old prompt, plus every rule my "Route elsewhere" clicks created), what the
  * collector considered this run and what became of each (item, dropped with a reason, or still
@@ -10,12 +9,13 @@
  */
 
 import type { SegmentedOption, TableColumn } from '@kit'
-import { Button, Card, CardHead, EmptyState, IconButton, IconRefresh, Pill, Segmented, Table, Toolbar, useConfirm, useToast } from '@kit'
+import { Button, IconButton, IconRefresh, Pill, Segmented, Skeleton, Table, Toolbar, useConfirm, useToast } from '@kit'
 import { useState } from 'react'
 import { LoadError } from '../components/StateBlocks'
 import type { AcAway, AcMatch, AcRule } from '../lib/data'
 import { postAcDelete, postAcDisable, useAcRouting, useData } from '../lib/data'
 import './ActionRouting.css'
+import { EmptyState, Panel, Section } from '../components/ds'
 
 interface AcFile {
   items?: { key?: string; title: string; cids?: string[] }[]
@@ -44,6 +44,8 @@ function matchText(m: AcMatch): string {
   return parts.join(' and ')
 }
 
+const PAGE = 25
+
 type View = 'considered' | 'away' | 'rules'
 
 export default function ActionRouting() {
@@ -53,9 +55,11 @@ export default function ActionRouting() {
   const { toast } = useToast()
   const [view, setView] = useState<View>('considered')
   const [busy, setBusy] = useState('')
+  // Both lists run to hundreds of rows. Show the first page and let me ask for more.
+  const [cap, setCap] = useState(PAGE)
 
   if (error && !data) return <LoadError title="Could not load routing" error={error} />
-  if (!data) return <EmptyState compact title="Loading routing..." />
+  if (!data) return <Skeleton variant="table" count={5} columns={4} label="Loading routing" />
 
   const rep = data.report || {}
   const considered = rep.considered_list || []
@@ -181,7 +185,23 @@ export default function ActionRouting() {
         </span>
       ),
     },
-    { key: 'fate', header: 'What happened', width: '58%', value: (c) => c.fate, render: (c) => <Pill tone={c.tone}>{c.fate}</Pill> },
+    {
+      key: 'fate',
+      header: 'What happened',
+      width: '58%',
+      value: (c) => c.fate,
+      render: (c) => {
+        // A short outcome pill, then the reason as wrapping text so a long reason never squeezes the Input column.
+        const [kind, ...rest] = c.fate.split(': ')
+        const reason = rest.join(': ')
+        return (
+          <span className="ar-fate">
+            <Pill tone={c.tone}>{reason ? kind : c.fate}</Pill>
+            {reason && <span className="ar-fate-why">{reason}</span>}
+          </span>
+        )
+      },
+    },
   ]
   const awayCols: TableColumn<AcAway>[] = [
     {
@@ -208,61 +228,81 @@ export default function ActionRouting() {
 
   return (
     <>
-      <Card>
-        <CardHead
-          title="Routing"
-          subtitle={`What decides my board. ${active} rules in force, ${Object.keys(data.sources).length} sources registered${rep.generated_utc ? `, collected ${rep.generated_utc.slice(11, 16)}Z` : ''}.`}
-        />
-        {Boolean(data.error || rep.errors?.length || rep.unregistered?.length) && (
-          <div className="ar-banner tone hue-amber" role="status">
-            {data.error && <div>Routing file problem: {data.error}. Every item stays visible until it is fixed.</div>}
-            {rep.errors?.map((e) => (
-              <div key={e}>Collector: {e}</div>
-            ))}
-            {rep.unregistered?.length ? (
-              <div>Sources not registered yet: {rep.unregistered.join(', ')}. They still show by the defaults.</div>
-            ) : null}
-          </div>
-        )}
-        <Toolbar label="Routing view">
-          <IconButton size="sm" label="Refresh" icon={<IconRefresh />} onClick={reload} />
-          <Segmented label="Routing view" options={views} value={view} onChange={setView} />
-        </Toolbar>
-        {view === 'considered' && (
-          <Table
-            caption="Inputs the collector said I must consider, and what became of each"
-            columns={consideredCols}
-            rows={cRows}
-            rowKey={(c) => c.cid}
-            defaultSort={null}
-            empty={<EmptyState compact title="Nothing addressed to me in the last three days." />}
-          />
-        )}
-        {view === 'away' && (
-          <Table
-            caption="Items and inputs my routing rules sent elsewhere"
-            columns={awayCols}
-            rows={away}
-            rowKey={(a) => `${a.key || a.cid}-${a.rule}`}
-            defaultSort={null}
-            empty={<EmptyState compact title="Nothing routed away this run." />}
-          />
-        )}
-        {view === 'rules' && (
-          <Table
-            caption="Routing rules, first match wins, newest click first"
-            columns={ruleCols}
-            rows={data.rules}
-            rowKey={(r) => r.id}
-            defaultSort={null}
-            empty={<EmptyState compact title="No routing rules." />}
-          />
-        )}
-        <p className="ar-faint ar-foot">
-          Anything a person sends me directly is considered by default, even from a source no rule names. Route elsewhere on any item adds a
-          rule here.
-        </p>
-      </Card>
+      <Section
+        title="Routing"
+        description={`What decides my board. ${active} rules in force, ${Object.keys(data.sources).length} sources registered${rep.generated_utc ? `, collected ${rep.generated_utc.slice(11, 16)}Z` : ''}.`}
+      >
+        <Panel>
+          {Boolean(data.error || rep.errors?.length || rep.unregistered?.length) && (
+            <div className="ar-banner tone hue-amber" role="status">
+              {data.error && <div>Routing file problem: {data.error}. Every item stays visible until it is fixed.</div>}
+              {rep.errors?.map((e) => (
+                <div key={e}>Collector: {e}</div>
+              ))}
+              {rep.unregistered?.length ? (
+                <div>Sources not registered yet: {rep.unregistered.join(', ')}. They still show by the defaults.</div>
+              ) : null}
+            </div>
+          )}
+          <Toolbar label="Routing view">
+            <IconButton size="sm" label="Refresh" icon={<IconRefresh />} onClick={reload} />
+            <Segmented
+              label="Routing view"
+              options={views}
+              value={view}
+              onChange={(v) => {
+                setView(v)
+                setCap(PAGE)
+              }}
+            />
+          </Toolbar>
+          {view === 'considered' && (
+            <Table
+              mobile="cards"
+              caption="Inputs the collector said I must consider, and what became of each"
+              columns={consideredCols}
+              rows={cRows.slice(0, cap)}
+              rowKey={(c) => c.cid}
+              defaultSort={null}
+              empty={<EmptyState title="Nothing addressed to me in the last three days." />}
+            />
+          )}
+          {view === 'away' && (
+            <Table
+              mobile="cards"
+              caption="Items and inputs my routing rules sent elsewhere"
+              columns={awayCols}
+              rows={away.slice(0, cap)}
+              rowKey={(a) => `${a.key || a.cid}-${a.rule}`}
+              defaultSort={null}
+              empty={<EmptyState title="Nothing routed away this run." />}
+            />
+          )}
+          {view === 'rules' && (
+            <Table
+              mobile="cards"
+              caption="Routing rules, first match wins, newest click first"
+              columns={ruleCols}
+              rows={data.rules}
+              rowKey={(r) => r.id}
+              defaultSort={null}
+              empty={<EmptyState title="No routing rules." />}
+            />
+          )}
+          {(view === 'considered' ? cRows.length : view === 'away' ? away.length : 0) > cap && (
+            <div className="ar-more">
+              <Button variant="secondary" onClick={() => setCap((n) => n + PAGE)}>
+                Show {Math.min(PAGE, (view === 'considered' ? cRows.length : away.length) - cap)} more (
+                {(view === 'considered' ? cRows.length : away.length) - cap} left)
+              </Button>
+            </div>
+          )}
+          <p className="ar-faint ar-foot">
+            Anything a person sends me directly is considered by default, even from a source no rule names. Route elsewhere on any item adds
+            a rule here.
+          </p>
+        </Panel>
+      </Section>
       {dialog}
     </>
   )
