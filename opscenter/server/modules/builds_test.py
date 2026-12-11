@@ -269,7 +269,9 @@ class Builds(unittest.TestCase):
         builds._read_runs("release.yml")
         self.assertNotIn("release.yml", builds._run_lists)  # no etag, nothing kept
 
-    def test_a_release_landed_check_reads_the_newest_tag_and_the_version_file_and_reports_a_failed_read(self):
+    def test_a_release_landed_check_reads_the_newest_tag_and_the_version_file_and_reports_a_failed_read(
+        self,
+    ):
         import base64
 
         self.basic()

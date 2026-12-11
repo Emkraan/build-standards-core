@@ -600,9 +600,7 @@ def _release_landed(product):
     try:
         rels = infra._gh(["api", f"repos/{REPO}/releases?per_page=20"])
         found = [
-            x
-            for x in rels
-            if (x.get("tag_name") or "").startswith(prefix) and not x.get("draft")
+            x for x in rels if (x.get("tag_name") or "").startswith(prefix) and not x.get("draft")
         ]
         if found:
             x = found[0]
@@ -612,17 +610,33 @@ def _release_landed(product):
                 "published": x.get("published_at"),
                 "url": x.get("html_url"),
             }
-    except (RuntimeError, subprocess.TimeoutExpired, ValueError, OSError, KeyError, TypeError) as exc:
+    except (
+        RuntimeError,
+        subprocess.TimeoutExpired,
+        ValueError,
+        OSError,
+        KeyError,
+        TypeError,
+    ) as exc:
         out["errors"].append(f"releases: {str(exc)[:200]}")
     vfile = spec.get("version_file")
     if vfile:
         try:
             meta = infra._gh(
-                ["api", f"repos/{REPO}/contents/{urllib.parse.quote(str(vfile), safe='/')}?ref=main"]
+                [
+                    "api",
+                    f"repos/{REPO}/contents/{urllib.parse.quote(str(vfile), safe='/')}?ref=main",
+                ]
             )
             doc = json.loads(base64.b64decode(meta.get("content", "")))
             out["main_version"] = doc.get(str(spec.get("version_key") or "version"))
-        except (RuntimeError, subprocess.TimeoutExpired, ValueError, OSError, AttributeError) as exc:
+        except (
+            RuntimeError,
+            subprocess.TimeoutExpired,
+            ValueError,
+            OSError,
+            AttributeError,
+        ) as exc:
             out["errors"].append(f"{Path(str(vfile)).name}: {str(exc)[:200]}")
     if out["main_version"] and out["latest"] and out["main_version"] != out["latest"]["version"]:
         out["pending"] = (
@@ -777,7 +791,9 @@ def _read_runs(workflow, run=None):
     head, _, body = text.partition("\n\n")
     lines = head.splitlines()
     code = (
-        lines[0].split()[1] if lines and lines[0].startswith("HTTP/") and len(lines[0].split()) > 1 else ""
+        lines[0].split()[1]
+        if lines and lines[0].startswith("HTTP/") and len(lines[0].split()) > 1
+        else ""
     )
     if code == "304" and cached is not None:
         return copy.deepcopy(cached)
