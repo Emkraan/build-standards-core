@@ -826,7 +826,6 @@ def role_label(at):
 
 
 ROLE_MEANING = {
-    "key vault reader": "list secret names, tags and attributes, but never read secret values",
     "storage blob data contributor": "read, write and delete blobs",
     "storage blob data reader": "read blobs",
     "storage blob data owner": "read, write and delete blobs and set their access",
