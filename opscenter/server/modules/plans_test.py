@@ -721,6 +721,164 @@ class PlansTest(unittest.TestCase):
         )
         self.assertTrue(all(r["name"] != "x.link.json" for r in self.m.items()["library"]))
 
+    # ---- review flags, wrap up, the reconcile state ----
+
+    def _closed(self):
+        with self.m._jira_lock:
+            self.m._jira["refs"] = {
+                "PRJ-101": {"state": "Closed", "done": True},
+                "PRJ-102": {"state": "Closed", "done": True},
+            }
+
+    def _handed(self, count):
+        self.gate = Path(self.tmp.name) / "gate.json"
+        self.gate.write_text(json.dumps({"handed": {"synthetic": {"fp": "x", "at": 1.0, "count": count}}}))
+        os.environ["PLANS_GATE_STATE"] = str(self.gate)
+        self.addCleanup(os.environ.pop, "PLANS_GATE_STATE", None)
+
+    def _written_ago(self, days):
+        t = time.time() - days * 86400
+        os.utime(self.root / "projects" / "synthetic" / "tracker.md", (t, t))
+
+    def _review(self):
+        return self.m.items()["projects"][0]["review"]
+
+    def test_all_tickets_closed_on_an_active_tracker_is_flagged(self):
+        self._closed()
+        r = self._review()
+        self.assertTrue(r["closed_out"])
+        self.assertEqual(r["open_steps"], 2)
+
+    def test_one_open_ticket_is_not_closed_out(self):
+        with self.m._jira_lock:
+            self.m._jira["refs"] = {
+                "PRJ-101": {"state": "Closed", "done": True},
+                "PRJ-102": {"state": "In Progress", "done": False},
+            }
+        self.assertFalse(self._review()["closed_out"])
+
+    def test_tracker_not_written_for_a_week_is_quiet_and_a_fresh_one_is_not(self):
+        self.assertEqual(self._review()["quiet_days"], 0)
+        self._written_ago(9)
+        self.assertEqual(self._review()["quiet_days"], 9)
+
+    def test_with_no_reconcile_state_nothing_is_stuck_or_waiting(self):
+        os.environ.pop("PLANS_GATE_STATE", None)
+        self._closed()
+        self._written_ago(30)
+        r = self._review()
+        self.assertIsNone(r["stuck"])
+        self.assertIsNone(r["waiting"])
+        self.assertEqual(self.m.stuck_slugs(), [])
+
+    def test_a_missing_or_unreadable_state_file_is_the_null_state(self):
+        os.environ["PLANS_GATE_STATE"] = str(Path(self.tmp.name) / "absent.json")
+        self.addCleanup(os.environ.pop, "PLANS_GATE_STATE", None)
+        self._closed()
+        self.assertEqual(self.m._gate_handoffs(), {})
+        bad = Path(self.tmp.name) / "bad.json"
+        bad.write_text('{"handed": {"synthetic": "oops", "other": {"count": 2}}}')
+        os.environ["PLANS_GATE_STATE"] = str(bad)
+        self.assertEqual(self.m._gate_handoffs(), {"other": 2})
+        self.assertIsNone(self._review()["stuck"])
+
+    def test_flagged_and_handed_over_twice_and_stale_is_stuck(self):
+        self._closed()
+        self._handed(2)
+        self._written_ago(3)
+        r = self._review()
+        self.assertEqual(r["stuck"]["handoffs"], 2)
+        self.assertIn("Every ticket is Closed and 2 steps still open", r["stuck"]["reasons"][0])
+        self.assertIsNone(r["waiting"])
+        self.assertEqual(self.m.stuck_slugs(), ["synthetic"])
+
+    def test_given_up_but_written_recently_is_waiting_not_stuck(self):
+        self._closed()
+        self._handed(2)
+        self._written_ago(0)
+        r = self._review()
+        self.assertIsNone(r["stuck"])
+        self.assertEqual(r["waiting"]["handoffs"], 2)
+        self.assertEqual(r["waiting"]["open_steps"], 2)
+        self.assertEqual(self.m.stuck_slugs(), [])
+
+    def test_waiting_turns_stuck_once_the_tracker_is_two_days_old(self):
+        self._closed()
+        self._handed(2)
+        self._written_ago(1)
+        self.assertIsNone(self._review()["stuck"])
+        self._written_ago(2.1)
+        r = self._review()
+        self.assertEqual(r["stuck"]["handoffs"], 2)
+        self.assertIsNone(r["waiting"])
+
+    def test_behind_makes_a_recent_tracker_stuck(self):
+        self._closed()
+        self._handed(2)
+        self._written_ago(0)
+        self.m._gh = self._fake_gh({})
+        spec = [("synthetic", self._cut(), ("PRJ-101", "PRJ-102"), ("acme/infra",))]
+        with self.m._jira_lock:
+            self.m._jira["refs"]["PRJ-102"]["status_changed"] = "2099-01-01T10:00:00.000-0400"
+        self.m._refresh_fresh(spec, tuple(spec))
+        r = self._review()
+        self.assertIsNotNone(r["stuck"])
+        self.assertIsNone(r["waiting"])
+
+    def test_handed_over_once_is_neither_stuck_nor_waiting(self):
+        self._closed()
+        self._handed(1)
+        r = self._review()
+        self.assertIsNone(r["stuck"])
+        self.assertIsNone(r["waiting"])
+        self.assertEqual(self.m.stuck_slugs(), [])
+
+    def test_a_placeholder_tracker_counts_as_stale(self):
+        self.write(
+            "projects/synthetic/tracker.md",
+            TRACKER.replace("A synthetic project.", "Created from untracked work on PRJ-101. Reconcile."),
+        )
+        self._handed(2)
+        r = self._review()
+        self.assertIn("Still a placeholder", r["stuck"]["reasons"])
+
+    def test_only_docs_and_close_steps_left_is_wrap_up(self):
+        self.write(
+            "projects/wrap/tracker.md",
+            "---\ntitle: Wrap\ntype: tracker\nstatus: active\nupdated: 2026-10-20\n---\n## Next steps\n"
+            "- [x] merge\n- [ ] Update the runbook pages\n- [ ] Close PRJ-6257\n",
+        )
+        by = {p["slug"]: p for p in self.m.items()["projects"]}
+        self.assertTrue(by["wrap"]["review"]["wrap_up"])
+        self.assertEqual(len(by["wrap"]["tracker"]["wrap_steps"]), 2)
+
+    def test_one_real_build_step_keeps_it_out_of_wrap_up(self):
+        self.write(
+            "projects/mixed/tracker.md",
+            "---\ntitle: Mixed\ntype: tracker\nstatus: active\nupdated: 2026-10-20\n---\n## Next steps\n"
+            "- [ ] Fix the failing assignment\n- [ ] Update the docs\n",
+        )
+        by = {p["slug"]: p for p in self.m.items()["projects"]}
+        self.assertFalse(by["mixed"]["review"]["wrap_up"])
+        self.assertEqual(by["mixed"]["tracker"]["wrap_steps"], [])
+
+    def test_a_close_step_for_another_project_key_is_not_a_wrap_step(self):
+        self.write(
+            "projects/other/tracker.md",
+            "---\ntitle: Other\ntype: tracker\nstatus: active\nupdated: 2026-10-20\n---\n## Next steps\n"
+            "- [ ] Close ZZZ-12\n",
+        )
+        by = {p["slug"]: p for p in self.m.items()["projects"]}
+        self.assertFalse(by["other"]["review"]["wrap_up"])
+
+    def test_a_done_or_archived_tracker_has_no_review(self):
+        self.write(
+            "projects/whole/tracker.md",
+            "---\ntitle: Whole\ntype: tracker\nstatus: done\nupdated: 2026-10-20\n---\n## Next steps\n- [x] a\n",
+        )
+        by = {p["slug"]: p for p in self.m.items()["projects"]}
+        self.assertNotIn("review", by["whole"])
+
 
 class PlansStateDir(unittest.TestCase):
     """With only the state directory set (issue 326 item 11), the plans folder is <state>/plans, not ~/.opscenter/state/plans."""
