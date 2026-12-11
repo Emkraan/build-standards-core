@@ -141,6 +141,7 @@ describe('StatusPill', () => {
   it('maps every shipped word to a tone and an unknown word to neutral', () => {
     for (const w of STATUS_WORDS) expect(['success', 'info', 'warning', 'danger', 'neutral']).toContain(statusTone(w));
     expect(statusTone('Needs Me')).toBe('warning');
+    expect(statusTone('Needs you')).toBe('warning');
     expect(statusTone('no such word')).toBe('neutral');
   });
   it('lets an app word win', () => {
