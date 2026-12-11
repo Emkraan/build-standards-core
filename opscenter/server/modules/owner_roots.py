@@ -112,7 +112,6 @@ REPEAT_ALERT = (
 ALERT_PREFIX = "owner-apply-"
 APPLY_TRIES = 3
 KIND_PR = "pr_prereq"
-PREREQ_TTL_S = int(os.environ.get("OWNER_ROOTS_PREREQ_TTL_S", "60"))
 
 _provider = {"spec": None, "obj": None}
 
