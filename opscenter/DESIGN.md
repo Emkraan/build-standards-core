@@ -2184,10 +2184,18 @@ A consumer page may carry `count` (a whole number from 0 to 999; anything else i
 is the order the consumer declared (12.69), which a consumer already controls, and a route outside `extensions/` stays out on purpose: an extension page never shadows a core address
 (`RESERVED_IDS`), so the page prefix is the contract.
 
-The Stop action on a running build is still held back, and this says how it will be built so a consumer knows what to expect. It is a write with a side effect, so it follows
-standards/automation-safety.md: a provider method `stop_build(id)` behind its own authorisation `active-builds.stop` (the read route's `active-builds.read` never grants it), a live
-re-read of the build at click time that refuses anything that is no longer running, a typed confirmation of the build's title, one audit line per stop, and no Stop on a build the source did
-not mark stoppable. It lands as its own pull request when the provider contract is agreed; until then the Live tab and the Active builds panel stay read only.
+The Stop action is a route only when the provider has a `stop_build(id)` method. With no such method `POST /api/active-builds/stop` is a 404 and no row is drawn stoppable. It follows standards/automation-safety.md in this order, and nothing is signalled until the last step:
+
+1. Authorise `active-builds.stop` for the build id. `active-builds.read` never grants it, and a provider with no authorizer grants nothing.
+2. Read the source live under the 8 second limit. A source that fails, is slow or returns something that is not a list is a 502, never "no such build".
+3. The build must be in the live read (404 otherwise), running or stuck (409 `already <state>, nothing was sent` otherwise), and marked `stoppable: true` by the provider (409 otherwise).
+4. A dry run is the default: `{id}` alone answers `would_stop: {id, title, state, started, approval}` and sends nothing. `approval` is a hash of the row as read now (id, title, state, started, stoppable).
+5. A real stop is `{id, dry_run: false, confirm, approval}`. `confirm` must equal the title exactly (400), and `approval` must equal the hash of a fresh read (409, review again), so a build that restarted or changed state since the person looked is refused.
+6. The provider's `stop_build(id)` runs inside one process lock and returns `{signalled: [pid], errors: [text]}`. The core never builds a signal itself. `server/modules/procstop.py` is the helper a provider uses: it takes the recorded process ids, reads the process table again, checks each id still runs a command line the provider's own test accepts, and signals the id and its direct children. An empty or unreadable table, a reused id, an id outside 2 to the list cap and this server's own id are all refused. It has no name pattern kill, and a test reads the source to keep it so.
+7. The result is read back from the source for up to 5 seconds. `stopped` is true only when the build is gone or no longer running or stuck. Otherwise the answer is `outcome: not confirmed`, never "stopped" on the signal alone.
+8. One JSON line per real attempt goes to `<state>/active-builds-stop.jsonl` (time, actor, id, title, approval, outcome, signalled, errors). Dry runs are not logged. A failed write goes to stderr and does not hide the outcome. A provider that raises is a 502 with the exception class only, and is audited.
+
+A second stop of a build that already ended is a 409 and sends nothing.
 
 ### 12.95 The item bound build loop: claim token, report, bind, prompt and one launch at a time (cutover comment capability 1)
 
