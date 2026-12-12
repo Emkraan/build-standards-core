@@ -8,6 +8,12 @@
 - Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
 - Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
 - Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
+## 2026-12-11 (v2.91.0, workflow-lint: a global npm tool at an exact version is allowed)
+
+- Changed: `core-ci.py workflow-lint` flagged every `npm install`, including `npm install -g <tool>@<exact version>`, which installs a pinned command line tool and not a project's dependencies, so there is no lockfile for `npm ci` to use. A global install at an exact `X.Y.Z` version now passes; a global install without one, a range, or a local `npm install` still fails.
+- Added: one test in `tests/test_core_ci.py` for the allowed and the refused forms.
+- Found on a real consumer: a stacks repository installs `windmill-cli@1.795.0` and corepack in its sync workflows, which kept it from passing the lint while every other rule was met.
+- Adoption risk: low. The rule only gets narrower in what it refuses; no consumer that passed before fails now.
 
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
