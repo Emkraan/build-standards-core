@@ -10,6 +10,17 @@
 - Docs: DESIGN 12.116 and `SETTINGS.md` name the two settings.
 - Not here: the Worktrees page. It is a separate change that stacks on the Action Center work.
 - Adoption risk: low. Nothing changes without a setting, and a removal never touches a remote branch.
+## 2026-12-11 (v2.103.0, lan login: a trusted device is written back at most hourly)
+
+- Changed: `LanLogin._valid` rewrote the whole state file on every request from a trusted device, to slide its 180 days. It now writes only when the last recorded use is an hour old or more, so a page of requests is not a page of file writes. The device still slides and the signed in answer is the same.
+- Added: 1 test in `server/modules/lan_login_test.py` (twenty requests in a minute change no byte of the state file, one after an hour does).
+- Adoption risk: low. The recorded last use and expiry can lag by up to an hour, which no screen needs more exactly than that.
+## 2026-12-11 (v2.91.0, workflow-lint: a global npm tool at an exact version is allowed)
+
+- Changed: `core-ci.py workflow-lint` flagged every `npm install`, including `npm install -g <tool>@<exact version>`, which installs a pinned command line tool and not a project's dependencies, so there is no lockfile for `npm ci` to use. A global install at an exact `X.Y.Z` version now passes; a global install without one, a range, or a local `npm install` still fails.
+- Added: one test in `tests/test_core_ci.py` for the allowed and the refused forms.
+- Found on a real consumer: a stacks repository installs `windmill-cli@1.795.0` and corepack in its sync workflows, which kept it from passing the lint while every other rule was met.
+- Adoption risk: low. The rule only gets narrower in what it refuses; no consumer that passed before fails now.
 
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
