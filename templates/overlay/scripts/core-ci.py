@@ -781,7 +781,14 @@ INSTALLS = (
         re.compile(r"\bpnpm\s+(?:install|i)\b(?!.*--frozen-lockfile)"),
         "pnpm install without --frozen-lockfile",
     ),
-    (re.compile(r"\bnpm\s+(?:install|i)\b"), "npm install (use npm ci)"),
+    # `npm install -g <tool>@<exact version>` installs a pinned global tool, not a project's dependencies, so
+    # there is no lockfile to use and the exact version is what makes it deterministic.
+    (
+        re.compile(
+            r"\bnpm\s+(?:install|i)\b(?!\s+(?:-g|--global)\s+(?:@[\w.-]+/)?[\w.-]+@\d+\.\d+\.\d+(?:\s|$))"
+        ),
+        "npm install (use npm ci; a global tool is allowed only at an exact version)",
+    ),
     (
         re.compile(r"\byarn\s+install\b(?!.*(?:--frozen-lockfile|--immutable))"),
         "yarn install without a frozen lockfile",
