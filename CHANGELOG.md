@@ -7,6 +7,12 @@
 - Added: `repo_reviews.peek()`, the cached view with no refresh and no host call, for a caller that must never trigger a read.
 - Added: `repo_reviews_approve_test.py` (30 tests, the configured state and the null state, all on a fake `gh` that logs the config dir of each call).
 - Adoption risk: low. Nothing changes until `approver.login` is set, and the new route is a POST behind the same origin and loopback guard as `rerun`.
+## 2026-12-11 (v2.91.0, workflow-lint: a global npm tool at an exact version is allowed)
+
+- Changed: `core-ci.py workflow-lint` flagged every `npm install`, including `npm install -g <tool>@<exact version>`, which installs a pinned command line tool and not a project's dependencies, so there is no lockfile for `npm ci` to use. A global install at an exact `X.Y.Z` version now passes; a global install without one, a range, or a local `npm install` still fails.
+- Added: one test in `tests/test_core_ci.py` for the allowed and the refused forms.
+- Found on a real consumer: a stacks repository installs `windmill-cli@1.795.0` and corepack in its sync workflows, which kept it from passing the lint while every other rule was met.
+- Adoption risk: low. The rule only gets narrower in what it refuses; no consumer that passed before fails now.
 
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
