@@ -7,6 +7,12 @@
 - Added: settings `GH_CACHE_DIR`, `GH_CACHE_GH_BIN` (SETTINGS.md regenerated). DESIGN 12.116 and the modules README describe the module.
 - Found on a real consumer: one server refresh re-read the same pull request comments, files and commits every time and spent the hourly budget. With the cache, an unchanged refresh costs no charged call.
 - Adoption risk: low. Nothing in the core calls the module yet and it writes nothing until a folder is configured. A consumer opts in per module.
+## 2026-12-11 (v2.91.0, workflow-lint: a global npm tool at an exact version is allowed)
+
+- Changed: `core-ci.py workflow-lint` flagged every `npm install`, including `npm install -g <tool>@<exact version>`, which installs a pinned command line tool and not a project's dependencies, so there is no lockfile for `npm ci` to use. A global install at an exact `X.Y.Z` version now passes; a global install without one, a range, or a local `npm install` still fails.
+- Added: one test in `tests/test_core_ci.py` for the allowed and the refused forms.
+- Found on a real consumer: a stacks repository installs `windmill-cli@1.795.0` and corepack in its sync workflows, which kept it from passing the lint while every other rule was met.
+- Adoption risk: low. The rule only gets narrower in what it refuses; no consumer that passed before fails now.
 
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
