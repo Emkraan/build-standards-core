@@ -6,6 +6,12 @@
 - Added: 10 tests in `server/modules/automation_approve_test.py` (null state, bad body, closed card, a button the card lacks, provider on, provider failure, provider declines, bad provider file, built-in rerun with fake binaries) and 1 in `server/server_test.py` (the route is registered and answers over HTTP with no provider).
 - Docs: DESIGN 12.115, the two notes in 12.67 that kept the route out, `modules/README.md`, `SETTINGS.md`.
 - Adoption risk: low. The route is new and a consumer that serves its own handler for this path keeps it. No page route changed, so `routes.lock.json` is untouched.
+## 2026-12-11 (v2.91.0, workflow-lint: a global npm tool at an exact version is allowed)
+
+- Changed: `core-ci.py workflow-lint` flagged every `npm install`, including `npm install -g <tool>@<exact version>`, which installs a pinned command line tool and not a project's dependencies, so there is no lockfile for `npm ci` to use. A global install at an exact `X.Y.Z` version now passes; a global install without one, a range, or a local `npm install` still fails.
+- Added: one test in `tests/test_core_ci.py` for the allowed and the refused forms.
+- Found on a real consumer: a stacks repository installs `windmill-cli@1.795.0` and corepack in its sync workflows, which kept it from passing the lint while every other rule was met.
+- Adoption risk: low. The rule only gets narrower in what it refuses; no consumer that passed before fails now.
 
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
