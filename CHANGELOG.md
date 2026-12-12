@@ -9,6 +9,12 @@
 - Docs: DESIGN 12.34 and the ahead-of-main paragraph name the hooks, the routes and the refusal.
 - Found on a real consumer: a PR's resources applied by hand made main's plan want to delete them, and the lock handling lived in each consumer's provider. Both are now the module's job and the consumer keeps only the cloud calls.
 - Adoption risk: low. Both are opt-in by provider hooks, and a provider that has neither set of hooks behaves exactly as before. A consumer that keeps its own `before_apply` and `after_apply` is unaffected.
+## 2026-12-11 (v2.91.0, workflow-lint: a global npm tool at an exact version is allowed)
+
+- Changed: `core-ci.py workflow-lint` flagged every `npm install`, including `npm install -g <tool>@<exact version>`, which installs a pinned command line tool and not a project's dependencies, so there is no lockfile for `npm ci` to use. A global install at an exact `X.Y.Z` version now passes; a global install without one, a range, or a local `npm install` still fails.
+- Added: one test in `tests/test_core_ci.py` for the allowed and the refused forms.
+- Found on a real consumer: a stacks repository installs `windmill-cli@1.795.0` and corepack in its sync workflows, which kept it from passing the lint while every other rule was met.
+- Adoption risk: low. The rule only gets narrower in what it refuses; no consumer that passed before fails now.
 
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
