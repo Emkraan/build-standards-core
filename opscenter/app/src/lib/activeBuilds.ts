@@ -1,6 +1,7 @@
 // The active builds panel: agent work that is running, stuck, failed or finished, read from the consumer's own feed (GET api/active-builds).
 // The feed is a provider slot, so a 404 means the consumer has none and the panel is hidden. The decisions are here so a test can load them
-// without the browser (issue 308, items 7 and 26). Read only on purpose: a Stop action is a separate decision with its own confirmation.
+// without the browser (issue 308, items 7 and 26). Stop is drawn only for a row the provider marked stoppable, and it always asks for the
+// typed title (see stopRequest and stopResultText below).
 
 export type BuildState = 'running' | 'stuck' | 'failed' | 'finished'
 
@@ -19,6 +20,8 @@ export interface ActiveBuild {
   lane?: string | null
   /** The pull request that carries the work, when the source names one. A count that was not sent stays null and is never read as zero. */
   pr?: BuildPr | null
+  /** True only when the provider can stop this build (a running or stuck row it marked). A missing flag is no. */
+  stoppable?: boolean
 }
 
 export interface BuildPr {
@@ -134,4 +137,35 @@ export function summaryLine(c: ActiveBuildsFeed['counts']): string {
 /** A link is drawn only when it is an http or https address. The server already filters, and this keeps a bad row from ever becoming a link. */
 export function safeLink(url: string | null): string | null {
   return url !== null && /^https?:\/\//.test(url) ? url : null
+}
+
+/** The states a build can be stopped from. The server checks again, this only decides whether the button is drawn. */
+const STOPPABLE_STATES = new Set(['running', 'stuck'])
+
+/** A Stop button is drawn only for a row the provider marked stoppable and that is still running or stuck. A missing flag is no. */
+export function canStop(b: ActiveBuild): boolean {
+  return b.stoppable === true && STOPPABLE_STATES.has(b.state)
+}
+
+/** What the stop route answers. A dry run carries the plan with its approval, a real stop carries the read back. */
+export interface StopAnswer {
+  dry_run?: boolean
+  stopped: boolean
+  outcome?: string
+  would_stop?: { id: string; title: string; state: string; started: number | null; approval: string }
+  signalled?: number[]
+  errors?: string[]
+}
+
+/** The request body. The first call is always a dry run. The second repeats the typed title and the approval from the plan it showed. */
+export function stopRequest(id: string, plan?: { title: string; approval: string }): Record<string, unknown> {
+  return plan ? { id, dry_run: false, confirm: plan.title, approval: plan.approval } : { id, dry_run: true }
+}
+
+/** One sentence for a real stop. Stopped is claimed only when the server read it back as ended, never on the signal alone. */
+export function stopResultText(a: StopAnswer): string {
+  if (a.stopped) return 'Stopped. The build source no longer shows it running.'
+  const errs = (a.errors ?? []).length > 0 ? ` ${(a.errors ?? []).join(' ')}` : ''
+  if (a.outcome === 'read back failed') return `I sent the stop but could not read the build source afterwards, so I cannot say it ended.${errs}`
+  return `I sent the stop but the build still shows as running. It is not confirmed stopped.${errs}`
 }

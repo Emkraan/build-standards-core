@@ -4,10 +4,13 @@
 // ticket with a full closure comment within a few minutes. The row shows Closing now and polls
 // until Jira reads Closed. Keep open takes it off this list until the close-out's reason changes. Both
 // apply at once with Undo. Tackle opens a Hermes session to work it through first.
-import { StatRow } from '../components/StatRow'
 import type { TableColumn } from '@kit'
-import { Button, Card, CardHead, EmptyState, IconCheck, IconClock, Input, Pill, Skeleton, Spinner, Table, Toolbar, useToast } from '@kit'
+import { Button, Input, Pill, Skeleton, Spinner, Table, Toolbar, useToast } from '@kit'
 import { useEffect, useState } from 'react'
+import { EmptyState } from '../components/ds/EmptyState'
+import { Panel } from '../components/ds/Panel'
+import { Section } from '../components/ds/Section'
+import { StatRow, StatTile } from '../components/ds/StatTile'
 import { InHermes } from '../components/InHermes'
 import { LoadError } from '../components/StateBlocks'
 import { TackleJira } from '../components/TackleJira'
@@ -148,7 +151,7 @@ export default function NeedsMe() {
               </Button>
               <Button
                 size="sm"
-                disabled={!!busy[item.key]}
+                disabledReason={busy[item.key] ? 'Working on it' : undefined}
                 onClick={() => decide(item, 'keep')}
                 data-tip="Not done. Off this list until the close-out's reason changes."
               >
@@ -167,48 +170,39 @@ export default function NeedsMe() {
 
   return (
     <div className="page">
-      <p className="jr-lede">
-        Sprint tickets the nightly close-out was not sure about. Done work closes on its own. These need my call, and Close it closes the
-        ticket right away.
-      </p>
-
-      <StatRow
-        label="Needs me summary"
-        stats={[
-          { key: 'wait', label: 'Waiting on my call', value: data ? data.count : '-', icon: <IconClock /> },
-          { key: 'old', label: 'Oldest wait', value: waiting.length ? waited(oldest) : '-', icon: <IconClock /> },
-          { key: 'close', label: 'Closing now', value: closing, icon: <IconCheck /> },
-        ]}
-      />
+      {data && (
+        <StatRow>
+          <StatTile value={data.count} label="Waiting on my call" tone={data.count ? 'warning' : undefined} />
+          <StatTile value={waiting.length ? waited(oldest) : '-'} label="Oldest wait" tone={oldest >= 3 ? 'danger' : undefined} />
+          <StatTile value={closing} label="Closing now" />
+        </StatRow>
+      )}
 
       {error && !data && (
-        <Card>
+        <Panel>
           <LoadError title="Could not load the tickets waiting on me" error={error} hint={TOKEN_HINT} />
-        </Card>
+        </Panel>
       )}
 
       {!data && !error && (
-        <Card>
+        <Panel>
           <Skeleton variant="table" count={3} columns={4} label="Loading the tickets waiting on me" />
-        </Card>
+        </Panel>
       )}
 
       {data && data.items.length === 0 && (
-        <Card>
-          <EmptyState
-            pose="celebrate"
-            title="Nothing waiting on my call."
-            body="Every open sprint ticket is either done and closing on its own or clearly still in progress."
-          />
-        </Card>
+        <EmptyState
+          page
+          title="Nothing waiting on my call."
+          body="Every open sprint ticket is either done and closing on its own or clearly still in progress."
+        />
       )}
 
       {data && data.items.length > 0 && (
-        <Card>
-          <CardHead
-            title="Waiting on my call"
-            subtitle={data.live_ok ? undefined : `Live Jira read failed, showing every open ask: ${data.live_error}`}
-          />
+        <Section
+          title="Waiting on my call"
+          description={data.live_ok ? undefined : `Live Jira read failed, showing every open ask: ${data.live_error}`}
+        >
           <Toolbar
             label="Needs me controls"
             onRefresh={() => refresh()}
@@ -216,15 +210,16 @@ export default function NeedsMe() {
             updatedAt={Date.parse(data.generated_utc) || null}
           />
           <Table
+            mobile="cards"
             className="bk-table"
             caption="Sprint tickets waiting on my call"
             columns={columns}
             rows={data.items}
             rowKey={(r) => r.key}
             defaultSort={{ key: 'days', dir: 'desc' }}
-            empty={<EmptyState compact title="Nothing waiting." />}
+            empty={<EmptyState title="Nothing waiting." />}
           />
-        </Card>
+        </Section>
       )}
     </div>
   )
