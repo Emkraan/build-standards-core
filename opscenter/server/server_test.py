@@ -270,6 +270,13 @@ class Routes(unittest.TestCase):
             all((r.method == "POST") == (r.kind == "write") for r in self.registry.routes)
         )
 
+    def test_the_automation_approve_route_answers_with_no_provider(self):
+        names = {r.name for r in self.registry.routes}
+        self.assertIn("automation_approve.approve", names)
+        self.assertEqual(self.js("POST", "/api/automation/approve", {})[0], 400)
+        self.assertEqual(self.js("POST", "/api/automation/approve", {"key": "auto-none"})[0], 409)
+        self.assertEqual(self.js("GET", "/api/automation/approve")[0], 405)
+
     def test_routes_reports_how_many_routes_loaded(self):
         status, body = self.js("GET", "/api/routes")
         self.assertEqual(status, 200)
