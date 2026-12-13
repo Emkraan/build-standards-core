@@ -386,6 +386,35 @@ class Routes(unittest.TestCase):
         finally:
             os.environ.pop("OPSCENTER_REVIEWS_CONFIG", None)
 
+    def test_repo_review_approve_is_501_with_no_approver_and_409_with_a_reason_when_refused(self):
+        os.makedirs(os.environ["OPSCENTER_STATE_DIR"], exist_ok=True)
+        cfg = os.path.join(os.environ["OPSCENTER_STATE_DIR"], "approve-cfg.json")
+        os.environ["OPSCENTER_REVIEWS_CONFIG"] = cfg
+        payload = {"repo": "core", "pr": 1, "head_sha": "a" * 40}
+        try:
+            with open(cfg, "w") as f:
+                json.dump(
+                    {"owner": "o", "repo_reviews": ["acme/core"], "core_lane_repo": "acme/core"}, f
+                )
+            s, body = self.js("POST", "/api/repo-reviews/approve", payload)
+            self.assertEqual(s, 501)
+            self.assertIn("approver", str(body))
+            with open(cfg, "w") as f:
+                json.dump(
+                    {
+                        "owner": "o",
+                        "repo_reviews": ["acme/core"],
+                        "core_lane_repo": "acme/core",
+                        "approver": {"login": "a1"},
+                    },
+                    f,
+                )
+            s, body = self.js("POST", "/api/repo-reviews/approve", dict(payload, repo="other"))
+            self.assertEqual(s, 409)
+            self.assertIn("only for the lane repo", str(body))
+        finally:
+            os.environ.pop("OPSCENTER_REVIEWS_CONFIG", None)
+
     def test_repo_reviews_with_no_config_answer_empty(self):
         os.environ["OPSCENTER_REVIEWS_CONFIG"] = os.path.join(
             os.environ["OPSCENTER_STATE_DIR"], "none.json"
@@ -528,7 +557,7 @@ class Routes(unittest.TestCase):
             s, body = self.js("GET", "/api/platform-reviews")
             self.assertEqual((s, body["needs_me"], body["counts"]["needs_me"]), (200, [], 0))
             payload = {"pr": 1, "head_sha": "a" * 40}
-            for path in ("approve", "request-changes", "approve-merge"):
+            for path in ("approve", "request-changes", "approve-merge", "mark-ready"):
                 self.assertEqual(self.js("POST", f"/api/platform-reviews/{path}", payload)[0], 501)
         finally:
             os.environ.pop("OPSCENTER_REVIEWS_CONFIG", None)

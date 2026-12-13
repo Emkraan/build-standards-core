@@ -1,7 +1,9 @@
+import hashlib
 import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -112,6 +114,95 @@ class Pure(unittest.TestCase):
         self.assertEqual(
             g.archivable({"projects": [ok]}, {}), []
         )  # a failed type read does nothing
+
+
+class StaleShapes(unittest.TestCase):
+    """Closed out, quiet and doc published trackers wake the gate, a healthy one does not."""
+
+    def setUp(self):
+        self._d = tempfile.TemporaryDirectory()
+        self.d = Path(self._d.name)
+        self._old = (g.PLANS_DIR, g.APPLIED, os.environ.get("GATE_NOW"))
+        g.PLANS_DIR = str(self.d / "plans")
+        g.APPLIED = str(self.d / "approve-applied.jsonl")
+        os.environ["GATE_NOW"] = str(NOW)
+
+    def tearDown(self):
+        g.PLANS_DIR, g.APPLIED = self._old[:2]
+        if self._old[2] is None:
+            os.environ.pop("GATE_NOW", None)
+        else:
+            os.environ["GATE_NOW"] = self._old[2]
+        self._d.cleanup()
+
+    def tracker(self, slug, steps=("- [ ] Do a thing",), age_days=1):
+        path = self.d / "plans" / "projects" / slug / "tracker.md"
+        path.parent.mkdir(parents=True)
+        path.write_text("# T\n\n## Next steps\n" + "\n".join(steps) + "\n\n## Log\n")
+        stamp = NOW - age_days * 86400
+        os.utime(path, (stamp, stamp))
+
+    def mtime(self, age_days):
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - age_days * 86400))
+
+    def test_every_ticket_closed_on_an_active_tracker_is_a_candidate(self):
+        t = {
+            "summary": "s",
+            "tickets": ["T-1"],
+            "ticket_status": {"T-1": {"done": True}},
+            "progress": {"done": 1, "total": 4},
+        }
+        p = project("closed", tracker=t)
+        cands, _, _ = g.candidates({"projects": [p]})
+        self.assertEqual(
+            [(c["slug"], c["closed_out"], c["open_steps"]) for c in cands], [("closed", True, 3)]
+        )
+
+    def test_one_open_ticket_or_a_missing_status_is_not_closed_out(self):
+        t = {"summary": "s", "tickets": ["T-1", "T-2"], "ticket_status": {"T-1": {"done": True}}}
+        self.assertEqual(g.candidates({"projects": [project("half", tracker=t)]})[0], [])
+        t["ticket_status"]["T-2"] = {"done": False}
+        self.assertEqual(g.candidates({"projects": [project("open", tracker=t)]})[0], [])
+
+    def test_a_tracker_not_written_for_the_quiet_days_is_a_candidate_a_fresh_one_is_not(self):
+        old = {"summary": "s", "tickets": ["T-1"], "mtime": self.mtime(g.QUIET_DAYS + 1)}
+        new = {"summary": "s", "tickets": ["T-1"], "mtime": self.mtime(1)}
+        cands, _, _ = g.candidates(
+            {"projects": [project("old", tracker=old), project("new", tracker=new)]}
+        )
+        self.assertEqual([(c["slug"], c["quiet_days"]) for c in cands], [("old", g.QUIET_DAYS + 1)])
+
+    def test_a_server_review_block_wins_over_the_tracker_fields(self):
+        p = project("rev", review={"closed_out": True, "open_steps": 2, "quiet_days": 9})
+        cands, _, _ = g.candidates({"projects": [p]})
+        self.assertEqual(
+            (cands[0]["closed_out"], cands[0]["open_steps"], cands[0]["quiet_days"]), (True, 2, 9)
+        )
+
+    def test_a_doc_published_after_the_write_with_an_open_doc_step_wakes(self):
+        self.tracker("docs", steps=("- [ ] Update the Confluence page", "- [x] Ship it"))
+        Path(g.APPLIED).write_text(
+            json.dumps({"result": "published", "when": self.mtime(0.5)})
+            + "\nnot json\n"
+            + json.dumps({"result": "rejected", "when": self.mtime(0)})
+            + "\n"
+        )
+        cands, _, _ = g.candidates({"projects": [project("docs")]})
+        self.assertEqual([(c["slug"], c["doc_published"]) for c in cands], [("docs", True)])
+
+    def test_a_publish_with_no_open_doc_step_or_before_the_write_does_not_wake(self):
+        self.tracker("nodoc", steps=("- [ ] Fix the bug",))
+        self.tracker("before", steps=("- [ ] Update the runbook pages",), age_days=0)
+        Path(g.APPLIED).write_text(
+            json.dumps({"result": "published", "when": self.mtime(0.5)}) + "\n"
+        )
+        data = {"projects": [project("nodoc"), project("before")]}
+        self.assertEqual(g.candidates(data)[0], [])
+
+    def test_a_healthy_tracker_keeps_the_fingerprint_it_had_before(self):
+        cands, _, _ = g.candidates({"projects": [project("skel", skeleton=True)]})
+        want = hashlib.sha256(json.dumps(["skel", True, []]).encode()).hexdigest()[:16]
+        self.assertEqual(cands[0]["fp"], want)
 
 
 class Main(unittest.TestCase):
