@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-11 (v2.165.0, app: the ds layer binds the kit hub page parts to the app)
+
+- Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
+- Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
+- Added: `needs you` in the kit `StatusPill` words, mapped to the warning tone.
+- Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
+- Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
+- Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
+## 2026-12-11 (v2.164.0, app: the Disk page for the cleanup slot)
+
+- Added: the Disk item in Platform, Host and access (`/platform/host/disk`). It shows the volume (used, pressure against the limits the server sent, eligible total, last clean) and one row per category with its policy, what is eligible and a Clean button.
+- Safety: Clean sends the dry run first, shows what would go, asks for the category id typed back and shows the server's read back as the result. A refusal keeps the dialog open with the server's words. A category the config does not approve for cleaning, one whose scan failed and one with nothing eligible have no button and say why. The page says Cleaned only after every row of the answer says ok and warns when the read back scan still lists eligible items.
+- Changed: with the slot off (a 404 from `GET /api/disk`) the item and the route are absent, and nothing else changes.
+- Added: `tests/diskSlot.test.mjs` (9 tests) and a both states case in `tests/operations.test.mjs`, part of `npm test`.
+- Docs: DESIGN 12.134.
+- Adoption risk: low. App only, no route, no setting. Stacks on the disk cleanup slot PR and the ds layer PR.
 ## 2026-12-11 (v2.163.0, owner apply: protections model and pull request prerequisites)
 
 - Added: `server/modules/owner_protections.py`, the protection model of the owner apply flow without any cloud in it. A provider that has `list_protections`, `lift_protection`, `restore_protection` (and optionally `protection_group`, `liftable_kinds`, `separator`, `restore_tries`, `settle_tries`, `gone_pattern`) now gets the whole lift and restore routine from `owner_roots.py` instead of writing `before_apply` and `after_apply` itself. Only a protection whose scope is a planned delete or a parent of one is lifted. A protection of a kind that is never lifted and covers a delete blocks the apply before any lift. What is about to be lifted is written to a file before the first lift. After the apply, whatever happened, each one is restored with its name, level and notes (retried, and a scope that is gone is reported not retried) and the list is read again to prove nothing differs. A provider with its own `before_apply` and `after_apply` is used as before.
