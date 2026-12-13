@@ -24,7 +24,7 @@
   (`sweep.yml`) does.
 - Run the tests CI runs with `scripts/test-local.sh` (`--python` or `--app` for one half; the app's packages install from
   `package-lock.json` on the first run). The Python modules run in parallel, about two minutes in all. The pre-push hook runs
-  the lint (`scripts/preflight.sh`) and then `scripts/test-local.sh --pre-push`, which runs each half only when the diff
+  `scripts/preflight.sh`: the lint, then `scripts/test-local.sh --pre-push` from its `extra_checks`, which runs each half only when the diff
   against `origin/main` touches it (a diff of only text, change fragments and app files skips the Python suite). The tests ignore
   this machine's global git settings (`tests/support.py` and the script), so a hooks directory or a signing key of yours
   cannot fail them.
