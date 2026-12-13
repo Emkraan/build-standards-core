@@ -162,6 +162,23 @@ class Backlog(unittest.TestCase):
         self.assertIn("Entry as written", item["summary"])
         self.assertIn("td.md", item["summary"])
 
+    def test_the_tackle_item_carries_the_scope_rule_for_its_kind(self):
+        td = self.m.tackle_item(self.row("TD-002"))["summary"]
+        self.assertIn("Scope: this is technical debt", td)
+        self.assertIn("explicit yes in this chat first", td)
+        self.assertNotIn("Build exactly what the entry", td)
+        imp = self.m.tackle_item(dict(self.row("TD-002"), kind="IMP", goals=["g"], effort="S"))[
+            "summary"
+        ]
+        self.assertIn("Build exactly what the entry describes, nothing wider", imp)
+        self.assertNotIn("technical debt", imp)
+        for text in (td, imp):
+            self.assertIn("update this entry's Status line", text)
+            # The rules come before the entry body, which is cut at 6000 characters.
+            self.assertLess(text.index("Scope:"), text.index("Entry as written"))
+        unknown = self.m.tackle_item(dict(self.row("TD-002"), kind="XX"))["summary"]
+        self.assertIn("Scope: this is technical debt", unknown)
+
 
 if __name__ == "__main__":
     unittest.main()
