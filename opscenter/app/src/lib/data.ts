@@ -1804,6 +1804,8 @@ export interface PlatformShipped {
   when: string
   merged_at?: string | null
   approved_by?: string
+  // the lane's verdict for a merged PR: is the change live yet (none when the lane has no verdict)
+  live?: { state: 'live' | 'not_yet' | 'unchecked'; apps: string[]; checked_at?: string | null; detail?: string } | null
 }
 export interface PrivResource {
   address: string
@@ -2026,6 +2028,11 @@ export interface PlatformMyPr extends CardWatch {
     parked?: 'main' | 'gate' | 'nogate'
     gate?: { label: string; ok: boolean; detail: string }[]
     gate_met?: number
+    // a parked draft the owner may mark ready for review, and the words the confirm shows (what a merge would apply)
+    can_mark_ready?: boolean
+    ready_says?: string
+    // the click landed and the lane has not re-read the PR yet
+    marked_ready?: boolean
     plan_parked?: string
     // another hold owns the row, and plan runs also wait (on Needs me, or not taken yet).
     plan_line?: string
@@ -2292,6 +2299,9 @@ export const postPlatformApproveMerge = (pr: number, head_sha: string, anyway?: 
 export const postPlatformRemoveHoldLabel = (pr: number, head_sha: string, label: string) =>
   apiJson<{ pr: number; done: string[]; already?: boolean }>('api/platform-reviews/remove-hold-label', { pr, head_sha, label })
 // applies ai-review-override to one of my own PRs for the blocking findings my triage covers. Does not merge.
+// marks one of my own parked drafts ready for review, pinned to the head on screen. Merges nothing.
+export const postPlatformMarkReady = (pr: number, head_sha: string) =>
+  apiJson<{ pr: number; done: string[]; already?: boolean }>('api/platform-reviews/mark-ready', { pr, head_sha })
 export const postPlatformAcceptRisk = (pr: number, head_sha: string) =>
   apiJson<{ pr: number; done: string[]; already?: boolean }>('api/platform-reviews/accept-risk', { pr, head_sha })
 export const postPrivDecision = (act: 'approve' | 'reject' | 'retry', key: string, head_sha: string, confirm?: string, anyway?: boolean) =>
@@ -2432,6 +2442,8 @@ export interface RepoPr extends CardWatch {
   checks: { total: number; red: number; pending: number }
   failing: { name: string; url: string; files: string[] }[]
   running: string[]
+  // Lane repo only: the owner approval available when the review check is the one thing holding the owner's PR.
+  approval?: { head: string; check: string; approver: string; ready: boolean; signin: string; flagged: string } | null
   // what the sync PR auto-fix lane is doing for this head (github_user/ops_center_repo only).
   autofix?: { state: string; since?: string; text: string } | null
   working?: boolean
@@ -2487,6 +2499,8 @@ export interface RepoReviews {
 export const fetchRepoReviews = (fresh?: boolean) => apiJson<RepoReviews>(fresh ? 'api/repo-reviews?fresh=1' : 'api/repo-reviews')
 export const postRepoRerun = (repo: string, pr: number, head_sha: string) =>
   apiJson<{ pr: number; done: string[] }>('api/repo-reviews/rerun', { repo, pr, head_sha })
+export const postRepoApprove = (repo: string, pr: number, head_sha: string) =>
+  apiJson<{ pr: number; done: string[]; already?: boolean }>('api/repo-reviews/approve', { repo, pr, head_sha })
 export const useRepoReviews = createLiveStore(fetchRepoReviews, 60_000)
 
 // Server-side Action Center handled state, for badges rendered off the Action Center page

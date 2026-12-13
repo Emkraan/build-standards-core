@@ -467,6 +467,7 @@ def _table():
             lambda m: lambda r: _decorate_repos(m.get(force=_fresh(r))),
         ),
         (P, "/api/repo-reviews/rerun", "repo_reviews", "rerun", None),
+        (P, "/api/repo-reviews/approve", "repo_reviews", "approve", None),
         # privileged deployments (server/modules/privileged_reviews.py; the estate values are review_config.py)
         (G, "/api/privileged-reviews", "privileged_reviews", "get", None),
         (
@@ -635,6 +636,7 @@ def _table():
             "decide",
             lambda m: lambda r: m.decide(_payload(r), "request-changes"),
         ),
+        (P, "/api/platform-reviews/mark-ready", "platform_reviews", "mark_ready", None),
         (P, "/api/platform-reviews/window-override", "platform_reviews", "window_override", None),
         (P, "/api/platform-reviews/resolve-thread", "platform_reviews", "resolve_thread", None),
         (P, "/api/platform-reviews/triage", "platform_reviews", "triage", None),
