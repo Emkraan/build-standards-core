@@ -7,6 +7,8 @@ import { hubPath } from '@kit'
 import type { Builds, Problems } from '../../lib/data'
 
 export const OPERATIONS_BASE = '/platform'
+/** The Worktrees item (DESIGN.md 12.35): the worktree cleanup slot. It sits in Host and access and exists only when the server answers. */
+export const WORKTREES = { key: 'worktrees', label: 'Worktrees' }
 /** The Disk item (DESIGN.md 12.134): the disk cleanup slot. It sits in Host and access and exists only when the server answers. */
 export const DISK = { key: 'disk', label: 'Disk' }
 /** The Live automation item (OC-20): enabled dark launches. It sits in Automation and exists only when a dark launch is registered. */
@@ -46,6 +48,7 @@ export function operationsSections(
   builds: Builds | null | undefined,
   problems: Problems | null | undefined,
   liveAutomation = false,
+  worktrees = false,
   disk = false,
 ): HubSection[] {
   const by = problems?.counts.by_item ?? {}
@@ -59,7 +62,7 @@ export function operationsSections(
   return [
     ...(builds_.length ? [make('builds', 'Releases', builds_)] : []),
     make('automation', 'Automation', liveAutomation ? [...AUTOMATION, LIVE_AUTOMATION] : AUTOMATION),
-    make('host', 'Host and access', disk ? [...HOST, DISK] : HOST),
+    make('host', 'Host and access', [...HOST, ...(worktrees ? [WORKTREES] : []), ...(disk ? [DISK] : [])]),
     make('cost', 'Cost and standards', COST),
   ]
 }
