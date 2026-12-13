@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-11 (v2.119.0, lan login: the lockout counts strikes inside a window and its numbers are parameters)
+
+- Changed: `server/modules/lan_login.py` kept one counter per address that only a good sign in cleared, so four slips spread over a week left the address one slip from a five minute lock. It now keeps the time of each wrong password and counts only those inside the window. A lock ends when the oldest strike of the last five is five minutes old. A locked address is still refused without checking the password and its refusals add no strike.
+- Added: `LanLogin(lock_after=5, lock_seconds=300)` and the settings `OPSCENTER_LAN_LOCK_AFTER` and `OPSCENTER_LAN_LOCK_SECONDS`. Unset, zero, negative or not a number keeps the default, so the gate never opens on a typo. `Retry-After` follows the setting.
+- Changed: the table of tracked addresses is capped at 1024 entries, expired ones go first and then the least recent, so a scan from many addresses cannot grow it without end.
+- Added: 6 tests, 4 in `server/modules/lan_login_test.py` (slips far apart, the lock end, the parameters, the cap) and 2 in `server/lan_access_test.py` (defaults on bad values, the environment). 43 pass in the two files.
+- Adoption risk: low. Defaults are the old numbers. Only the slow slip case changes, in the safer direction for the person at the keyboard and with no change for a burst of five.
 ## 2026-12-11 (v2.105.0, reviews: terraform card facts for a stale plan and a role shown by id)
 
 - Added: `main_changes_since(sha, files)` in `server/modules/tf_context.py`, the commits main took after a run's commit that change given files, newest first. It returns an empty list for a short or missing sha or no files and raises `CtxError` when git cannot answer.
