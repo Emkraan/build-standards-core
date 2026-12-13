@@ -1,0 +1,79 @@
+name: fold
+# Folds the change fragments into the combined files (checks/fold-fragments.py): every changelog.d/ entry becomes a
+# versioned CHANGELOG.md entry, every opscenter/design.d/ section becomes the next 12.N, and the generated
+# opscenter/SETTINGS.md is rewritten. Pull requests never edit those files, so two pull requests never touch the same
+# line and open pull requests stay mergeable in any order (fleet rule "Shared append-only files"). This job is the
+# only writer: it opens, or refreshes, one bot pull request from the branch bot/fold, which merges on green like any
+# other. The release step then tags every new entry. Existing entries are never rewritten.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'changelog.d/**'
+      - 'opscenter/design.d/**'
+      - 'opscenter/server/**'
+      - 'opscenter/engine/**'
+      - 'opscenter/lanes/**'
+      - 'opscenter/tools/**'
+      - 'opscenter/gates/**'
+      - 'opscenter/people/**'
+      - 'opscenter/tracker/**'
+  workflow_dispatch: {}
+concurrency:
+  group: fold
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  fold:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Mint App token (deploy bot)
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ vars.DEPLOY_APP_ID }}
+          private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+      - name: Fold the fragments and open the bot pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          python3 checks/fold-fragments.py --check
+          python3 checks/fold-fragments.py | tee "$RUNNER_TEMP/fold.txt"
+          python3 opscenter/tools/settings_inventory.py --write
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "nothing to fold"
+            exit 0
+          fi
+          python3 checks/check-changelog-versions.py
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${APP_SLUG}[bot]@users.noreply.github.com"
+          git checkout -B bot/fold
+          git add -A CHANGELOG.md changelog.d opscenter/DESIGN.md opscenter/design.d opscenter/SETTINGS.md
+          git commit -m "chore(release): fold change fragments into the change log"
+          git push --force origin bot/fold
+          {
+            echo "Automated fold of the change fragments by checks/fold-fragments.py. Existing entries are unchanged."
+            echo
+            sed 's/^fold-fragments: /- /' "$RUNNER_TEMP/fold.txt"
+            echo
+            echo "No issue: automated fold, no work item tracks it."
+          } > "$RUNNER_TEMP/body.md"
+          if [ "$(gh pr view bot/fold --json state --jq .state 2>/dev/null || true)" = "OPEN" ]; then
+            gh pr edit bot/fold --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base main --head bot/fold \
+              --title "chore(release): fold change fragments into the change log" \
+              --body-file "$RUNNER_TEMP/body.md"
+          fi

@@ -25,6 +25,41 @@ class DependencyBump(unittest.TestCase):
         self.assertFalse(cc.is_dependency_bump([], "renovate/x"))
 
 
+class Fragments(unittest.TestCase):
+    def test_a_fragment_counts_and_the_folder_readme_does_not(self):
+        self.assertTrue(cc.has_fragment(["standards/ui.md", "changelog.d/2026-12-12-a.md"]))
+        self.assertFalse(cc.has_fragment(["standards/ui.md", "changelog.d/README.md"]))
+        self.assertFalse(cc.has_fragment(["standards/ui.md"]))
+
+    def test_the_fragment_folder_is_not_shipped_content(self):
+        self.assertFalse(cc.is_content("changelog.d/2026-12-12-a.md"))
+        self.assertTrue(cc.is_content("opscenter/design.d/a.md"))
+
+    def test_a_pull_request_may_not_edit_what_only_the_fold_writes(self):
+        out = cc.fold_only_edits(["CHANGELOG.md", "opscenter/SETTINGS.md", "a.md"], [], "fix/x")
+        self.assertEqual(len(out), 2)
+        self.assertIn("changelog.d/", out[0])
+
+    def test_a_numbered_design_section_is_refused_and_a_plain_edit_is_not(self):
+        added = ["+### 12.118 A new card", "+text"]
+        self.assertEqual(len(cc.fold_only_edits(["opscenter/DESIGN.md"], added, "fix/x")), 1)
+        self.assertEqual(
+            cc.fold_only_edits(
+                ["opscenter/DESIGN.md"], ["+a changed sentence", "+### 4.2 x"], "fix/x"
+            ),
+            [],
+        )
+
+    def test_the_fold_branch_is_the_one_writer(self):
+        self.assertEqual(
+            cc.fold_only_edits(
+                ["CHANGELOG.md", "opscenter/SETTINGS.md"], ["+### 12.9 x"], "bot/fold"
+            ),
+            [],
+        )
+        self.assertEqual(len(cc.fold_only_edits(["CHANGELOG.md"], [], "bot/fold-2")), 1)
+
+
 class MergeQueue(unittest.TestCase):
     def test_a_merge_group_run_skips_the_check(self):
         import os
