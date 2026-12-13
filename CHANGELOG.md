@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-11 (v2.105.0, reviews: terraform card facts for a stale plan and a role shown by id)
+
+- Added: `main_changes_since(sha, files)` in `server/modules/tf_context.py`, the commits main took after a run's commit that change given files, newest first. It returns an empty list for a short or missing sha or no files and raises `CtxError` when git cannot answer.
+- Changed: `files_defining(resources, ref)` reads the declaring files at a given commit, default still main, and the memo key carries the ref.
+- Added: `role_label(at)`. A role assignment whose plan name is "known after apply" now shows the role by its id, resolved through the optional `TF_CONTEXT_ROLE_NAMES` file (a JSON object of role id to name), else a short id, instead of showing the placeholder as a role. Null default: no file, a short id.
+- Changed: access rows carry `role_raw` beside `role`. The move check and the sign-in grant rules in `card_brief.py` read `role_raw`, so naming a role from its id never widens what an auto-approve rule accepts. Added the Key Vault Reader meaning.
+- Added: 2 tests in `server/modules/tf_context_test.py` (later main commits and ref reads against a scratch origin, role naming with no file, a file, a bad file and the raw name kept). The card brief suite still passes (67 tests).
+- Docs: DESIGN 12 tf_context paragraph and `SETTINGS.md` name the new setting.
+- Adoption risk: low. With no role file the only visible change is a short id where the card used to show a placeholder.
 ## 2026-12-12 (v2.104.0, changelog versions: a stacked pull request is held only to the tags its branch can reach)
 
 - Changed: `checks/check-changelog-versions.py` listed every release tag for every pull request. A pull request into a branch other than `main` (a stacked one) was then failed with "is a tag with no heading" for each tag cut on `main` after the stack was built, and with "has a heading but no tag" for its own number once `main` moved past it, although its `CHANGELOG.md` could not hold those tags. A pull request into a branch other than `main` is now held only to the tags that branch can reach (`git tag --merged HEAD`). A pull request into `main` and the merge queue see every tag, as before, so a number another change took is still caught before the merge, and a stacked pull request is checked against every tag when it is retargeted to `main`.
