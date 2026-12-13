@@ -10,10 +10,16 @@ Usage:
 (for replaying history, for example "would this have tagged v1.12.0?"). --backfill tags a version the
 release step missed (a heading that was unreadable when it merged) on --sha, with the notes of its
 entry on HEAD: it needs a readable entry, no existing tag and a commit that is part of HEAD.
-Outputs in GITHUB_OUTPUT: action (tag | noop), tag, notes_file.
+Outputs in GITHUB_OUTPUT: action (tag | noop), tag (the newest to tag), tags (every version to tag, oldest
+first, space separated), tags_json (the same as a JSON list), notes_file (the notes of tag), notes_dir (one <tag>.md of notes per tag in tags).
+
+One commit can introduce several entries: the fold (checks/fold-fragments.py) writes every change fragment
+merged since the last fold in one commit. Every entry above the newest tag that has no tag yet is released,
+oldest first, each with its own notes.
 """
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -67,6 +73,37 @@ def decide(top, prev_top, tags, sha):
         return "fail", f"top version {name} is not greater than the latest tag {fmt(latest)}"
     why = "introduced by this commit" if prev_top != top else "top entry has no tag yet"
     return "tag", f"{name} {why}; tag and release it"
+
+
+def decide_pending(entries, tags, sha):
+    """entries: [(version_tuple, heading, body)] in file order on this commit. tags: {version_tuple: sha}.
+
+    Returns (action, message, pending) with pending the entries to tag, oldest first. An entry is
+    pending when it has no tag and its version is above the newest tag. A top entry that has no tag
+    and is not above the newest tag cannot be released and fails (a number another change took).
+    """
+    if not entries:
+        return "noop", "no CHANGELOG entry on this commit", []
+    latest = max(tags) if tags else None
+    top = entries[0][0]
+    if top not in tags and latest is not None and top <= latest:
+        return (
+            "fail",
+            f"top version {fmt(top)} is not greater than the latest tag {fmt(latest)}",
+            [],
+        )
+    pending = sorted(
+        (e for e in entries if e[0] not in tags and (latest is None or e[0] > latest)),
+        key=lambda e: e[0],
+    )
+    if not pending:
+        return "noop", f"every entry above the newest tag is already tagged ({fmt(top)})", []
+    names = ", ".join(fmt(e[0]) for e in pending)
+    return (
+        "tag",
+        f"{names} {'has' if len(pending) == 1 else 'have'} no tag yet; tag and release",
+        pending,
+    )
 
 
 def decide_backfill(version, entries, tags, sha_is_ancestor):
@@ -138,27 +175,34 @@ def main(argv=None):
         if action == "fail":
             return 1
     else:
-        top = top_entry(git("show", f"{sha}:CHANGELOG.md"))
-        parent = git("rev-parse", "--verify", "--quiet", f"{sha}^", check=False)
-        prev = (
-            top_entry(git("show", f"{parent}:CHANGELOG.md", check=False) or "") if parent else None
-        )
-        action, msg = decide(
-            top[0] if top else None, prev[0] if prev else None, read_tags(args.ignore_tag), sha
+        action, msg, pending = decide_pending(
+            parse_entries(git("show", f"{sha}:CHANGELOG.md")), read_tags(args.ignore_tag), sha
         )
         print(f"auto-release: {action}: {msg}")
         if action == "fail":
             return 1
+        top = pending[-1] if pending else None
     if args.dry_run:
         return 0
     out = os.environ.get("GITHUB_OUTPUT")
-    if action == "tag":
-        notes = os.path.join(os.environ.get("RUNNER_TEMP", "."), "release-notes.md")
-        with open(notes, "w") as f:
-            f.write(top[2])
     lines = [f"action={action}"]
     if action == "tag":
-        lines += [f"tag={fmt(top[0])}", f"notes_file={notes}", f"sha={sha}"]
+        batch = [top] if args.backfill else pending
+        temp = os.environ.get("RUNNER_TEMP", ".")
+        notes_dir = os.path.join(temp, "release-notes")
+        os.makedirs(notes_dir, exist_ok=True)
+        for entry in batch:
+            with open(os.path.join(notes_dir, fmt(entry[0]) + ".md"), "w") as f:
+                f.write(entry[2])
+        newest = batch[-1]
+        lines += [
+            f"tag={fmt(newest[0])}",
+            "tags=" + " ".join(fmt(e[0]) for e in batch),
+            "tags_json=" + json.dumps([fmt(e[0]) for e in batch]),
+            f"notes_file={os.path.join(notes_dir, fmt(newest[0]) + '.md')}",
+            f"notes_dir={notes_dir}",
+            f"sha={sha}",
+        ]
     if out:
         with open(out, "a") as f:
             f.write("\n".join(lines) + "\n")
