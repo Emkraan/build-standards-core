@@ -2933,3 +2933,36 @@ Third batch of pages on the ds layer, stacked on batch 2 (12.132). Search is a w
 - **Two small fixes found on the way.** A long file path in a hit widened the whole page on a phone, it now wraps. The move button of a backlog card spilled out of the card, its actions now start at the left and wrap.
 - **Null and on state.** Search reads the state directory and was checked empty and with results. The backlog needs the tracker slot, it was checked against a fixture slot and a live tracker is `not checked: needs a tracker system`.
 - **Not changed.** No server, route, setting or data shape. The Routing tab waits for the change that pages its long lists.
+
+### 12.129 The ds layer: the hub page parts bound to the app (parity item 3)
+
+The kit carries the hub page parts (`kit/src/hubpage`, the `hp-` classes of `kit.css`, ops-center-layout rule 22). The app now binds them in
+`app/src/components/ds/` so a page is built from one set of parts and one header, and a consumer page that was written against the reference
+`ds` layer ports with its imports unchanged. Compared by function with the reference layer before porting: the reference `ds.css` and the kit
+hub page rules are the same rules (93 selectors compared, no difference in a single declaration), the kit parts are the better ones because they
+take the link from the shell context instead of the router and the hub accent from a map, so the core keeps the kit drawing and the app adds only
+what the kit cannot know.
+
+- **What the app adds.** `PageHeader` reads the hub from the route (`hubForPath`, from the rail list), so the title is the rail label and the chip
+  is the rail icon, then builds the two tab levels from a flat `tabs` list or from `sections` (a hub with sections gets an Overview tab, one tab
+  per section with a count and a live mark, and a segmented row of the open section's items). `RouteTabs` is the second level bound to the address.
+  `lib/hubKey.ts` is the pure table from rail route to hub key, `components/ds/ds.css` is the accent table (`[data-hub='work']` and the rest, built
+  from the categorical hue tokens only, so it follows light and dark and holds contrast in both). The key of the open path is set on `.oc-page`
+  in `App.tsx`, and an extension page or any path no rail entry owns sets none, so the app accent stays.
+- **What stays as it was.** `HubHeader` and `StatRow` (`components/`) are untouched and every existing page keeps drawing with them. The `ds`
+  `StatRow` takes tiles as children (a tile can be a link, a filter button or plain) and draws the kit `hp-stat` tile, so it does not share a class with the
+  shell `ds-stat` row. Page migrations follow in batches and each one replaces a `HubHeader` call with `PageHeader`.
+- **Accent rules.** Accent is identity, never state. It shows in the header chip, the selected level one tab, Section markers, stat tile chips, the
+  focus ring of the page controls and one faint header wash, and nowhere else. Red, amber and green stay state tones, and no hub is a pure state hue
+  (`tests/dsLayer.test.mjs`).
+- **One word added to the kit.** `StatusPill` maps `needs you` to the warning tone, the one reference word the kit lacked.
+- **Not changed.** Tokens (`tokens/`) are the core's. No server, route or setting changes.
+
+### 12.130 The optional disk cleanup slot
+
+`hermes/disk-watch` answers one question, is free space low, and by design never writes. The cleanup of regenerable waste is a different job, so it lives in the Ops Center as an optional module, `server/modules/disk_cleanup.py`, and the watch stays the alert for a host with no Ops Center.
+
+- **Data, not code.** A category is `age_dirs` (folders in roots whose name matches a glob and that nothing touched for a given time) or `cache_dirs` (named folders whose contents rebuild on next use). Each has a policy (`auto`, `pressure` or `manual`) and a `clean` flag that defaults to false. Thresholds are `pressure_pct` and `emergency_pct` of the volume. Under the emergency line the age bar drops to `emergency_age_hours`.
+- **Keeps, not guesses.** A folder stays when it is protected, hidden, too new, one of the newest while a named busy process runs, the working directory of a process, or holds a git checkout. A cache stays while its tool runs. The process list is read each time and a failed read refuses the run rather than showing everything idle.
+- **Acting rules.** Scan only reads. A clean is a dry run by default, a real one needs `confirm` equal to the sorted ids joined with commas, a category the config did not approve is 403, every item is re-verified right before its delete, the delete is refused outside the category root and never follows a symlink, a category over `max_items` removes none (409 with the rows), one run at a time holds a lock, and the result is read back. Roots that are the filesystem root, the home folder or a parent of it are refused at load. A clean answers only a request with no forwarding header.
+- **Slot.** `OPSCENTER_DISK_CONFIG` (a JSON file) or `OPSCENTER_DISK_PROVIDER` (a class with `config()` and an optional `authorize`) turns it on. With neither there are no routes. State is `disk-cleanup.json` in the dashboard folder.
