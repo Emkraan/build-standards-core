@@ -1521,7 +1521,7 @@ The provider (`OPSCENTER_MODEL_ACCOUNTS_PROVIDER=path/to/file.py:ClassName`, def
 running code read one agent's credential pool and called a vendor usage endpoint with a bearer token; both stay in the consumer's provider.
 Core has no network call and no credential store read, and a test asserts the module source names neither. A provider that sets
 `needs_credential_pool_read = True` raises `ProviderRefused` (403 on the route) at load unless `OPSCENTER_MODEL_ACCOUNTS_ALLOW_POOL_READ=1`
-(tested both ways). The running code's `llm_accounts.accounts()` is `list_accounts()` split in two (provider reads, core shapes); the interface
+(tested both ways). A reading may also carry `email`, `auth` (a short lowercase word for how the account is read) and `token_expires_utc`, and a `spend` of `estimate: true` with `estimate_note` when the provider has no billed figure and sends its own. Core passes them through, keeps an estimate out of the billed spend snapshots, and the Spend page labels it, never uses it as the billed base of the projection, and numbers the Team seats when there is more than one. The running code's `llm_accounts.accounts()` is `list_accounts()` split in two (provider reads, core shapes), and the interface
 of C2 is `list_accounts`, `fallback_order`, `account_kinds` and `spend_history` on core, with `credentials` and `read_usage` on the provider.
 The ledger writer (an agent plugin) and the cron wrapper (`python3 model_fallback.py` prints a new incident's message) are the consumer's.
 
