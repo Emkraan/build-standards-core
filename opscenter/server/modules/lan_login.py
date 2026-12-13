@@ -44,6 +44,7 @@ LOCK_AFTER = 5
 LOCK_SECONDS = 300
 HEALTH_PATHS = ("/api/health",)
 MAX_LABEL = 80
+TOUCH_SECONDS = 3600  # a trusted device is written back at most this often when it is used
 
 
 def _iso(t):
@@ -224,11 +225,12 @@ class LanLogin:
             return True
         for d in st["devices"]:
             if hmac.compare_digest(d["token_hash"], want) and _parse(d["expires"]) > now:
-                d["last_used"], d["expires"] = (
-                    _iso(now),
-                    _iso(now + DEVICE_DAYS * 86400),
-                )  # the 180 days slide from each use
-                self._save(st)
+                if now - _parse(d["last_used"]) >= TOUCH_SECONDS:
+                    d["last_used"], d["expires"] = (
+                        _iso(now),
+                        _iso(now + DEVICE_DAYS * 86400),
+                    )  # the 180 days slide from use, written at most hourly so a page of requests is not a page of file writes
+                    self._save(st)
                 return True
         return False
 
