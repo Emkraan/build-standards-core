@@ -1,5 +1,42 @@
 # Changelog
 
+## 2026-12-11 (v2.150.0, opscenter: the runners payload carries server decided queue and backup tones)
+
+- Added: `infra.runner_tones(fleet, now)` and a `tones` object on `GET /api/infra/runners` with `queue` and `backup`. The queue tone is `warning` above `INFRA_QUEUE_WARN_ABOVE` waiting runs (default 3). The backup tone is `danger` when the provider's backup status is not `ok`, `warning` when the latest snapshot is older than `INFRA_BACKUP_WARN_AFTER_H` hours (default 30) or its time cannot be read, `success` otherwise. A tone is `null` with nothing to judge (no runner repo, no provider `backup()`), so a client hides it. A bad limit keeps the default.
+- Added: 7 tests in `server/modules/infra_test.py` for the null state, the provider state, both limits, a naive time and a bad setting. `tones` is an optional field of `RunnerFleet` in `app/src/pages/infra/types.ts`.
+- Docs: DESIGN 12.33 and `SETTINGS.md` (two new settings).
+- Not here: the CI tab keeps its current tiles. Reading `tones` there is a follow up that stacks on the app layer work.
+- Adoption risk: low. The field is new and a client that ignores it behaves as before.
+## 2026-12-11 (v2.149.0, opscenter: Plans review pills, a wrap up strip, a document cap and a clamped summary)
+
+- Added: the Plans page shows a `Stuck`, `Waiting`, `All tickets closed` or `Quiet N days` pill from the `review` flags of the engine change, so an active tracker the Behind check cannot catch is visible.
+- Added: a project whose only open steps are documentation or a ticket close moves out of the active grid into a `Built, waiting on docs and ticket close` strip that lists those steps.
+- Added: a project card lists three documents and opens the rest from `N more`. A tracker summary over 420 characters clamps to five lines with `Show more`.
+- Added: one browser test in `tests/plansDelete.test.mjs` for the pills, the strip, the cap and the summary.
+- Adoption risk: low. A server without the review flags shows none of the new pills and keeps every project in the grid. Needs the engine change (#469) for the flags.
+## 2026-12-11 (v2.148.0, app: the ds layer binds the kit hub page parts to the app)
+
+- Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
+- Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
+- Added: `needs you` in the kit `StatusPill` words, mapped to the warning tone.
+- Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
+- Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
+- Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
+## 2026-12-11 (v2.147.0, app: the CI tab reads the server decided runner tones)
+
+- Added: `app/src/lib/runnerTones.ts` (`toneOf`, `toneHint`, `backupPill`). The `jobs queued` and `last state backup` tiles on the CI tab take their tone from `tones` of `GET /api/infra/runners`, with a word beside the number (`backing up`, `older than expected`, `reported a problem`) so a tone is never colour alone. The backup status pill follows `tones.backup`.
+- Added: `tests/runnerTones.test.mjs` (4 tests: null state, on state, the pill fallback and the page source). It is part of `npm test`.
+- Changed: with no `tones`, a null tone or an unknown word the tiles keep the neutral hue and the pill keeps its old rule, so an older server shows what it showed before.
+- Docs: DESIGN 12.33.
+- Adoption risk: low. App only, no route, no setting. Stacks on the runner tones PR and the ds layer PR.
+## 2026-12-11 (v2.146.0, opscenter: plan review flags, wrap up steps and the stuck plans badge)
+
+- Added: each live active tracker in `GET /api/plans` carries `review` (`closed_out`, `open_steps`, `quiet_days`, `wrap_up`, `stuck`, `waiting`) and a tracker with only documentation and ticket close steps left carries `wrap_steps`. The ticket close pattern follows the configured project keys.
+- Added: `PLANS_GATE_STATE`, an optional state file where a consumer's reconcile job records how many times it handed a tracker to an agent. A tracker handed over twice and still flagged is Stuck when also stale (behind, a placeholder, or not written for 2 days) and Waiting when written recently, because its open steps wait on an outside event. With no file, or a missing or unreadable one, both are null.
+- Added: `plans.stuck_slugs()` and `plans_stuck` on `GET /api/badges`. With no state file it answers an empty list without reading the plans folder, so the badge call costs nothing for a consumer with no reconcile job.
+- Added: 15 tests in `server/modules/plans_test.py` (the flags, the null state, a missing and an unreadable file, Stuck, Waiting and the turn between them, Behind, a placeholder, wrap up with and without a real step, another project key) and 2 assertions in `server/modules/badges_test.py`.
+- Docs: DESIGN 12 plans paragraph, `plans/plan-page.md` and `SETTINGS.md`.
+- Adoption risk: low. Two new keys on an existing payload and one optional setting. A consumer that reads neither sees no change.
 ## 2026-12-11 (v2.145.0, opscenter: the runners payload carries server decided queue and backup tones)
 
 - Added: `infra.runner_tones(fleet, now)` and a `tones` object on `GET /api/infra/runners` with `queue` and `backup`. The queue tone is `warning` above `INFRA_QUEUE_WARN_ABOVE` waiting runs (default 3). The backup tone is `danger` when the provider's backup status is not `ok`, `warning` when the latest snapshot is older than `INFRA_BACKUP_WARN_AFTER_H` hours (default 30) or its time cannot be read, `success` otherwise. A tone is `null` with nothing to judge (no runner repo, no provider `backup()`), so a client hides it. A bad limit keeps the default.

@@ -54,6 +54,25 @@
   box-shadow: var(--focus-ring);
   border-radius: var(--radius-sm);
 }
+.pl-summary[data-clamped] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+}
+.pl-more {
+  align-self: flex-start;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: var(--fs-label);
+  cursor: pointer;
+}
+.pl-doc-more {
+  color: var(--accent-bright);
+}
 .pl-summary {
   margin: 0;
   font-size: var(--fs-body);

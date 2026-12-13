@@ -27,6 +27,7 @@ import type {
   PlanFreshness,
   PlanItem,
   PlanProject,
+  PlanReview,
   PlanSimilar,
   PlanTrashRow,
   PlanTwin,
@@ -104,6 +105,24 @@ function StatusPill({ status }: { status: string }) {
     <Pill tone={STATUS_TONE[status] || 'neutral'} dot>
       {statusLabel(status)}
     </Pill>
+  )
+}
+
+// A tracker summary is a status paragraph that can run past a page. Five lines show, the rest opens in place.
+function Summary({ text }: { text: string }) {
+  const [more, setMore] = useState(false)
+  const long = text.length > 420
+  return (
+    <>
+      <p className="pl-summary" data-clamped={long && !more ? '' : undefined}>
+        {text}
+      </p>
+      {long && (
+        <button type="button" className="pl-more" aria-expanded={more} onClick={() => setMore((m) => !m)}>
+          {more ? 'Show less' : 'Show more'}
+        </button>
+      )}
+    </>
   )
 }
 
@@ -278,6 +297,47 @@ function FreshPill({ f }: { f?: PlanFreshness }) {
   )
 }
 
+// The two stale shapes the Behind check cannot see, and the two states a reconcile job's state file adds.
+function ReviewPill({ r }: { r?: PlanReview }) {
+  if (!r) return null
+  if (r.stuck)
+    return (
+      <Pill
+        tone="danger"
+        dot
+        data-tip={`${r.stuck.reasons.join('. ')}. It was handed over ${r.stuck.handoffs} times and is stale, so nothing automatic moves it now.`}
+      >
+        Stuck
+      </Pill>
+    )
+  if (r.waiting)
+    return (
+      <Pill
+        tone="neutral"
+        data-tip={`Every ticket is Closed and ${r.waiting.open_steps} step${r.waiting.open_steps === 1 ? ' is' : 's are'} still open, and the tracker was written recently. What is left waits on something outside the tracker. It turns Stuck if nobody writes it for 2 days.`}
+      >
+        Waiting
+      </Pill>
+    )
+  if (r.closed_out)
+    return (
+      <Pill
+        tone="warning"
+        dot
+        data-tip={`Every ticket on this tracker is Closed but ${r.open_steps} step${r.open_steps === 1 ? ' is' : 's are'} still open.`}
+      >
+        All tickets closed
+      </Pill>
+    )
+  if (r.quiet_days > 0)
+    return (
+      <Pill tone="neutral" data-tip={`Nobody has verified this tracker against live for ${r.quiet_days} days.`}>
+        Quiet {r.quiet_days} days
+      </Pill>
+    )
+  return null
+}
+
 function FreshLine({ f }: { f?: PlanFreshness }) {
   if (!f?.behind) return null
   return (
@@ -326,6 +386,7 @@ function DupePills({ twin, similar }: { twin?: PlanTwin | null; similar?: PlanSi
 }
 
 // ---- project card ----
+const DOC_CAP = 3 // a build with ten documents buried its own status, the rest open from "more"
 function ProjectCard({
   p,
   onOpen,
@@ -340,6 +401,8 @@ function ProjectCard({
   const t = p.tracker
   const prog = t?.progress
   const pct = prog && prog.total ? Math.round((prog.done / prog.total) * 100) : 0
+  const [allDocs, setAllDocs] = useState(false)
+  const shownDocs = allDocs ? p.docs : p.docs.slice(0, DOC_CAP)
   return (
     <Card>
       <div className="pl-proj">
@@ -354,12 +417,13 @@ function ProjectCard({
           <span className="pl-proj-pills">
             <DupePills twin={p.twin} similar={p.similar} />
             <FreshPill f={p.freshness} />
+            <ReviewPill r={p.review} />
             <StatusPill status={p.status} />
           </span>
         </div>
         {t && <Tickets d={t} />}
         {t?.summary ? (
-          <p className="pl-summary">{t.summary}</p>
+          <Summary text={t.summary} />
         ) : (
           !t && <p className="pl-faint">No tracker.md yet in this project folder.</p>
         )}
@@ -382,7 +446,7 @@ function ProjectCard({
         )}
         {p.docs.length > 0 && (
           <ul className="pl-docs" aria-label="Documents">
-            {p.docs.map((d) => (
+            {shownDocs.map((d) => (
               <li key={d.id}>
                 <button type="button" className="pl-doc" onClick={() => onOpen(d.id)} data-tip={d.summary || d.name}>
                   <span className="pl-doc-type">{d.type_label}</span>
@@ -390,6 +454,13 @@ function ProjectCard({
                 </button>
               </li>
             ))}
+            {p.docs.length > DOC_CAP && (
+              <li>
+                <button type="button" className="pl-doc pl-doc-more" onClick={() => setAllDocs((v) => !v)}>
+                  {allDocs ? 'Show fewer' : `${p.docs.length - DOC_CAP} more`}
+                </button>
+              </li>
+            )}
           </ul>
         )}
         <div className="pl-proj-foot">
@@ -480,6 +551,55 @@ function PlanRow({
 // from a session brief never reached this page (the platform access redesign, 10/19 to 10/20).
 // Done trackers whose only open ticket is an intake. Nothing for us to do, they archive on their own
 // once person's work ticket off the intake closes, so they sit in a compact strip below the live work.
+// Builds that are merged and live where only documentation and the ticket close are left. They leave the
+// active grid so it shows work in motion, and leave this strip when those steps are ticked.
+function WrapUpStrip({ rows, onOpen }: { rows: PlanProject[]; onOpen: (id: string) => void }) {
+  if (!rows.length) return null
+  return (
+    <Card className="pl-awaiting">
+      <h3 className="pl-sec">Built, waiting on docs and ticket close</h3>
+      <p className="pl-faint">
+        The code is merged and live. Each leaves this list when its documentation and close-out steps are done.
+      </p>
+      <ul className="pl-rows">
+        {rows.map((p) => {
+          const t = p.tracker
+          const open = Object.entries(t?.ticket_status || {}).filter(([, v]) => !v.done)
+          return (
+            <li key={p.id} className="pl-row">
+              <div className="pl-row-main">
+                <div className="pl-row-top">
+                  <Pill tone="info" dot>
+                    Wrapping up
+                  </Pill>
+                  {open.map(([k, v]) => (
+                    <a key={k} href={v.url} target="_blank" rel="noreferrer" data-tip={`${k}: ${v.status}`}>
+                      {k}
+                    </a>
+                  ))}
+                </div>
+                <div className="pl-row-title">{p.title}</div>
+                <ul className="pl-faint">
+                  {(t?.wrap_steps || []).map((x) => (
+                    <li key={x}>{x}</li>
+                  ))}
+                </ul>
+              </div>
+              <div className="pl-untracked-acts">
+                {t && (
+                  <Button size="sm" variant="ghost" onClick={() => onOpen(t.id)}>
+                    Open tracker
+                  </Button>
+                )}
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    </Card>
+  )
+}
+
 function AwaitingStrip({
   rows,
   onOpen,
@@ -793,7 +913,8 @@ export default function Plans() {
   const projHit = (p: PlanProject) =>
     !needle || p.title.toLowerCase().includes(needle) || (p.tracker ? hit(p.tracker) : false) || p.docs.some(hit)
   const allProjects = (data?.projects || []).filter(projHit)
-  const projects = allProjects.filter((p) => !p.awaiting_ticket)
+  const projects = allProjects.filter((p) => !p.awaiting_ticket && !p.review?.wrap_up)
+  const wrapping = allProjects.filter((p) => !p.awaiting_ticket && p.review?.wrap_up)
   const awaiting = allProjects.filter((p) => p.awaiting_ticket)
   const library = (data?.library || []).filter(hit)
   const archProjects = (data?.archived.projects || []).filter(projHit)
@@ -978,6 +1099,7 @@ export default function Plans() {
                   title={needle ? 'No matching project' : 'No active projects'}
                 />
               )}
+              <WrapUpStrip rows={wrapping} onOpen={open} />
               <AwaitingStrip
                 rows={awaiting}
                 onOpen={open}
