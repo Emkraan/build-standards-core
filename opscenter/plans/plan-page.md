@@ -29,6 +29,22 @@ section 3:
 5. **A test.** A test runs the checker over the fixture, renders the page from it, and proves the
    empty case (no file, an empty list) renders an empty state and not an error.
 
+## Review flags a page can show (stuck, waiting, wrap up)
+
+A consumer page that lifts the plan screen can read three server decided flags from `GET /api/plans`, each on a live active tracker as `review`. Nothing here needs a system the core lacks, and with no input every flag is empty.
+
+| Flag | Meaning | Needs |
+|---|---|---|
+| `closed_out`, `quiet_days` | Every ticket is Closed with steps open, and days since the last write once past 7 | the ticket status the index already reads |
+| `wrap_up`, `wrap_steps` | Every open step (at most four are listed) is documentation or a ticket close | the tracker's own Next steps |
+| `stuck`, `waiting` | A reconcile job handed the tracker over twice and it is still flagged. Stuck when also stale (behind, a placeholder, or not written for 2 days), Waiting when written recently | a state file named by `PLANS_GATE_STATE` |
+
+Stuck is a thing that needs the owner and is counted: `GET /api/badges` carries `plans_stuck`, the slugs. Waiting is not counted, because nothing can move it. A consumer with no reconcile job leaves `PLANS_GATE_STATE` unset and gets `null` for both and an empty `plans_stuck`, with no extra index read on the badge call.
+
+## Follow up (a runtime session for one tracker)
+
+`POST /api/plans/follow-up` with `{slug}` builds the prompt on the server from the index (never from the browser) and starts one session through the runtime slot, fp `plan-<slug>`, kind `item`. The prompt carries the tracker path, the ticket status, the review flags, what landed after the last write and the open steps, and a fixed neutral rule set: verify each step against live, ask the owner at a decision, never archive or delete, send nothing. A second press returns the live session. With no `OPSCENTER_RUNTIME_CMD` the route answers 501 `no runtime configured`. A consumer that needs its own paths, repositories or voice in the prompt sends them as `context`, or wraps the `start` verb of its runtime command.
+
 ## What stays out of the core
 
 - No plan screen, route, tab or navigation entry in the core app.

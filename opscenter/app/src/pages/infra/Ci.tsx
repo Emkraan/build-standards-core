@@ -4,6 +4,7 @@ import { Badge, Card, CardHead, EmptyState, IconAlert, StatTile, Table, Toolbar 
 import type { ReactNode } from 'react'
 import { postInfraTaskRun, relTime, useInfraTasks } from '../../lib/data'
 import { RunButton } from '../operations/RunButton'
+import { backupPill, toneHint, toneOf } from '../../lib/runnerTones'
 import { latestSnapshot, short, ts, useRunners } from './data'
 import { FeedPending, KeyValues, StatePill } from './parts'
 import type { FleetJob, RunnerFleet } from './types'
@@ -84,15 +85,17 @@ export default function CiTab() {
   const latest = latestSnapshot(data)
   // The judgement of whether CI and backup are healthy is the server's (the Overview card and the tab count read the problem
   // list); this tab only shows facts and the status word the backup itself reported.
-  const backupTone: StatusTone = b?.status === 'ok' ? 'success' : 'neutral'
+  const backupTone: StatusTone = backupPill(data.tones, b?.status)
+  const queueTone = toneOf(data.tones, 'queue')
+  const backupStat = toneOf(data.tones, 'backup')
   const queue: QueueRow[] = [...data.running.map((j) => ({ ...j, running: true })), ...data.queued.map((j) => ({ ...j, running: false }))]
   return (
     <div className="infra-stack">
       <div className="stat-grid">
         <StatTile value={`${online}/${data.runners.length}`} label="runners online" hue="blue" />
         <StatTile value={busy} label="runners busy" hue="blue" />
-        <StatTile value={data.queued.length} label="jobs queued" hue="blue" />
-        <StatTile value={latest ? relTime(latest.time) : 'never'} label="last state backup" hue="blue" />
+        <StatTile value={data.queued.length} label="jobs queued" {...(queueTone ? { tone: queueTone, hint: toneHint('queue', queueTone) } : { hue: 'blue' as const })} />
+        <StatTile value={latest ? relTime(latest.time) : 'never'} label="last state backup" {...(backupStat ? { tone: backupStat, hint: toneHint('backup', backupStat) } : { hue: 'blue' as const })} />
       </div>
       <div className="infra-grid">
         <Card>

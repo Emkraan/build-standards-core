@@ -1,9 +1,11 @@
 import type { TableColumn } from '@kit'
-import { IconChart } from '../components/icons'
-import { StatRow } from '../components/StatRow'
-import { Badge, Card, CardHead, EmptyState, IconAlert, IconCheck, IconClock, Input, Skeleton, Table } from '@kit'
+import { Badge, Input, Skeleton, Table } from '@kit'
 import { useState } from 'react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { EmptyState } from '../components/ds/EmptyState'
+import { Panel } from '../components/ds/Panel'
+import { Section } from '../components/ds/Section'
+import { StatRow, StatTile } from '../components/ds/StatTile'
 import { Tkt } from '../components/ui'
 import type { TeamPerformance as TP } from '../lib/data'
 import { useData } from '../lib/data'
@@ -14,7 +16,6 @@ import './Team.css'
 type Tone = 'good' | 'warn' | 'alert'
 const TONE = (pct: number): Tone => (pct >= 90 ? 'good' : pct >= 75 ? 'warn' : 'alert')
 const STAT_TONE = { good: 'success', warn: 'warning', alert: 'danger' } as const
-const TONE_HUE = { good: 'green', warn: 'amber', alert: 'red' } as const
 
 type OpenItem = TP['metrics'][string]['not_done'][number]
 type SprintRow = { sprint: string; done: number; assigned: number; delivered: number; committed: number }
@@ -75,13 +76,14 @@ export default function TeamPerformance() {
       </p>
 
       {data.team_summary && (
-        <Card className="tp-read">
-          <CardHead title="Team read" />
-          <p className="tp-read-text">{data.team_summary}</p>
-        </Card>
+        <Section title="Team read">
+          <Panel className="tp-read">
+            <p className="tp-read-text">{data.team_summary}</p>
+          </Panel>
+        </Section>
       )}
 
-      <div className="pp-label">Engineers</div>
+      <Section title="Engineers">
       <PersonRail label="Pick an engineer">
         {names.map((name) => {
           const em = data.metrics[name]
@@ -102,22 +104,20 @@ export default function TeamPerformance() {
           )
         })}
       </PersonRail>
+      </Section>
 
-      <StatRow
-        label={`${first} summary`}
-        stats={[
-          { key: 'pct', label: `${first}: completion`, value: `${m.completion_pct}%`, sub: `${m.done} of ${m.assigned} done`, icon: <IconCheck /> },
-          { key: 'pts', label: 'Points delivered', value: `${m.points_delivered}/${m.points_committed}`, sub: 'delivered of committed', icon: <IconChart /> },
-          { key: 'high', label: 'High and highest', value: `${m.high_priority.done}/${m.high_priority.assigned}`, sub: 'done of assigned', icon: <IconAlert /> },
-          { key: 'open', label: 'Open', value: m.not_done.length, sub: `Carryover ${m.carryover.length}`, icon: <IconClock /> },
-        ]}
-      />
+      <StatRow>
+        <StatTile value={`${m.completion_pct}%`} label={`${first}: completion`} sub={`${m.done} of ${m.assigned} done`} tone={STAT_TONE[tone]} />
+        <StatTile value={`${m.points_delivered}/${m.points_committed}`} label="Points delivered" sub="delivered of committed" />
+        <StatTile value={`${m.high_priority.done}/${m.high_priority.assigned}`} label="High and highest" sub="done of assigned" />
+        <StatTile value={m.not_done.length} label="Open" sub={`Carryover ${m.carryover.length}`} />
+      </StatRow>
 
       <div className="tp-main">
-        <Card tone={TONE_HUE[tone]}>
-          <CardHead title={active} subtitle="This cycle, sprint by sprint" />
+        <Section title={active} description="This cycle, sprint by sprint" tone={STAT_TONE[tone]}>
+        <Panel tone={STAT_TONE[tone]}>
           {n.verdict && <p className="tp-verdict">{n.verdict}</p>}
-          <Table caption={`${first}: sprint by sprint`} columns={SPRINT_COLS} rows={sprintRows} rowKey={(r) => r.sprint} sortable={false} />
+          <Table caption={`${first}: sprint by sprint`} columns={SPRINT_COLS} rows={sprintRows} rowKey={(r) => r.sprint} sortable={false} mobile="cards" />
           <div className="tp-strip">
             <span>
               Total{' '}
@@ -142,10 +142,11 @@ export default function TeamPerformance() {
               Cleared aged backlog: {m.lead_time.aged_backlog_cleared.map((a) => `${a.key} (${Math.round(a.lead_days)}d)`).join(', ')}
             </p>
           )}
-        </Card>
+        </Panel>
+        </Section>
 
-        <Card>
-          <CardHead title="Throughput by sprint" subtitle="Done and still open, per sprint" />
+        <Section title="Throughput by sprint" description="Done and still open, per sprint">
+        <Panel>
           <ResponsiveContainer width="100%" height={220}>
             <BarChart data={perSprint} margin={{ top: 10, right: 10, left: -18, bottom: 0 }}>
               <CartesianGrid stroke={chart.t.grid} strokeDasharray="3 3" vertical={false} />
@@ -162,21 +163,21 @@ export default function TeamPerformance() {
               { label: 'Open', color: openColor },
             ]}
           />
-        </Card>
+        </Panel>
+        </Section>
       </div>
 
       <div className="pp-grid-3 tp-bullets">
-        <Bullets title="Strengths" items={n.strengths} hue="green" />
-        <Bullets title="Watch" items={n.watch} hue="amber" />
-        <Bullets title="Blocked on me" items={n.blocked_on_me} hue="blue" />
+        <Bullets title="Strengths" items={n.strengths} tone="success" />
+        <Bullets title="Watch" items={n.watch} tone="warning" />
+        <Bullets title="Blocked on me" items={n.blocked_on_me} tone="info" />
       </div>
 
       {acts.length > 0 && (
-        <>
-          <div className="pp-label">Action items for {first}</div>
+        <Section title={`Action items for ${first}`} count={acts.length}>
           <div className="pp-grid-2">
             {acts.map((a, i) => (
-              <Card key={i} tone={a.priority === 'P1' ? 'red' : undefined}>
+              <Panel key={i} tone={a.priority === 'P1' ? 'danger' : undefined}>
                 <div className="tp-act-top">
                   <Badge tone={a.priority === 'P1' ? 'danger' : a.priority === 'P2' ? 'warning' : 'success'}>{a.priority}</Badge>
                   <b>{a.title}</b>
@@ -185,54 +186,55 @@ export default function TeamPerformance() {
                 <p className="tp-do">
                   <b>Do:</b> {a.action}
                 </p>
-              </Card>
+              </Panel>
             ))}
           </div>
-        </>
+        </Section>
       )}
 
       {m.not_done.length > 0 && (
-        <>
-          <div className="pp-label">{first}'s open items</div>
-          <Card>
-            <CardHead
-              title={`${m.not_done.length} open item${m.not_done.length === 1 ? '' : 's'}`}
-              controls={
-                <Input
-                  type="search"
-                  className="tp-filter"
-                  value={q}
-                  onChange={(e) => setQ(e.target.value)}
-                  placeholder="Filter items"
-                  aria-label="Filter open items"
-                />
-              }
+        <Section
+          title={`${first}'s open items`}
+          count={m.not_done.length}
+          actions={
+            <Input
+              type="search"
+              className="tp-filter"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Filter items"
+              aria-label="Filter open items"
             />
+          }
+        >
+          <Panel flush>
             <Table
+              mobile="cards"
               caption={`${first}'s open items`}
               columns={OPEN_COLS}
               rows={m.not_done}
               rowKey={(x) => x.key}
               filter={q}
-              noMatch={<EmptyState compact title="No matching items" body="Try a shorter or different filter." />}
+              noMatch={<EmptyState title="No matching items" body="Try a shorter or different filter." />}
             />
-          </Card>
-        </>
+          </Panel>
+        </Section>
       )}
     </div>
   )
 }
 
-function Bullets({ title, items, hue }: { title: string; items: string[]; hue: 'green' | 'amber' | 'blue' }) {
+function Bullets({ title, items, tone }: { title: string; items: string[]; tone: 'success' | 'warning' | 'info' }) {
   if (!items || items.length === 0) return null
   return (
-    <Card tone={hue}>
-      <CardHead title={title} level={3} />
-      <ul className="pp-list">
-        {items.map((it, i) => (
-          <li key={i}>{it}</li>
-        ))}
-      </ul>
-    </Card>
+    <Section title={title} tone={tone}>
+      <Panel tone={tone}>
+        <ul className="pp-list">
+          {items.map((it, i) => (
+            <li key={i}>{it}</li>
+          ))}
+        </ul>
+      </Panel>
+    </Section>
   )
 }
