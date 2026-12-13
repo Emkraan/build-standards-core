@@ -26,6 +26,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       tag: ${{ steps.decide.outputs.tag }}
+      tags_json: ${{ steps.decide.outputs.tags_json }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -49,31 +50,39 @@ jobs:
       - name: List the visual parity coverage in the notes
         if: steps.decide.outputs.action == 'tag'
         env:
-          NOTES: ${{ steps.decide.outputs.notes_file }}
+          NOTES_DIR: ${{ steps.decide.outputs.notes_dir }}
         run: |
-          {
-            echo
-            node opscenter/app/tools/parity.mjs list
-          } >> "$NOTES"
+          node opscenter/app/tools/parity.mjs list > "$RUNNER_TEMP/parity.txt"
+          for f in "$NOTES_DIR"/*.md; do
+            { echo; cat "$RUNNER_TEMP/parity.txt"; } >> "$f"
+          done
+      # One commit can introduce several entries (the fold writes every merged fragment at once): tag
+      # and release each, oldest first, each with its own notes.
       - name: Tag and publish the release
         if: steps.decide.outputs.action == 'tag'
         env:
-          TAG: ${{ steps.decide.outputs.tag }}
+          TAGS: ${{ steps.decide.outputs.tags }}
           SHA: ${{ steps.decide.outputs.sha }}
-          NOTES: ${{ steps.decide.outputs.notes_file }}
+          NOTES_DIR: ${{ steps.decide.outputs.notes_dir }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$TAG" "$SHA" -m "$TAG"
-          git push origin "refs/tags/$TAG"
-          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$NOTES" -R "$GITHUB_REPOSITORY"
-          fi
+          for TAG in $TAGS; do
+            git tag -a "$TAG" "$SHA" -m "$TAG"
+            git push origin "refs/tags/$TAG"
+            if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$NOTES_DIR/$TAG.md" -R "$GITHUB_REPOSITORY"
+            fi
+          done
   gallery:
     needs: release
     if: needs.release.outputs.tag != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: ${{ fromJSON(needs.release.outputs.tags_json || '[]') }}
     permissions:
       contents: write
     uses: ./.github/workflows/gallery-release.yml
     with:
-      tag: ${{ needs.release.outputs.tag }}
+      tag: ${{ matrix.tag }}

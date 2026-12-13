@@ -22,15 +22,21 @@
   `--no-verify` is caught there; a hit already in a historical file (a changelog entry) is not the
   change's to fix. Run with no argument they check the whole tree, which is what the weekly sweep
   (`sweep.yml`) does.
-- Every change to a standard needs a `CHANGELOG.md` entry dated that day; `check-changelog.py`
-  fails a pull request that touches shipped content without one. Issue references in the
-  changelog are bare numbers (`#101`), never owner-qualified URLs: consumers mirror the
-  changelog, and a URL carries this repo's owner into theirs. Never tag by hand:
-  when a pull request that adds a new top entry merges, `release.yml` creates the annotated tag
-  `vX.Y.Z` on the merge commit and a GitHub Release whose notes are that entry, then calls
-  `gallery-release.yml` for the same tag (a tag or release made with the workflow token starts no
-  other workflow, so the call is explicit) to attach the kit gallery. The version must be greater
-  than the latest tag; an existing tag is never moved, and a mismatch fails the run.
+- Every change to a standard needs a change fragment, `changelog.d/YYYY-MM-DD-<slug>.md` dated that day
+  (format in `changelog.d/README.md`); `check-changelog.py` fails a pull request that touches shipped
+  content without one. Never edit `CHANGELOG.md`, `opscenter/SETTINGS.md` or add a numbered `### 12.N`
+  section to `opscenter/DESIGN.md`: only the fold writes them, so two pull requests never touch the same
+  line and any number can be open and merge in any order (fleet rule "Shared append-only files"). A new
+  design section is `opscenter/design.d/<slug>.md` starting `### <title>` with no number. After a merge
+  `fold.yml` runs `checks/fold-fragments.py`, which gives each fragment the next version above every tag,
+  writes the entries at the top of `CHANGELOG.md`, numbers the design sections, regenerates the settings
+  table and opens one bot pull request from `bot/fold`. Issue references in a fragment are bare numbers
+  (`#101`), never owner-qualified URLs: consumers mirror the changelog, and a URL carries this repo's owner
+  into theirs. Never tag by hand: when the fold pull request merges, `release.yml` creates the annotated tag
+  `vX.Y.Z` on the merge commit for every new entry, each with a GitHub Release whose notes are that entry,
+  then calls `gallery-release.yml` for each tag (a tag or release made with the workflow token starts no
+  other workflow, so the call is explicit) to attach the kit gallery. An existing tag is never moved, and a
+  mismatch fails the run.
 - Rewrite documents in full. Never leave placeholder prose that stands in for removed content
   (a parenthesised claim that the other sections are unchanged, wrapped in ellipses); that is how
   a fuzzy edit silently clobbers a document. `check-placeholders.py` fails the build on it.
@@ -69,9 +75,8 @@
   bring in what landed since with a merge: `git fetch origin main` then `git merge FETCH_HEAD`, before
   you push and again before you merge, then re-run the checks. Never resolve a conflict by taking your
   whole side of a file, and never overwrite a file from a stale copy; read what landed on `main` since
-  you branched and keep it. The version is assigned at merge: when another change took your
-  `CHANGELOG.md` top entry's number, renumber that entry above the latest tag (`git ls-remote --tags
-  origin 'v*'`) and run the checks again. Never force-push. Squash merge so one change is one commit.
+  you branched and keep it. A change never carries a version: the fold assigns it after the merge, so
+  there is nothing to renumber. Never force-push. Squash merge so one change is one commit.
 - Category survey: contributions are not only per source. When the Hermes docs, its plugin catalog, a
   consumer's setup or an audit shows a class of tooling or setting that no doc covers, it gets a
   decision here (`hermes/tools.json` and `hermes/configurations.md` for Hermes) even if no source

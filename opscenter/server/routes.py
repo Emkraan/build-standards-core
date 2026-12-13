@@ -212,6 +212,7 @@ def _table():
             "disable",
             lambda m: lambda r: m.disable(_payload(r)),
         ),
+        (P, "/api/automation/approve", "automation_approve", "approve", None),
         (G, "/api/ac-routing", "routing_api", "get", None),
         (
             P,

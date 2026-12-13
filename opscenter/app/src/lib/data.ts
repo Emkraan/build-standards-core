@@ -2189,6 +2189,8 @@ export interface ApprovalBrief {
   // from main now would undo or pre-empt it. Shown above the paragraphs.
   warning?: string
   wait_for?: { number: number; title: string; url: string }[]
+  // Main commits after the run's commit that change the code its plan reads. The plan is stale.
+  superseded?: { sha: string; short: string; subject: string }[]
   overlap_status?: 'ok' | 'checking' | 'unknown'
   overlap_checked_at?: string
   // Non-PR cards, written by the model (card_brief.py v2): the real change, where it came from,
