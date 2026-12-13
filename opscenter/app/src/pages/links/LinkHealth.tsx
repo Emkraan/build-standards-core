@@ -3,8 +3,10 @@
 // server first, then edit links/catalog.json on a fresh branch and open the PR in github_user/ops_center_repo,
 // which the auto-merge lane takes and the deploy cron ships. A link with an open PR shows the PR
 // instead of the buttons until the deploy drops the old address.
-import { Button, Card, CardHead, Field, Input, Modal, Pill, useToast } from '@kit'
+import { Button, Field, Input, Modal, Pill, useToast } from '@kit'
 import { useState } from 'react'
+import { Panel } from '../../components/ds/Panel'
+import { Section } from '../../components/ds/Section'
 import { LinkButton } from '../../components/StateBlocks'
 import type { LinkHealthData } from '../../lib/data'
 import { postLinkEdit, postLinksCheck, useLinkHealth } from '../../lib/data'
@@ -68,59 +70,62 @@ export function LinkHealth() {
   }
 
   return (
-    <Card as="section" className="lh-card" tone={open ? 'red' : undefined} aria-labelledby="lh-title">
-      <CardHead
-        level={2}
-        title={<span id="lh-title">Link health</span>}
-        count={open || undefined}
-        controls={
-          <Button size="sm" variant="ghost" loading={checking} onClick={checkNow} data-tip="Re-check every link now (about 15 seconds)">
-            {checking ? 'Checking...' : 'Check now'}
-          </Button>
-        }
-      />
-      <p className="lh-lede">
-        {open
+    <Section
+      className="lh-card"
+      title="Link health"
+      count={open || undefined}
+      countTone="danger"
+      tone={open ? 'danger' : 'warning'}
+      description={
+        open
           ? `${open} link${open === 1 ? '' : 's'} stopped working on the last check (${day(data?.checked_utc)}). Swap in the new address if the console moved, or remove it. Each opens a PR that the merge lane takes.`
-          : `Every dead link has a PR open. They drop off this list once the PR deploys.`}
-      </p>
-      <ul className="lh-list">
-        {dead.map((d) => (
-          <li key={d.url} className="lh-row">
-            <div className="lh-text">
-              <a className="lh-name" href={d.url} target="_blank" rel="noopener noreferrer" data-tip={d.url}>
-                {d.name}
-              </a>
-              <span className="lh-meta">
-                {hostOf(d.url)} . {d.group} . {d.reason}
-                {d.since ? `, failing since ${day(d.since)}` : ''}
-              </span>
-            </div>
-            {d.edit ? (
-              <div className="lh-actions">
-                <Pill tone="info">{d.edit.action === 'swap' ? 'Swap PR open' : 'Removal PR open'}</Pill>
-                <LinkButton href={d.edit.pr_url} target="_blank" rel="noopener noreferrer">
-                  PR #{d.edit.pr}
-                </LinkButton>
+          : `Every dead link has a PR open. They drop off this list once the PR deploys.`
+      }
+      actions={
+        <Button size="sm" variant="ghost" loading={checking} onClick={checkNow} data-tip="Re-check every link now (about 15 seconds)">
+          {checking ? 'Checking...' : 'Check now'}
+        </Button>
+      }
+    >
+      <Panel tone={open ? 'danger' : undefined}>
+        <ul className="lh-list">
+          {dead.map((d) => (
+            <li key={d.url} className="lh-row">
+              <div className="lh-text">
+                <a className="lh-name" href={d.url} target="_blank" rel="noopener noreferrer" data-tip={d.url}>
+                  {d.name}
+                </a>
+                <span className="lh-meta">
+                  {hostOf(d.url)} . {d.group} . {d.reason}
+                  {d.since ? `, failing since ${day(d.since)}` : ''}
+                </span>
               </div>
-            ) : (
-              <div className="lh-actions">
-                <Button size="sm" variant="primary" onClick={() => start('swap', d)} data-tip="Correct the address. Opens a PR.">
-                  Swap
-                </Button>
-                <Button
-                  size="sm"
-                  variant="danger-subtle"
-                  onClick={() => start('remove', d)}
-                  data-tip="Take it off the Links page. Opens a PR."
-                >
-                  Remove
-                </Button>
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
+              {d.edit ? (
+                <div className="lh-actions">
+                  <Pill tone="info">{d.edit.action === 'swap' ? 'Swap PR open' : 'Removal PR open'}</Pill>
+                  <LinkButton href={d.edit.pr_url} target="_blank" rel="noopener noreferrer">
+                    PR #{d.edit.pr}
+                  </LinkButton>
+                </div>
+              ) : (
+                <div className="lh-actions">
+                  <Button size="sm" variant="primary" onClick={() => start('swap', d)} data-tip="Correct the address. Opens a PR.">
+                    Swap
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger-subtle"
+                    onClick={() => start('remove', d)}
+                    data-tip="Take it off the Links page. Opens a PR."
+                  >
+                    Remove
+                  </Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Panel>
       <Modal
         open={ask?.kind === 'swap'}
         onClose={() => setAsk(null)}
@@ -162,6 +167,6 @@ export function LinkHealth() {
           </p>
         )}
       </Modal>
-    </Card>
+    </Section>
   )
 }

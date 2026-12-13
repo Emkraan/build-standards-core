@@ -1,5 +1,5 @@
 // Item 28 of the Ops Center parity issue: every core page states its own scope in one line under the title.
-// A page that draws a HubHeader must give it a subtitle, and the line must read as plain words.
+// A page that draws a HubHeader or a ds PageHeader must give it a subtitle, and the line must read as plain words.
 
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -11,13 +11,13 @@ const files = readdirSync(PAGES).filter((f) => f.endsWith('.tsx'))
 // The page files that draw their own HubHeader. A tab body rendered inside a hub (ActionCenter) has none of its own.
 const headers = files
   .map((f) => ({ f, src: readFileSync(new URL(f, PAGES), 'utf8') }))
-  .map(({ f, src }) => ({ f, tag: src.match(/<HubHeader\b[\s\S]*?\/>/)?.[0] ?? null }))
+  .map(({ f, src }) => ({ f, tag: src.match(/<(?:HubHeader|PageHeader)\b[\s\S]*?\/>/)?.[0] ?? null }))
   .filter((x) => x.tag)
 
 test('the page files that draw a header are found, so this guard cannot pass by looking at nothing', () => {
   assert.ok(headers.length >= 10, `expected the core hub pages, found ${headers.length}`)
   for (const name of ['ActionHub.tsx', 'Knowledge.tsx', 'Operations.tsx', 'TeamHub.tsx', 'JiraHub.tsx']) {
-    assert.ok(headers.some((h) => h.f === name), `${name} draws a HubHeader`)
+    assert.ok(headers.some((h) => h.f === name), `${name} draws a header`)
   }
 })
 

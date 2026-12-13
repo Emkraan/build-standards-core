@@ -15,6 +15,9 @@ Purpose: The structured ask for PR cards on the review pages: what the owner is 
            gates             {applier: what follows the apply} (default: tfapply "none", anything else "applied by hand")
            destroy_gate      what follows an apply that destroys (default "destroy approval")
            destroy_appliers  the appliers the destroy gate covers (default ["tfapply"])
+           identity_appliers the appliers that change identity objects (default none)
+           identity_prefix   the path prefix of the identity (directory) roots (default none)
+           app_infra_pattern a regex with one group naming an app root from the path of its own infra file (default none)
 Date:    2026-10-22
 """
 
@@ -61,6 +64,23 @@ def _destroy_gate():
 def _destroy_appliers():
     v = _cfg().get("destroy_appliers")
     return tuple(str(x) for x in v) if isinstance(v, list) else ("tfapply",)
+
+
+def _identity_prefix():
+    return str(_cfg().get("identity_prefix") or "")
+
+
+def _app_infra():
+    pat = str(_cfg().get("app_infra_pattern") or "")
+    try:
+        return re.compile(pat) if pat else None
+    except re.error:
+        return None
+
+
+def _identity_appliers():
+    v = _cfg().get("identity_appliers")
+    return tuple(str(x) for x in v) if isinstance(v, list) else ()
 
 
 KIND_OWN = "pr_signoff"
@@ -276,6 +296,95 @@ def landing(plan_rows, files, spec_all, plan_unread=False):
     return out
 
 
+def ready_reach(files, spec_all):
+    """What merging a draft would apply once it is marked ready, read from the PR file list and the roots file on main
+    alone (a parked draft has no plan yet). files None means the list could not be read. Returns
+    {status, roots, shared, identity}. roots rows carry root and applier. Only the apply tier counts, because the merge
+    applies that tier. A root nothing applies by pipeline (applied by hand) is left out."""
+    out = {"status": "ok", "roots": [], "shared": False, "identity": False}
+    if files is None:
+        out["status"] = "unknown"
+        return out
+    seen = set()
+    prefix = _identity_prefix()
+    for name, sp in sorted((spec_all or {}).items()):
+        applier = _applier(sp)
+        root = ((sp.get("tiers") or {}).get(_apply_tier()) or {}).get("root", "").rstrip("/")
+        if not root or applier == "owner":
+            continue
+        watch = [root + "/"] + list(sp.get("watch") or [])
+        hit = _touches(files, watch) or bool(
+            sp.get("inputs") and any(f.endswith("deploy.json") for f in files)
+        )
+        if hit and name not in seen:
+            seen.add(name)
+            out["roots"].append({"root": name, "applier": applier})
+            if applier in _identity_appliers() or (prefix and root.startswith(prefix)):
+                out["identity"] = True
+    app = _app_infra()
+    for f in files:
+        m = app.match(f) if app else None
+        if (
+            m
+            and f.endswith((".tf", ".tfvars", ".json"))
+            and m.group(1) not in seen
+            and m.group(1) not in (spec_all or {})
+        ):
+            seen.add(m.group(1))
+            out["roots"].append({"root": m.group(1), "applier": "tfapply"})
+    out["shared"] = _touches(files, _shared_modules())
+    if prefix and any(f.startswith(prefix) for f in files):
+        out["identity"] = True
+    return out
+
+
+def ready_says(reach):
+    """The plain words the Mark ready for review confirm shows and the audit entry keeps. Never says the click merges
+    anything: it hands the PR to the own-PR lane, which merges only when every check is green."""
+    parts = [
+        "This click only marks the draft ready for review. It does not merge anything. "
+        "The own-PR lane merges it once every check is green, and a merge to main deploys "
+        "with no approval click."
+    ]
+    if reach.get("status") == "unknown":
+        parts.append(
+            "The changed file list could not be read, so assume the merge also applies Terraform live."
+        )
+    else:
+        if reach.get("identity"):
+            parts.append("It changes the identity roots, so merging applies those changes live.")
+        names = [r["root"] for r in reach.get("roots") or []]
+        if names:
+            parts.append("Merging applies these Terraform roots live: " + ", ".join(names) + ".")
+        if reach.get("shared"):
+            parts.append(
+                "It changes a shared Terraform module, so every root that uses it applies live on merge."
+            )
+    return " ".join(parts)
+
+
+def plan_only(s):
+    """Only the plan gate holds this engineer PR. Nobody asked for a merge (a draft, or a PR the review lane did not
+    escalate), so the card offers Let the plan run and never a PR approval."""
+    return s.get("lane") == "need" and list(s.get("sources") or []) == ["tfplan"]
+
+
+def _plan_only_ask(s):
+    sha = (s.get("head") or "")[:8]
+    draft = (s.get("facts") or {}).get("draft")
+    return _txt(
+        f"Let the held plan runs for PR #{s.get('pr')} start at {sha}. A plan is a dry run. It reads the current "
+        "state and shows what the change would add, change or destroy, and it changes nothing live. "
+        "This is not a PR approval and nothing merges."
+        + (
+            " The PR is still a draft, so nobody has asked for a merge yet. When the author marks it ready, the review "
+            "lane reviews it and brings it to the owner only if it needs the owner."
+            if draft
+            else " The PR review is separate. The review lane handles it and brings it to the owner only if it needs the owner."
+        )
+    )
+
+
 def needs_confirm(land):
     """True when the roots this merge applies delete something or grant identity types (or when that
     cannot be told). This is when the Approve and merge click asks for the typed name."""
@@ -413,6 +522,16 @@ def _asked_by(s):
             if h == "policy"
             else "The owner's own PR. The own-PR lane gave up on it and needs the owner's direction."
         )
+    elif plan_only(s):
+        draft = (s.get("facts") or {}).get("draft")
+        src = (
+            "Only the plan gate. It held this PR's plan runs for the owner's approval. The PR review lane did not "
+            + (
+                "escalate it, because the PR is still a draft and the lane skips drafts."
+                if draft
+                else "escalate it."
+            )
+        )
     else:
         have = s.get("sources") or []
         bits = ["The PR review lane escalated an engineer PR to me."]
@@ -424,6 +543,8 @@ def _asked_by(s):
 
 
 def _ask(s, land):
+    if plan_only(s):
+        return _plan_only_ask(s)
     sha = (s.get("head") or "")[:8]
     pr = s.get("pr")
     what = f"Merge PR #{pr} into main at {sha}"
@@ -449,6 +570,12 @@ def _ask(s, land):
 
 def _risks(s, land):
     out = []
+    if plan_only(s):
+        out.append(
+            "Letting the plan run starts the plan job from this PR's own branch, with the identity that can read the "
+            "state. That is the one risk of this click. Nothing deploys and nothing merges. The rows below are what "
+            "the PR would do later, if it is approved and merged."
+        )
     st = land.get("status")
     if st == "unknown":
         out.append(
@@ -523,6 +650,17 @@ def _click(s, land, confirm):
                 f"Because the roots that land delete something or change identity objects, the button stays off until I type {confirm['name']}. "
                 "That also covers the post-merge apply of the same plan."
             )
+    elif plan_only(s):
+        bits = [
+            f"Let the plan run approves only the held plan runs on {sha}. It posts no PR review, queues no "
+            "merge and changes nothing live.",
+            "Block the plan rejects those plan runs and leaves the PR alone. A new push from the author asks again.",
+        ]
+        if not (s.get("facts") or {}).get("draft"):
+            bits.append(
+                "Approve the PR too, under More, is the full approval. It approves the PR as me, queues the merge and "
+                "releases the plan in one step."
+            )
     else:
         bits = [
             f"Approve as me posts an approving review as me on {sha} and queues a rebase auto-merge pinned to that commit.",
@@ -567,6 +705,7 @@ def structure(s, land):
         "risks": _risks(s, land),
         "click": _click(s, land, confirm),
         **({"confirm": confirm} if confirm else {}),
+        **({"plan_only": True} if plan_only(s) else {}),
     }
 
 
