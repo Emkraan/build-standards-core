@@ -21,7 +21,7 @@ import { Fragment, useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
 import { HubHeader } from '../components/HubHeader'
 import { LinkButton, LivePill, LoadError } from '../components/StateBlocks'
-import type { EngAct, EngItem } from '../lib/data'
+import type { EngAct, EngAutoAction, EngHint, EngItem } from '../lib/data'
 import {
   type DebtFilters,
   NO_DEBT_FILTERS,
@@ -32,7 +32,7 @@ import {
   effortBand,
   optionsFor,
 } from '../lib/debtFilters'
-import { hermesSessionUrl, postEngDecide, postEngHandle, postEngTackle, useEngBacklog, useEngCuration, useTackleSessions } from '../lib/data'
+import { hermesSessionUrl, postEngDecide, postEngDismiss, postEngHandle, postEngTackle, useEngBacklog, useEngCuration, useTackleSessions } from '../lib/data'
 import './EngBacklog.css'
 import { pageTitle } from '../lib/config'
 
@@ -112,6 +112,147 @@ const ASK_LABEL: Record<string, string> = {
   resolve: 'Close',
   decline: 'Decline',
   park: 'Park',
+  ship: 'Mark shipped',
+  withdraw: 'Withdraw',
+  fold: 'Fold',
+}
+const HINT_LABEL: Record<EngHint['type'], string> = {
+  fold: 'Looks like the same work as',
+  close: 'Looks finished',
+  retired: 'Mentions a retired system',
+  stale: 'Stale',
+  status: 'Status word not understood',
+  'dup-id': 'Duplicate id',
+}
+
+// What the scheduled pass suggests for one entry. Each hint is one click, or dismissed for good.
+function Hints({ it, onChange }: { it: EngItem; onChange: () => void }) {
+  const [busy, setBusy] = useState('')
+  const [err, setErr] = useState('')
+  const hints = it.hints || []
+  if (!hints.length) return null
+  const go = async (key: string, fn: () => Promise<unknown>) => {
+    setBusy(key)
+    setErr('')
+    try {
+      await fn()
+      onChange()
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy('')
+    }
+  }
+  const closeAct: EngAct = it.kind === 'TD' ? 'resolve' : 'ship'
+  return (
+    <div className="eb-hints">
+      {hints.map((h) => (
+        <div key={h.key} className="eb-hint">
+          <span>
+            <b>{HINT_LABEL[h.type]}</b> {h.type === 'fold' ? `${h.target} ${h.title || ''}` : h.reason}
+            {h.shared && h.shared.length > 0 && <span className="eb-faint"> (shared {h.shared.join(', ')})</span>}
+          </span>
+          <span className="eb-btns">
+            {h.type === 'fold' && (
+              <Button
+                size="sm"
+                loading={busy === h.key}
+                onClick={() => go(h.key, () => postEngDecide(it.uid, 'fold', 'Suggested by curation', h.target))}
+              >
+                Fold into {h.target}
+              </Button>
+            )}
+            {(h.type === 'close' || h.type === 'retired') && (
+              <Button
+                size="sm"
+                loading={busy === h.key}
+                onClick={() =>
+                  go(h.key, () => postEngDecide(it.uid, h.type === 'retired' && it.kind === 'IMP' ? 'withdraw' : closeAct, h.reason || ''))
+                }
+              >
+                {h.type === 'retired' ? (it.kind === 'TD' ? 'Close' : 'Withdraw') : it.kind === 'TD' ? 'Close' : 'Mark shipped'}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              disabledReason={busy ? 'Working on it' : undefined}
+              onClick={() => go(h.key, () => postEngDismiss(it.uid, h.key))}
+            >
+              Dismiss
+            </Button>
+          </span>
+        </div>
+      ))}
+      {err && (
+        <p className="eb-err" role="alert">
+          {err}
+        </p>
+      )}
+    </div>
+  )
+}
+
+// What curation did on its own in the last 7 days, newest first, each one undoable.
+function AutoStrip({
+  log,
+  items,
+  onChange,
+  onOpen,
+}: {
+  log: EngAutoAction[]
+  items: EngItem[]
+  onChange: () => void
+  onOpen: (uid: string) => void
+}) {
+  const [busy, setBusy] = useState('')
+  const [err, setErr] = useState('')
+  const live = log.filter((a) => items.find((it) => it.uid === a.uid)?.status.includes('(auto-curated'))
+  if (!live.length) return null
+  return (
+    <Card className="eb-auto">
+      <details>
+        <summary>Auto-curated this week ({live.length})</summary>
+        <p className="eb-lede">
+          Closed because the entry already said done, or folded into the entry it clearly belongs with. Undo puts the earlier status back.
+        </p>
+        {live.slice(0, 12).map((a) => (
+          <div key={`${a.uid}-${a.at}`} className="eb-hint">
+            <span>
+              <button type="button" className="eb-link" onClick={() => onOpen(a.uid)}>
+                {a.id}
+              </button>{' '}
+              {a.title} <span className="eb-faint">{a.what === 'fold' ? a.status.split(' 20')[0] : 'closed'}</span>
+            </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              loading={busy === a.uid}
+              onClick={async () => {
+                setBusy(a.uid)
+                setErr('')
+                try {
+                  await postEngDecide(a.uid, 'undo')
+                  onChange()
+                } catch (e) {
+                  setErr(e instanceof Error ? e.message : String(e))
+                } finally {
+                  setBusy('')
+                }
+              }}
+            >
+              Undo
+            </Button>
+          </div>
+        ))}
+        {err && (
+          <p className="eb-err" role="alert">
+            {err}
+          </p>
+        )}
+      </details>
+    </Card>
+  )
 }
 
 function Actions({ it, onChange }: { it: EngItem; onChange: () => void }) {
@@ -120,6 +261,7 @@ function Actions({ it, onChange }: { it: EngItem; onChange: () => void }) {
   const rec = sessions?.[fp]
   const [ask, setAsk] = useState<null | 'tackle' | EngAct>(null)
   const [text, setText] = useState('')
+  const [target, setTarget] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const opening = busy || rec?.state === 'launching' || rec?.state === 'claimed'
@@ -148,7 +290,11 @@ function Actions({ it, onChange }: { it: EngItem; onChange: () => void }) {
       setErr('Add a reason first. It is written into the entry.')
       return
     }
-    return run(() => postEngDecide(it.uid, ask, text.trim()))
+    if (ask === 'fold' && !target.trim()) {
+      setErr('Name the entry it folds into, for example IMP-313.')
+      return
+    }
+    return run(() => postEngDecide(it.uid, ask, text.trim(), ask === 'fold' ? target.trim() : ''))
   }
   const btn = (act: EngAct, label: string, title: string, needsText = false) => (
     <Button
@@ -217,6 +363,16 @@ function Actions({ it, onChange }: { it: EngItem; onChange: () => void }) {
           </>
         )}
         {it.kind === 'TD' && it.bucket === 'parked' && btn('resolve', 'Close', 'Already fixed or no longer applies. Needs a reason.', true)}
+        {it.kind === 'IMP' && (it.bucket === 'decide' || it.bucket === 'todo') && (
+          <>
+            {btn('ship', 'Mark shipped', 'Already built and live', true)}
+            {btn('withdraw', 'Withdraw', 'No longer real or superseded', true)}
+          </>
+        )}
+        {it.bucket !== 'done' &&
+          it.children.length === 0 &&
+          btn('fold', 'Fold into...', 'Worked together with another entry, it stays listed under that one', true)}
+        {it.status.includes(' Earlier: ') && btn('undo', 'Undo last change', 'Put back the status this entry had before its last change')}
         {open &&
           (it.snoozed ? (
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => postEngHandle(it.uid, 'restore'))}>
@@ -236,6 +392,14 @@ function Actions({ it, onChange }: { it: EngItem; onChange: () => void }) {
             required={ask === 'accept' || ask === 'resolve'}
             hint="Cmd+Enter submits. Back returns to the actions."
           >
+            {ask === 'fold' ? (
+              <Input
+                aria-label="Entry it folds into"
+                placeholder="Entry it folds into, for example IMP-313"
+                value={target}
+                onChange={(e) => setTarget(e.target.value)}
+              />
+            ) : null}
             <Textarea
               rows={3}
               value={text}
@@ -324,6 +488,15 @@ export default function EngBacklog() {
       render: (it) => (
         <span className="eb-item">
           <span className="eb-title">{it.title}</span>
+          {it.children.length > 0 && <Pill tone="info">{it.children.length} folded in</Pill>}
+          {it.parent && <Pill>in {it.parent}</Pill>}
+          {(it.hints || []).length > 0 && it.bucket !== 'done' && (
+            <Pill tone="warning">
+              {(it.hints || []).length === 1
+                ? HINT_LABEL[(it.hints || [])[0].type].toLowerCase()
+                : `${(it.hints || []).length} suggestions`}
+            </Pill>
+          )}
           {live(it) && <LivePill>in Hermes</LivePill>}
         </span>
       ),
@@ -387,6 +560,9 @@ export default function EngBacklog() {
           <p className="eb-lede">
             {SUB[tab]} Source: technical-debt.md and improvement-backlog.md, read live. Decisions are written into the entry itself.
           </p>
+          {d?.curation && (tab === 'decide' || tab === 'todo' || tab === 'parked') && (
+            <AutoStrip log={d.curation.auto_week} items={items} onChange={reload} onOpen={setOpenUid} />
+          )}
           <Card>
             <Toolbar label="Filter entries">
               <Segmented label="Entry kind" options={kinds} value={kind} onChange={setKind} />
@@ -506,9 +682,42 @@ export default function EngBacklog() {
               {shownItem.snoozed && <Pill>snoozed until {day(shownItem.snoozed.until)}</Pill>}
               {live(shownItem) && <LivePill>in Hermes</LivePill>}
             </div>
+            {shownItem.parent_uid && (
+              <p className="eb-lede">
+                Folded into{' '}
+                <button type="button" className="eb-link" onClick={() => setOpenUid(shownItem.parent_uid || null)}>
+                  {shownItem.parent}
+                </button>
+                . Work it there.
+              </p>
+            )}
+            {(shownItem.hints || []).length > 0 && shownItem.bucket !== 'done' && (
+              <ModalSection title="Suggested by curation">
+                <Hints it={shownItem} onChange={reload} />
+              </ModalSection>
+            )}
             <ModalSection title="Entry">
               <Body text={shownItem.body} />
             </ModalSection>
+            {shownItem.children.length > 0 && (
+              <ModalSection title={`Folded in (${shownItem.children.length})`}>
+                <div className="eb-hints">
+                  {shownItem.children
+                    .map((u) => items.find((x) => x.uid === u))
+                    .filter((x): x is EngItem => !!x)
+                    .map((c) => (
+                      <div key={c.uid} className="eb-hint">
+                        <span>
+                          <button type="button" className="eb-link" onClick={() => setOpenUid(c.uid)}>
+                            {c.id}
+                          </button>{' '}
+                          {c.title}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </ModalSection>
+            )}
             <ModalSection title="Decide or tackle">
               <Actions it={shownItem} onChange={reload} />
             </ModalSection>
