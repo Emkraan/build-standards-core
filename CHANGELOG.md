@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-13 (v2.178.0, tests: the preflight names the CI test step that stays in CI)
+
+- Changed: the preflight names the browser test step that runs only in CI, and its test step label names the app test run it already makes.
+- Adoption risk: low. Comment and label text only.
 ## 2026-12-13 (v2.177.0, tests: the pre-push tests run from preflight.sh, the one entry point)
 
 - Changed: `scripts/preflight.sh` now runs `scripts/test-local.sh --pre-push` from its `extra_checks` after the lint, and `checks/hooks/pre-push` only calls the preflight. A person running `scripts/preflight.sh` and the hook get the same gate.
