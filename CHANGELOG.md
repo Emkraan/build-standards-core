@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-11 (v2.94.0, reviews: a privileged card says its plan is stale when main moved past it)
+## 2026-12-11 (v2.108.0, reviews: a privileged card says its plan is stale when main moved past it)
 
 - Added: `superseded(s)` in `server/modules/card_brief.py`. For a privileged run on main it lists the commits main took after the run's commit that change a file declaring a resource the plan touches. It is empty for any other card, when main has not moved, and when git cannot answer.
 - Changed: a stale card carries `superseded` and a warning that says to reject it, because approving applies the older code and undoes that change. It skips the open PR check, and the auto-approve rule never clears it.
@@ -9,7 +9,7 @@
 - Depends on the terraform card facts change (`main_changes_since`, `files_defining` at a ref).
 - Adoption risk: low. With no later commit on the touched files, nothing changes.
 
-## 2026-12-11 (v2.93.0, reviews: terraform card facts for a stale plan and a role shown by id)
+## 2026-12-11 (v2.105.0, reviews: terraform card facts for a stale plan and a role shown by id)
 
 - Added: `main_changes_since(sha, files)` in `server/modules/tf_context.py`, the commits main took after a run's commit that change given files, newest first. It returns an empty list for a short or missing sha or no files and raises `CtxError` when git cannot answer.
 - Changed: `files_defining(resources, ref)` reads the declaring files at a given commit, default still main, and the memo key carries the ref.
@@ -18,6 +18,22 @@
 - Added: 2 tests in `server/modules/tf_context_test.py` (later main commits and ref reads against a scratch origin, role naming with no file, a file, a bad file and the raw name kept). The card brief suite still passes (67 tests).
 - Docs: DESIGN 12 tf_context paragraph and `SETTINGS.md` name the new setting.
 - Adoption risk: low. With no role file the only visible change is a short id where the card used to show a placeholder.
+## 2026-12-12 (v2.104.0, changelog versions: a stacked pull request is held only to the tags its branch can reach)
+
+- Changed: `checks/check-changelog-versions.py` listed every release tag for every pull request. A pull request into a branch other than `main` (a stacked one) was then failed with "is a tag with no heading" for each tag cut on `main` after the stack was built, and with "has a heading but no tag" for its own number once `main` moved past it, although its `CHANGELOG.md` could not hold those tags. A pull request into a branch other than `main` is now held only to the tags that branch can reach (`git tag --merged HEAD`). A pull request into `main` and the merge queue see every tag, as before, so a number another change took is still caught before the merge, and a stacked pull request is checked against every tag when it is retargeted to `main`.
+- Added: 2 tests in `tests/test_changelog_versions.py` for the tag scope.
+- Adoption risk: low. Nothing changes for a pull request into `main`; the check is only more permissive for a stacked pull request, and the merge queue still enforces the numbers.
+## 2026-12-11 (v2.103.0, lan login: a trusted device is written back at most hourly)
+
+- Changed: `LanLogin._valid` rewrote the whole state file on every request from a trusted device, to slide its 180 days. It now writes only when the last recorded use is an hour old or more, so a page of requests is not a page of file writes. The device still slides and the signed in answer is the same.
+- Added: 1 test in `server/modules/lan_login_test.py` (twenty requests in a minute change no byte of the state file, one after an hour does).
+- Adoption risk: low. The recorded last use and expiry can lag by up to an hour, which no screen needs more exactly than that.
+## 2026-12-11 (v2.91.0, workflow-lint: a global npm tool at an exact version is allowed)
+
+- Changed: `core-ci.py workflow-lint` flagged every `npm install`, including `npm install -g <tool>@<exact version>`, which installs a pinned command line tool and not a project's dependencies, so there is no lockfile for `npm ci` to use. A global install at an exact `X.Y.Z` version now passes; a global install without one, a range, or a local `npm install` still fails.
+- Added: one test in `tests/test_core_ci.py` for the allowed and the refused forms.
+- Found on a real consumer: a stacks repository installs `windmill-cli@1.795.0` and corepack in its sync workflows, which kept it from passing the lint while every other rule was met.
+- Adoption risk: low. The rule only gets narrower in what it refuses; no consumer that passed before fails now.
 
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
