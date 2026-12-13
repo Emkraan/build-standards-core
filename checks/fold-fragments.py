@@ -176,6 +176,25 @@ def heading_versions(text):
     ]
 
 
+def folded_changelog_keys(text):
+    """(date, title) of every entry already in CHANGELOG.md."""
+    keys = set()
+    for line in text.splitlines():
+        m = re.match(r"^## (\d{4}-\d{2}-\d{2}) \(v\d+\.\d+\.\d+, (.*)\)\s*$", line)
+        if m:
+            keys.add((m.group(1), m.group(2).strip()))
+    return keys
+
+
+def folded_design_titles(text):
+    return {
+        m.group(1).strip()
+        for line in text.splitlines()
+        for m in [re.match(r"^### 12\.\d+ (.*)$", line)]
+        if m
+    }
+
+
 def next_versions(count, tags, text):
     """The next `count` minor versions above every tag and every heading (oldest first)."""
     seen = set(tags) | set(heading_versions(text))
@@ -243,6 +262,21 @@ def fold(root, tags, dry_run=False):
     if problems:
         raise Problem("\n".join(problems))
     done = []
+    # A stacked pull request can carry its parent's fragment past the parent's fold and put it back on main when it
+    # merges. An entry already folded is never written twice: its fragment is dropped and the fold says so.
+    stale = []
+    have = folded_changelog_keys(read_text(os.path.join(root, CHANGELOG)))
+    for f in list(changelog):
+        if (f[0], f[2]) in have:
+            changelog.remove(f)
+            stale.append(f[4])
+            done.append(f"skipped {f[0]} {f[2]} (already in {CHANGELOG})")
+    have_design = folded_design_titles(read_text(os.path.join(root, DESIGN))) if design else set()
+    for f in list(design):
+        if f[1] in have_design:
+            design.remove(f)
+            stale.append(f[3])
+            done.append(f"skipped design {f[1]} (already in {DESIGN})")
     if changelog:
         path = os.path.join(root, CHANGELOG)
         text = read_text(path)
@@ -268,6 +302,8 @@ def fold(root, tags, dry_run=False):
             os.remove(f[4])
         for f in design:
             os.remove(f[3])
+        for path in stale:
+            os.remove(path)
     return done
 
 
