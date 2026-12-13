@@ -320,7 +320,8 @@ def cmd_tls(args: argparse.Namespace) -> int:
             "[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN="
             + (hosts or ips)[0]
             + "\n[v3]\nbasicConstraints=CA:false\nkeyUsage=digitalSignature\n"
-            "extendedKeyUsage=serverAuth\nsubjectAltName=@alt\n[alt]\n" + "\n".join(alt) + "\n",
+            "extendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\n"
+            "subjectAltName=@alt\n[alt]\n" + "\n".join(alt) + "\n",
             encoding="utf8",
         )
         openssl("ecparam", "-genkey", "-name", "prime256v1", "-noout", "-out", str(leaf_key))

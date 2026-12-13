@@ -1,6 +1,7 @@
 """Shared helpers for the nightly tests. Fixtures live under the worktree, never under /tmp."""
 
 import importlib.util
+import os
 import pathlib
 import shutil
 import subprocess
@@ -11,6 +12,11 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORK = ROOT / ".test-work"
 sys.dont_write_bytecode = True
+# The tests build their own throwaway git repositories and must behave the same on every machine. A developer machine has global git
+# settings (a hooks directory, a signing key, a commit template) that make `git commit` in those repositories fail or run hooks, and CI
+# has none, so ignore the global and system config here, before any test starts git.
+os.environ["GIT_CONFIG_GLOBAL"] = os.devnull
+os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
 sys.path.insert(0, str(ROOT / "hermes"))
 
 
