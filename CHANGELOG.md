@@ -1,5 +1,84 @@
 # Changelog
 
+## 2026-12-11 (v2.163.0, owner apply: protections model and pull request prerequisites)
+
+- Added: `server/modules/owner_protections.py`, the protection model of the owner apply flow without any cloud in it. A provider that has `list_protections`, `lift_protection`, `restore_protection` (and optionally `protection_group`, `liftable_kinds`, `separator`, `restore_tries`, `settle_tries`, `gone_pattern`) now gets the whole lift and restore routine from `owner_roots.py` instead of writing `before_apply` and `after_apply` itself. Only a protection whose scope is a planned delete or a parent of one is lifted. A protection of a kind that is never lifted and covers a delete blocks the apply before any lift. What is about to be lifted is written to a file before the first lift. After the apply, whatever happened, each one is restored with its name, level and notes (retried, and a scope that is gone is reported not retried) and the list is read again to prove nothing differs. A provider with its own `before_apply` and `after_apply` is used as before.
+- Added: pull request prerequisites in `owner_roots.py`. With the provider hooks `open_prs()`, `pr_files(number)` and the attribute `own_author`, `plan-all` also plans, from the PR head in its own worktree and under its own plan file, each open PR that changes an owner root. The card is keyed by root, PR number and head, so a new head is a new card. Another author's PR gets a card that says so and is never planned. Apply (`apply-pr`, or `POST /api/owner-roots/apply` with `pr` and `head`) adds or changes only, and refuses a plan that destroys or replaces, so a PR can never delete from its branch. It records the hold on main's plan of the root, re-plans main so the card shows ahead of main, asks the provider's `ci_rerun(pr, head)` to re-run the PR's failed check, and verifies with a fresh plan of the same head. The head fetched must equal the head planned. A PR that merged, closed or moved on leaves its card gone and its plan file deleted. Without `open_prs` nothing here runs.
+- Changed: `plan`, `apply` and `owner_roots()` take an optional PR and worktree. The main path, its card keys and its decision log records are unchanged. PR records use `owner_apply_pr_started`, `_done`, `_failed`, `_planned`, `_verified`.
+- Added: 10 tests in `server/modules/owner_protections_test.py` and 7 in `owner_roots_test.py` (PR plan from its head, another author's PR, a destroy refused, an add-only apply leaves the hold and re-runs the check, a closed PR leaves its card gone, a moved head refused, no hook no prerequisite).
+- Docs: DESIGN 12.34 and the ahead-of-main paragraph name the hooks, the routes and the refusal.
+- Found on a real consumer: a PR's resources applied by hand made main's plan want to delete them, and the lock handling lived in each consumer's provider. Both are now the module's job and the consumer keeps only the cloud calls.
+- Adoption risk: low. Both are opt-in by provider hooks, and a provider that has neither set of hooks behaves exactly as before. A consumer that keeps its own `before_apply` and `after_apply` is unaffected.
+## 2026-12-11 (v2.162.0, opscenter: an optional disk cleanup slot with a dry run and a typed confirm)
+
+- Added: `server/modules/disk_cleanup.py`, the cleanup that `hermes/disk-watch` has no part in. The watch only alerts on low free space and never deletes. This module measures regenerable waste and removes it, and what counts as waste is data: every root, name pattern, age, protected name, busy process, cache entry and threshold sits in a JSON config (`OPSCENTER_DISK_CONFIG`) or a provider's `config()` (`OPSCENTER_DISK_PROVIDER`). With neither set there is no route, no state file and nothing imported.
+- Added: `GET /api/disk`, `POST /api/disk/scan` and `POST /api/disk/clean`, plus a command line (`disk_cleanup.py --config FILE scan` or `clean --auto`) for a cron. A clean is a dry run unless `dry_run` is false and `confirm` is the sorted category ids joined with commas. A category the config does not mark `clean: true` is refused with 403. Each item is checked again against live state right before its delete, a path outside its category root is refused, symlinks are never followed, an unreadable process list refuses the run, a category over its `max_items` removes none and answers 409 with the rows, one run at a time holds a lock, and a real clean is read back (each removed path must be gone and the categories are scanned again). Clean answers only a request with no forwarding header. A provider that has `authorize` decides `disk.read` and `disk.clean`.
+- Added: 32 tests in `server/modules/disk_cleanup_test.py` covering the config refusals, age and busy rules, the emergency line, the dry run, the read back, the cap, the lock, symlinks, both states of the slot and the routes. `optional_test.py` proves the slot is absent by default and present when a config is set.
+- Docs: DESIGN 12.115 and `SETTINGS.md` name the two settings.
+- Not here: the Disk page is a separate change that stacks on the Action Center work. Host specific categories belong in the consumer's config.
+- Adoption risk: low. Nothing changes without a setting, and a config that names the filesystem root, the home folder or a parent of it is refused at load.
+## 2026-12-11 (v2.161.0, debt page: suggestions, folded entries and the auto-curated list)
+
+- Added: the Debt and improvements page shows what the curation pass suggests for each entry (fold into another, looks finished, mentions a retired system, stale, status word not understood, duplicate id), each one click or dismissed for good. A row shows "N folded in", "in IMP-N" and a suggestion pill, and the entry card lists its folded entries and links to its parent.
+- Added: the card actions Mark shipped, Withdraw, Fold into... (asks for the entry) and Undo last change, and an "Auto-curated this week" list with Undo on each entry the pass closed or folded on its own. The server already had these acts and the dismiss route, only the page lacked them.
+- Changed: `GET /api/eng-backlog` is served by `eng_curate.items_with_hints`, the same rows plus each entry's `hints` and a `curation` block (`auto_week`, `generated_utc`). Existing fields are untouched.
+- Added: 1 test in `server/modules/eng_curate_test.py` (hints on every row, the week log, counts unchanged), 19 pass. Type check and the 229 app tests pass. Not checked: the page in a browser.
+- Adoption risk: low. With no hints and no folded entries the page looks as before apart from the new buttons.
+## 2026-12-11 (v2.160.0, builds: a guarded Stop for active builds, by process id only)
+
+- Added: `POST /api/active-builds/stop`, present only when the builds provider has `stop_build(id)`. It authorises `active-builds.stop` (read never grants it), re-reads the source live and fails closed on an unreadable one, answers a dry run by default, needs the typed build title and an approval bound to the row as read now, reads the result back before saying `stopped`, and writes one audit line per attempt.
+- Added: `server/modules/procstop.py`, the helper a provider uses to stop by recorded process id: it re-reads the process table, checks the command line with the provider's own test, signals the id and its direct children, and refuses on an empty table or a reused id. No name pattern kill.
+- Added: a row carries `stoppable`, true only when the provider says so.
+- Tests: 9 in `server/optional_test.py` (dry run, authorisation, typed title and approval, a restarted build, read back, a failed provider, unmarked and ended builds, an unreadable source, no route without the method) and 5 in `server/modules/procstop_test.py`.
+- Docs: DESIGN 12.94 describes the route in place of the held back note.
+- Adoption risk: none without `stop_build`. A consumer opts in by adding the method and marking rows `stoppable`.
+## 2026-12-11 (v2.159.0, app: the ds layer binds the kit hub page parts to the app)
+
+- Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
+- Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
+- Added: `needs you` in the kit `StatusPill` words, mapped to the warning tone.
+- Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
+- Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
+- Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
+## 2026-12-11 (v2.158.0, app: Stop on active builds and the run label on the Builds tab)
+
+- Added: a Stop button on an Active builds row, drawn only when the row is `stoppable` and running or stuck, so a consumer with no builds provider or no `stop_build` sees nothing new. It asks the server for a dry run, shows a confirm dialog that wants the build title typed, sends the approval from that plan, and reports the read back (stopped, not confirmed, or could not read the source) instead of trusting the signal.
+- Added: the Builds tab shows a run's `label` as a pill when it differs from the pipeline name, and nothing when it is absent or the same.
+- Added: `lib/runLabel.ts`, and `canStop`, `stopRequest` and `stopResultText` in `lib/activeBuilds.ts`.
+- Tests: 4 new in `tests/activeBuilds.test.mjs` (Stop drawn only for a stoppable running or stuck row, dry run then typed confirm body, read back wording, run label rule), and the old no-write-path guard now holds the panel to exactly one write function behind `canStop`. 21 pass.
+- Docs: DESIGN 12.94 describes the button and the label.
+- Stacked: on the guarded Stop route branch and on the ds layer branch. The run label needs the builds label change to show anything, and without it the Builds tab looks as before.
+- Adoption risk: none without `stop_build`.
+## 2026-12-11 (v2.157.0, opscenter: Plans review pills, a wrap up strip, a document cap and a clamped summary)
+
+- Added: the Plans page shows a `Stuck`, `Waiting`, `All tickets closed` or `Quiet N days` pill from the `review` flags of the engine change, so an active tracker the Behind check cannot catch is visible.
+- Added: a project whose only open steps are documentation or a ticket close moves out of the active grid into a `Built, waiting on docs and ticket close` strip that lists those steps.
+- Added: a project card lists three documents and opens the rest from `N more`. A tracker summary over 420 characters clamps to five lines with `Show more`.
+- Added: one browser test in `tests/plansDelete.test.mjs` for the pills, the strip, the cap and the summary.
+- Adoption risk: low. A server without the review flags shows none of the new pills and keeps every project in the grid. Needs the engine change (#469) for the flags.
+## 2026-12-11 (v2.156.0, opscenter: Plans Follow up through the runtime slot)
+
+- Added: `POST /api/plans/follow-up` `{slug, context?}` starts one runtime session for a live project tracker with fp `plan-<slug>`, through the runtime slot of `server/runtime_slot.py`. The prompt is built on the server from the index (tracker path, ticket status, review flags, events that landed after the last write and the open Next steps) and states one neutral set of rules: verify against live, ask at a decision, never archive or delete, send nothing. A second press returns the live session. With no runtime command the route answers 501 `no runtime configured` and nothing starts.
+- Added: a `Follow up` button on each active project card, which becomes `Open session` while the session is live, and a toast with the reason when the runtime is not configured.
+- Not ported: the existing session picker. It reads a consumer's own session database, which the runtime slot contract has no verb for. A consumer that wants it can add a `sessions` verb to its runtime command and a later change can list from it.
+- Added: tests for the prompt (flags, no tracker, unknown slug), the route against a fake runtime (start, second press, unknown slug, 501 by default) and one browser test for the button.
+- Adoption risk: low. One new POST route, no new setting. A consumer with no runtime command sees the button answer 501 with the reason.
+## 2026-12-11 (v2.155.0, opscenter: plan review flags, wrap up steps and the stuck plans badge)
+
+- Added: each live active tracker in `GET /api/plans` carries `review` (`closed_out`, `open_steps`, `quiet_days`, `wrap_up`, `stuck`, `waiting`) and a tracker with only documentation and ticket close steps left carries `wrap_steps`. The ticket close pattern follows the configured project keys.
+- Added: `PLANS_GATE_STATE`, an optional state file where a consumer's reconcile job records how many times it handed a tracker to an agent. A tracker handed over twice and still flagged is Stuck when also stale (behind, a placeholder, or not written for 2 days) and Waiting when written recently, because its open steps wait on an outside event. With no file, or a missing or unreadable one, both are null.
+- Added: `plans.stuck_slugs()` and `plans_stuck` on `GET /api/badges`. With no state file it answers an empty list without reading the plans folder, so the badge call costs nothing for a consumer with no reconcile job.
+- Added: 15 tests in `server/modules/plans_test.py` (the flags, the null state, a missing and an unreadable file, Stuck, Waiting and the turn between them, Behind, a placeholder, wrap up with and without a real step, another project key) and 2 assertions in `server/modules/badges_test.py`.
+- Docs: DESIGN 12 plans paragraph, `plans/plan-page.md` and `SETTINGS.md`.
+- Adoption risk: low. Two new keys on an existing payload and one optional setting. A consumer that reads neither sees no change.
+## 2026-12-11 (v2.154.0, app: Search and the Jira backlog move onto the ds layer)
+
+- Changed: Search takes the ds `PageHeader` (the title and chip come from the rail) and draws one `Section` over a `Panel` per source, with the count in the head. A search that has not started and a search with no match are the illustrated ds `EmptyState`.
+- Changed: the Backlog tab draws its summary as `StatRow` with `StatTile` children (the high priority count takes the danger tone while nonzero), its list as one `Section` over a `Panel`, and an empty backlog as the illustrated ds empty state. The backlog table falls to cards on a phone and its actions start at the left edge and wrap inside the card, where the move button used to spill out of it.
+- Fixed: a long file path in a Search hit wraps (`overflow-wrap: anywhere`) and no longer widens the page past a 390 px phone.
+- Added: two tests in `tests/dsPages.test.mjs`, and Search and Backlog join its migrated list.
+- Docs: DESIGN 12.133 records the batch.
+- Stacked on the Team pages change (v2.107.0). Adoption risk: low, no server, route or setting change and every label and route is the same. Verified: tsc, app tests 241 of 241, axe over Search (empty and with results) and Backlog in both themes with no critical or serious finding, 390 px screenshots of the three views in both themes with no horizontal overflow and no console errors. Bundle: entry chunk 65.3 KB gzip (budget 70), first load 154.6 KB (budget 160). Backlog was checked against a fixture tracker slot, a live tracker is `not checked: needs a tracker system`.
 ## 2026-12-11 (v2.153.0, app: the Team pages move onto the ds layer)
 
 - Changed: This cycle, Member reviews, Yearly review and Trends draw with the ds parts. A card with a head becomes a `Section` over a `Panel`, the stat rows become `StatRow` with `StatTile` children, a list that was tinted by a hue name (strengths, watch, blocked, needs from me) takes the state tone instead, and an empty page is the illustrated ds `EmptyState` while an empty block is the compact one.

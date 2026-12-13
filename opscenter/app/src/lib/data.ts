@@ -1,7 +1,7 @@
 // Central data access. The app is fully static; all data comes from JSON files
 // bundled under public/data by bundle_data.py. This hook fetches once and caches.
 import { useEffect, useRef, useState } from 'react'
-import type { ActiveBuildsFeed, ActiveBuildsState } from './activeBuilds'
+import type { ActiveBuildsFeed, ActiveBuildsState, StopAnswer } from './activeBuilds'
 import type { ExtensionManifest, ExtensionRows, ExtensionsState } from './extensions'
 import type { PlatformArea } from './platformAreas'
 import { apiTopic, dataTopic, declare, onStatus, stretchedMs, subscribe } from './live'
@@ -1028,6 +1028,9 @@ export const useActiveBuilds = createLiveStore<ActiveBuildsState>(async () => {
   if (!res.ok) throw new Error(`api/active-builds -> ${res.status}`)
   return { configured: true, ...((await res.json()) as ActiveBuildsFeed) }
 }, 30_000)
+// POST /api/active-builds/stop exists only when the builds provider can stop. The first call is a dry run that returns the plan and its
+// approval, the second carries the typed title and that approval. A failure throws the server's sentence.
+export const postActiveBuildStop = (body: Record<string, unknown>) => docPost<StopAnswer>('api/active-builds/stop', body)
 // GET /api/extensions exists only when the consumer configured an extensions provider (server/modules/extensions.py), so a 404 means there
 // is none and the rail adds nothing. It is read only and every answer is fresh, so a page the consumer removed leaves the rail at once.
 export const useExtensions = createLiveStore<ExtensionsState>(async () => {
@@ -2613,13 +2616,38 @@ export interface EngItem {
   date: string
   body: string
   snoozed: { act: string; at: string; until: string } | null
+  // Folded rows point at the entry they were folded into, that entry lists them (eng_backlog.link_children).
+  parent: string
+  parent_uid?: string
+  children: string[]
+  // Curation hints from the scheduled pass (eng_curate.py run): fold, close, retired, stale, status, dup-id.
+  hints?: EngHint[]
+}
+export interface EngHint {
+  key: string
+  type: 'fold' | 'close' | 'retired' | 'stale' | 'status' | 'dup-id'
+  target: string
+  title?: string
+  reason?: string
+  score?: number
+  shared?: string[]
+}
+export interface EngAutoAction {
+  at: string
+  uid: string
+  id: string
+  by: string
+  what: 'close' | 'fold'
+  title: string
+  status: string
 }
 export interface EngBacklogData {
   generated_utc: string
   counts: Record<string, number>
   items: EngItem[]
+  curation?: { generated_utc: string | null; auto_week: EngAutoAction[] }
 }
-export type EngAct = 'approve' | 'park' | 'decline' | 'reopen' | 'accept' | 'resolve'
+export type EngAct = 'approve' | 'park' | 'decline' | 'reopen' | 'accept' | 'resolve' | 'ship' | 'withdraw' | 'fold' | 'undo'
 // Sidebar counts in one small payload (server applies each page's filter, see server.py _badges).
 export interface Badges {
   action_open: string[]
@@ -2852,7 +2880,9 @@ export const postPlanCreate = (key: string, slug: string, title: string) =>
 export const postPlanDismiss = (key: string) => docPost<{ dismissed: boolean; key: string }>('api/plans/dismiss', { key })
 export const postPlanRestore = (path: string, version: string, onConflict?: PlanChoice) =>
   planPost<PlanMove>('api/plans/restore', { path, version, on_conflict: onConflict })
-export const postEngDecide = (uid: string, act: EngAct, note = '') => docPost<EngItem>('api/eng-backlog/decide', { uid, act, note })
+export const postEngDecide = (uid: string, act: EngAct, note = '', target = '') =>
+  docPost<EngItem>('api/eng-backlog/decide', { uid, act, note, target })
+export const postEngDismiss = (uid: string, key: string) => docPost<{ uid: string }>('api/eng-backlog/dismiss', { uid, key })
 export const postEngHandle = (uid: string, act: 'snooze' | 'restore') => docPost<{ uid: string }>('api/eng-backlog/handle', { uid, act })
 export const postEngTackle = (uid: string, context = '') =>
   docPost<TackleSession & { fp: string }>('api/eng-backlog/tackle', { uid, context })
@@ -2879,6 +2909,8 @@ export interface BuildRun {
   reason: { where: string; message: string } | null
   summary: string | null
   refusal?: BuildRefusal | null
+  /** What this run is called, when the server names it (a run on main can carry a different name than the same workflow on a branch). */
+  label?: string
 }
 // A dev_tier deploy refused because the branch is behind main. The server decides the phase.
 export interface BuildRefusal {
