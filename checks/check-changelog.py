@@ -1,11 +1,19 @@
 #!/usr/bin/env python3
-"""Fail a pull request that changes shipped content without a changelog entry.
+"""Fail a pull request that changes shipped content without a changelog fragment.
 
 The convention (CONTRIBUTING.md) is that every change to a standard ships with a dated
-CHANGELOG.md entry. PR 78 broke it while CI stayed green: the rule existed only as prose,
-so the release history silently went incomplete. This check draws the line mechanically:
-any diff touching shipped content must also touch CHANGELOG.md. CI plumbing (checks/,
-.github/) and the changelog itself are exempt.
+entry. PR 78 broke it while CI stayed green: the rule existed only as prose, so the release
+history silently went incomplete. This check draws the line mechanically: any diff touching
+shipped content must also add a fragment under changelog.d/ (checks/fold-fragments.py folds it
+into CHANGELOG.md on main and assigns the version). CI plumbing (checks/, .github/) and the
+fragment folder itself are exempt.
+
+The other half of the rule: a pull request never edits the files only the fold writes, so two
+pull requests never touch the same line and open pull requests stay mergeable in any order
+(the organisation's rule "Shared append-only files"). It must not edit
+CHANGELOG.md, edit the generated opscenter/SETTINGS.md, or add a numbered "### 12.N" section to
+opscenter/DESIGN.md (add opscenter/design.d/<slug>.md instead). The fold's own pull request, from
+the branch bot/fold, is the one writer and is exempt from both halves.
 
 Usage: python3 checks/check-changelog.py <base-ref>
 In CI (CI or GITHUB_ACTIONS set) a base ref that does not resolve, or a diff that cannot be taken,
@@ -18,11 +26,17 @@ without the base branch fetched stays usable.
 """
 
 import os
+import re
 import subprocess
 import sys
 
-CONTENT_EXEMPT_DIRS = ("checks/", ".github/")
+CONTENT_EXEMPT_DIRS = ("checks/", ".github/", "changelog.d/")
 CONTENT_EXEMPT_FILES = ("CHANGELOG.md",)
+FOLD_BRANCH = "bot/fold"
+FRAGMENT_DIR = "changelog.d/"
+# Files only the fold writes: a pull request that edits one makes every other open pull request conflict.
+FOLD_ONLY_FILES = ("CHANGELOG.md", "opscenter/SETTINGS.md")
+NUMBERED_DESIGN_SECTION = re.compile(r"^\+### 12\.\d+ ")
 DEPENDENCY_FILES = (
     "package.json",
     "package-lock.json",
@@ -40,6 +54,49 @@ def changed_files(base):
     if out.returncode != 0:
         return None
     return [line for line in out.stdout.splitlines() if line.strip()]
+
+
+def has_fragment(files):
+    """True when the change adds or changes a fragment (README.md in the folder is documentation)."""
+    return any(f.startswith(FRAGMENT_DIR) and not f.endswith("README.md") for f in files)
+
+
+def fold_only_edits(files, design_added_lines, head_ref):
+    """Problems for each file or line only the fold may write; empty on the fold's own branch."""
+    if head_ref == FOLD_BRANCH:
+        return []
+    out = [
+        f"{f} is written by the fold, never by a pull request: add a fragment under "
+        "changelog.d/ instead (CONTRIBUTING.md)"
+        if f == "CHANGELOG.md"
+        else f"{f} is generated and written by the fold, never by a pull request (CONTRIBUTING.md)"
+        for f in files
+        if f in FOLD_ONLY_FILES
+    ]
+    numbered = [x for x in design_added_lines if NUMBERED_DESIGN_SECTION.match(x)]
+    if numbered:
+        out.append(
+            "opscenter/DESIGN.md gets a numbered section only from the fold: add "
+            "opscenter/design.d/<slug>.md starting with '### <title>' and no number "
+            f"({len(numbered)} numbered heading line(s) added)"
+        )
+    return out
+
+
+def design_added(base):
+    """The added lines of opscenter/DESIGN.md against the base (empty when it cannot be read)."""
+    out = subprocess.run(
+        ["git", "diff", "-U0", base + "...HEAD", "--", "opscenter/DESIGN.md"],
+        capture_output=True,
+        text=True,
+    )
+    if out.returncode != 0:
+        return []
+    return [
+        line
+        for line in out.stdout.splitlines()
+        if line.startswith("+") and not line.startswith("+++")
+    ]
 
 
 def is_content(path):
@@ -87,19 +144,32 @@ def main():
     if files is None:
         return unknown(f"cannot diff against {base}")
     touched = [f for f in files if is_content(f)]
-    if is_dependency_bump(files, os.environ.get("GITHUB_HEAD_REF", "")):
+    head_ref = os.environ.get("GITHUB_HEAD_REF", "")
+    if is_dependency_bump(files, head_ref):
         print(f"check-changelog: ok (dependency bump, {len(touched)} manifest file(s))")
         return 0
-    if touched and "CHANGELOG.md" not in files:
+    if head_ref == FOLD_BRANCH:
+        print(f"check-changelog: ok (the fold's own pull request, {len(files)} file(s))")
+        return 0
+    forbidden = fold_only_edits(files, design_added(base), head_ref)
+    if forbidden:
+        print("check-changelog: this change edits what only the fold writes:")
+        for line in forbidden:
+            print("  " + line)
+        return 1
+    if touched and not has_fragment(files):
         print(
             "check-changelog: this change touches shipped content but adds no "
-            "CHANGELOG.md entry (CONTRIBUTING.md):"
+            "changelog.d/ fragment (CONTRIBUTING.md):"
         )
         for f in touched[:20]:
             print("  " + f)
         if len(touched) > 20:
             print(f"  ...and {len(touched) - 20} more")
-        print('Add a dated entry under a new "## <date> (vX.Y.Z, slug)" heading.')
+        print(
+            "Add changelog.d/YYYY-MM-DD-<slug>.md: a heading text line, a blank line, then the "
+            "bullets. No version: the fold assigns it."
+        )
         return 1
     print(f"check-changelog: ok ({len(touched)} content file(s))")
     return 0
