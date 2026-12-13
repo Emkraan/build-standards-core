@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-11 (v2.102.0, gates: the plans reconcile and sprint close gates cover more stale shapes)
+## 2026-12-11 (v2.118.0, gates: the plans reconcile and sprint close gates cover more stale shapes)
 
 - Added: `plans_reconcile_gate.py` also wakes for a tracker whose tickets are all Closed while it is active, one not written for `PLANS_QUIET_DAYS` (default 7), and one with an open doc step after a doc was published (read from `approve-applied.jsonl`, `GATE_APPLIED` to move it). They come from the tracker fields the Plans API already sends, and a server `review` block wins when one is sent. The wake text lists every reason. A tracker that is only a skeleton or Behind keeps the fingerprint it had.
 - Added: `sprint_close_gate.py` also wakes for a backlog ticket (in no sprint) or a ticket stranded in a future or closed sprint that picked up work, and for a parked ticket whose proof time passed, from `backlog_changed`, `rollover_changed` and `verify_due_new` of the scanner payload. A failing backlog, rollover or verify due pass alerts after two in a row.
@@ -8,6 +8,16 @@
 - Added: 7 tests in `plans_reconcile_gate_test.py` and 5 in `sprint_close_gate_test.py`. The gates README names the new rules.
 - Not ported here: the change request scan and the proof run start of the sprint gate, which depend on consumer scripts.
 - Adoption risk: low. A scanner that does not send the new payload fields, and a Plans API without ticket status or mtime, behave as before.
+## 2026-12-12 (v2.104.0, changelog versions: a stacked pull request is held only to the tags its branch can reach)
+
+- Changed: `checks/check-changelog-versions.py` listed every release tag for every pull request. A pull request into a branch other than `main` (a stacked one) was then failed with "is a tag with no heading" for each tag cut on `main` after the stack was built, and with "has a heading but no tag" for its own number once `main` moved past it, although its `CHANGELOG.md` could not hold those tags. A pull request into a branch other than `main` is now held only to the tags that branch can reach (`git tag --merged HEAD`). A pull request into `main` and the merge queue see every tag, as before, so a number another change took is still caught before the merge, and a stacked pull request is checked against every tag when it is retargeted to `main`.
+- Added: 2 tests in `tests/test_changelog_versions.py` for the tag scope.
+- Adoption risk: low. Nothing changes for a pull request into `main`; the check is only more permissive for a stacked pull request, and the merge queue still enforces the numbers.
+## 2026-12-11 (v2.103.0, lan login: a trusted device is written back at most hourly)
+
+- Changed: `LanLogin._valid` rewrote the whole state file on every request from a trusted device, to slide its 180 days. It now writes only when the last recorded use is an hour old or more, so a page of requests is not a page of file writes. The device still slides and the signed in answer is the same.
+- Added: 1 test in `server/modules/lan_login_test.py` (twenty requests in a minute change no byte of the state file, one after an hour does).
+- Adoption risk: low. The recorded last use and expiry can lag by up to an hour, which no screen needs more exactly than that.
 ## 2026-12-11 (v2.91.0, workflow-lint: a global npm tool at an exact version is allowed)
 
 - Changed: `core-ci.py workflow-lint` flagged every `npm install`, including `npm install -g <tool>@<exact version>`, which installs a pinned command line tool and not a project's dependencies, so there is no lockfile for `npm ci` to use. A global install at an exact `X.Y.Z` version now passes; a global install without one, a range, or a local `npm install` still fails.
