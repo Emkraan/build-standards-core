@@ -12,7 +12,11 @@ NOREPLY = "1+t@users.noreply.github.com"
 
 
 def git(repo, *args):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith("GIT_") or k.startswith("GIT_CONFIG_")
+    }
     env.update(
         GIT_AUTHOR_NAME="T",
         GIT_COMMITTER_NAME="T",

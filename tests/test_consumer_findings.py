@@ -32,7 +32,11 @@ GIT_ENV = dict(
 
 
 def git(repo, *args):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith("GIT_") or k.startswith("GIT_CONFIG_")
+    }
     env.update(GIT_ENV)
     r = subprocess.run(["git", *map(str, args)], cwd=repo, capture_output=True, text=True, env=env)
     assert r.returncode == 0, r.stderr
@@ -356,7 +360,11 @@ class BareFlag(Work):
         )
 
     def run_sh(self, cmd, cwd=None, timeout=60, echo=None):
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith("GIT_") or k.startswith("GIT_CONFIG_")
+        }
         env.update(GIT_ENV)
         r = subprocess.run(
             [str(c) for c in cmd], cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env
