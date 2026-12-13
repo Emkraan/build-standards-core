@@ -1,12 +1,22 @@
 # Changelog
 
-## 2026-12-11 (v2.108.0, pr landing: plan-only cards and the reach of marking a draft ready)
+## 2026-12-11 (v2.127.0, pr landing: plan-only cards and the reach of marking a draft ready)
 
 - Added: `pr_landing.plan_only`, for an engineer PR held only by the plan gate. The card asks for Let the plan run, says it is not a PR approval and that nothing merges, names the one risk (the plan job runs from the PR's own branch), and carries `plan_only: true`. A PR the review lane escalated is unchanged.
 - Added: `pr_landing.ready_reach` and `ready_says`, the plain words a Mark ready for review confirm shows: which roots a merge would apply once a parked draft is ready, from the PR file list and the roots file alone. An unreadable file list is said plainly, never treated as nothing to warn about, and the text never says the click merges anything.
 - Added: `identity_appliers`, `identity_prefix` and `app_infra_pattern` in the landing config. None set is the null default: no root is read from an app folder and no change is called an identity change. `shared_modules` and `apply_tier` apply as before.
 - Added: 7 tests in `pr_landing_test.py`.
 - Adoption risk: none. Nothing calls the new functions until a platform review page uses them.
+## 2026-12-12 (v2.104.0, changelog versions: a stacked pull request is held only to the tags its branch can reach)
+
+- Changed: `checks/check-changelog-versions.py` listed every release tag for every pull request. A pull request into a branch other than `main` (a stacked one) was then failed with "is a tag with no heading" for each tag cut on `main` after the stack was built, and with "has a heading but no tag" for its own number once `main` moved past it, although its `CHANGELOG.md` could not hold those tags. A pull request into a branch other than `main` is now held only to the tags that branch can reach (`git tag --merged HEAD`). A pull request into `main` and the merge queue see every tag, as before, so a number another change took is still caught before the merge, and a stacked pull request is checked against every tag when it is retargeted to `main`.
+- Added: 2 tests in `tests/test_changelog_versions.py` for the tag scope.
+- Adoption risk: low. Nothing changes for a pull request into `main`; the check is only more permissive for a stacked pull request, and the merge queue still enforces the numbers.
+## 2026-12-11 (v2.103.0, lan login: a trusted device is written back at most hourly)
+
+- Changed: `LanLogin._valid` rewrote the whole state file on every request from a trusted device, to slide its 180 days. It now writes only when the last recorded use is an hour old or more, so a page of requests is not a page of file writes. The device still slides and the signed in answer is the same.
+- Added: 1 test in `server/modules/lan_login_test.py` (twenty requests in a minute change no byte of the state file, one after an hour does).
+- Adoption risk: low. The recorded last use and expiry can lag by up to an hour, which no screen needs more exactly than that.
 ## 2026-12-11 (v2.91.0, workflow-lint: a global npm tool at an exact version is allowed)
 
 - Changed: `core-ci.py workflow-lint` flagged every `npm install`, including `npm install -g <tool>@<exact version>`, which installs a pinned command line tool and not a project's dependencies, so there is no lockfile for `npm ci` to use. A global install at an exact `X.Y.Z` version now passes; a global install without one, a range, or a local `npm install` still fails.
