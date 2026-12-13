@@ -595,7 +595,8 @@ python3 checks/check-ascii.py       # plain ASCII only, no em or en dashes or cu
 python3 checks/check-placeholders.py  # no placeholder prose standing in for removed content
 python3 checks/check-links.py       # every relative markdown link and heading anchor resolves
 python3 checks/check-authors.py origin/main  # every commit uses a GitHub noreply email
-python3 checks/check-changelog.py origin/main  # shipped content changed, so the changelog changed
+python3 checks/check-changelog.py origin/main  # shipped content changed, so a changelog.d fragment was added (never CHANGELOG.md)
+python3 checks/fold-fragments.py --check  # every changelog.d and opscenter/design.d fragment is well formed
 python3 opscenter/tokens/build.py --check  # ops center token outputs are current and every contrast rule passes
 python3 lint/script_lint.py --self-test  # the script lint still catches every fixture violation
 python3 checks/check-css-vars.py    # every var() in the core CSS resolves

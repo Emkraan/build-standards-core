@@ -376,6 +376,25 @@ def _priv_plan_detail(s):
     return out
 
 
+def superseded(s):
+    """The commits main took after this privileged run's commit that change a file declaring a
+    resource its plan touches. The plan then applies older code than main has, for example it puts
+    back records a later change removed. [] for any other card, when main has not changed those
+    files or when git cannot tell (the card then shows what it showed before)."""
+    if s.get("lane") != "priv" or s.get("head_branch") != "main" or not s.get("head_sha"):
+        return []
+    try:
+        res = [
+            r
+            for r in _priv_resources(s)
+            if r.get("action") in ("add", "change", "replace", "destroy")
+        ]
+        files = tf_context.files_defining(res, ref=s["head_sha"])
+        return tf_context.main_changes_since(s["head_sha"], files)
+    except Exception:  # noqa: BLE001 - unknown is not superseded, the other checks still apply
+        return []
+
+
 def _roots_of(s):
     """[(name, tier)] the card's apply touches."""
     if s["lane"] == "owner":
@@ -551,6 +570,24 @@ def annotate(s, f):
     if s["lane"] == "release" and s.get("state") != "ready":
         return out
     if s["lane"] == "priv" and s.get("environment") in (_image_envs() | _release_envs()):
+        return out
+    sup = superseded(s) if s["lane"] == "priv" else []
+    if sup:
+        # The change this card waited on (or any later change to the same code) is on main now, so
+        # the plan is stale. The fresh plan comes from the apply main started for that change.
+        out["superseded"] = [dict(c, short=c["sha"][:8]) for c in sup[:5]]
+        first = sup[0]
+        more = (
+            f" and {len(sup) - 1} later commit{'s' if len(sup) > 2 else ''}" if len(sup) > 1 else ""
+        )
+        out["warning"] = _plain(
+            f"Main changed the code this plan reads after the run started: {first['sha'][:8]} "
+            f'("{_plain(first["subject"])}"){more}. '
+            f"This plan comes from commit {s['head_sha'][:8]}, so approving it applies the older code "
+            "and undoes that change. Reject it. The apply main started for the newer commit plans "
+            "from current main."
+        )
+        out["overlap_status"] = "ok"
         return out
     sents, status, prs = _overlap_sentences(s, f)
     out["overlap_status"] = status
@@ -1304,6 +1341,8 @@ def _auto(s, f, grants, other):
             why_not.append(
                 "open " + _join([f"PR #{p['number']}" for p in blocking]) + " changes the same root"
             )
+    if superseded(s):
+        why_not.append("main changed the code this plan reads after the run started")
     kinds = list(dict.fromkeys(kinds))
     if why_not:
         return {
