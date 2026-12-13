@@ -51,8 +51,10 @@ test('the Work tracking tabs open with the reference stat rows and labels', () =
   for (const [page, labels] of Object.entries(want)) {
     const src = read(`../src/pages/${page}.tsx`)
     assert.match(src, /<StatRow/, page)
-    assert.doesNotMatch(src, /<StatTile/, page)
-    for (const l of labels) assert.ok(src.includes(`'${l}'`), `${page}: ${l}`)
+    // A page on the ds layer passes tiles as children (the label is a prop), the others pass a list of stats (the label is a string).
+    if (/components\/ds\/StatTile/.test(src)) assert.doesNotMatch(src, /components\/StatRow/, page)
+    else assert.doesNotMatch(src, /<StatTile/, page)
+    for (const l of labels) assert.ok(src.includes(`'${l}'`) || src.includes(`label="${l}"`), `${page}: ${l}`)
   }
 })
 
@@ -64,8 +66,10 @@ test('the Alerts and Completed tabs open with the reference stat rows and labels
   for (const [page, labels] of Object.entries(want)) {
     const src = read(`../src/pages/${page}.tsx`)
     assert.match(src, /<StatRow/, page)
-    assert.doesNotMatch(src, /<StatTile/, page)
-    for (const l of labels) assert.ok(src.includes(`'${l}'`), `${page}: ${l}`)
+    // A page on the ds layer passes tiles as children (the label is a prop), the others pass a list of stats (the label is a string).
+    if (/components\/ds\/StatTile/.test(src)) assert.doesNotMatch(src, /components\/StatRow/, page)
+    else assert.doesNotMatch(src, /<StatTile/, page)
+    for (const l of labels) assert.ok(src.includes(`'${l}'`) || src.includes(`label="${l}"`), `${page}: ${l}`)
   }
 })
 
@@ -78,8 +82,10 @@ test('the Team tabs open with the reference stat rows and labels', () => {
   for (const [page, labels] of Object.entries(want)) {
     const src = read(`../src/pages/${page}.tsx`)
     assert.match(src, /<StatRow/, page)
-    assert.doesNotMatch(src, /<StatTile/, page)
-    for (const l of labels) assert.ok(src.includes(`'${l}'`), `${page}: ${l}`)
+    // A page on the ds layer passes tiles as children (the label is a prop), the others pass a list of stats (the label is a string).
+    if (/components\/ds\/StatTile/.test(src)) assert.doesNotMatch(src, /components\/StatRow/, page)
+    else assert.doesNotMatch(src, /<StatTile/, page)
+    for (const l of labels) assert.ok(src.includes(`'${l}'`) || src.includes(`label="${l}"`), `${page}: ${l}`)
   }
 })
 

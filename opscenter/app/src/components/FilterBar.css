@@ -1,0 +1,143 @@
+/* The shared list filter bar (components/FilterBar.tsx). Tokens only. */
+.fb {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block: var(--space-3);
+}
+.fb-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.fb-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 280px;
+  min-width: 200px;
+  max-width: 420px;
+}
+.fb-search > svg {
+  position: absolute;
+  left: var(--space-3);
+  width: 14px;
+  height: 14px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.fb-search input {
+  width: 100%;
+  min-height: 32px;
+  height: 32px;
+  padding-block: 0;
+  padding-left: var(--space-8);
+  padding-right: var(--space-8);
+  font-size: var(--fs-label);
+}
+.fb-search .kbd {
+  position: absolute;
+  right: var(--space-2);
+  pointer-events: none;
+}
+.fb-facet {
+  gap: var(--space-1);
+}
+.fb-facet[data-active] {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+.fb-facet svg {
+  width: 12px;
+  height: 12px;
+}
+.fb-facet-n {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-label);
+  color: var(--accent);
+}
+.fb-menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 240px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-3);
+}
+.fb-opt-row {
+  display: inline-flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-width: 190px;
+}
+.fb-opt-n,
+.fb-chip-n {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.fb-none {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-label);
+}
+.fb-label {
+  font-size: var(--fs-label);
+  color: var(--text-muted);
+}
+.fb-chip[data-size] {
+  border-radius: var(--radius-pill);
+}
+.fb-chip[data-variant="ghost"] {
+  border-color: var(--border-default);
+}
+.fb-chip[aria-pressed="true"] {
+  color: var(--text-primary);
+  background: color-mix(in oklab, var(--accent) 16%, transparent);
+  border-color: color-mix(in oklab, var(--accent) 50%, transparent);
+}
+.fb-status {
+  min-height: 28px;
+  font-size: var(--fs-label);
+  color: var(--text-muted);
+}
+.fb-count {
+  font-variant-numeric: tabular-nums;
+}
+.fb-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  min-height: 24px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  color: var(--text-secondary);
+}
+.fb-pill-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.fb-pill-x svg {
+  width: 10px;
+  height: 10px;
+}
+@media (max-width: 640px) {
+  .fb-search {
+    max-width: none;
+    flex-basis: 100%;
+  }
+  .fb-pill-x {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

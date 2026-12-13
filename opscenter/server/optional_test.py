@@ -546,6 +546,195 @@ class BuildsSourceDown(BuildsBase):
         self.assertEqual(self.js("GET", "/api/active-builds", None, {"X-User": "stranger"})[0], 403)
 
 
+BUILDS_STOP_PROVIDER = textwrap.dedent(
+    """
+    import json
+    from pathlib import Path
+
+    FILE = Path(__file__).with_name("live.json")
+
+    class P:
+        def authorize(self, headers, action, key=None):
+            who = headers.get("X-User")
+            if who == "admin":
+                return "admin"
+            if who == "reader" and action == "active-builds.read":
+                return "reader"
+            return None
+
+        def active_builds(self, now):
+            return json.loads(FILE.read_text())["rows"]
+
+        def stop_build(self, key):
+            st = json.loads(FILE.read_text())
+            with Path(__file__).with_name("stops.txt").open("a") as fh:
+                fh.write(key + "\\n")
+            if st.get("fail"):
+                raise OSError("nope")
+            if not st.get("stubborn"):
+                for r in st["rows"]:
+                    if r["id"] == key:
+                        r["state"] = "failed"
+                FILE.write_text(json.dumps(st))
+            return {"signalled": [4242, 4243], "errors": []}
+    """
+)
+
+
+class BuildsStop(BuildsBase):
+    """Stop is a route only for a provider that can stop. It is dry run first, needs the typed title and an approval bound to the row as read
+    now, reads the result back and writes one audit line. Nothing is signalled on any refusal."""
+
+    provider_source = BUILDS_STOP_PROVIDER
+
+    def live(self, **kw):
+        rows = [
+            {
+                "id": "a",
+                "title": "Fix the importer",
+                "state": "running",
+                "started": 1000,
+                "stoppable": True,
+            },
+            {"id": "b", "title": "Docs pass", "state": "running", "started": 1000},
+            {
+                "id": "c",
+                "title": "Old one",
+                "state": "finished",
+                "started": 1000,
+                "stoppable": True,
+            },
+        ]
+        (self.d / "live.json").write_text(json.dumps({"rows": rows, **kw}))
+
+    def stops(self):
+        f = self.d / "stops.txt"
+        return f.read_text().split() if f.exists() else []
+
+    def stop(self, body, who=ADMIN):
+        return self.post("/api/active-builds/stop", body, who)
+
+    def audit(self):
+        f = self.state / "active-builds-stop.jsonl"
+        return [json.loads(x) for x in f.read_text().splitlines()] if f.exists() else []
+
+    def approval(self, key="a"):
+        return self.stop({"id": key})[2]["would_stop"]["approval"]
+
+    def test_the_default_is_a_dry_run_that_names_the_build_and_signals_nothing(self):
+        self.live()
+        status, _, body = self.stop({"id": "a"})
+        self.assertEqual(status, 200)
+        self.assertTrue(body["dry_run"])
+        self.assertFalse(body["stopped"])
+        self.assertEqual(body["would_stop"]["title"], "Fix the importer")
+        self.assertEqual((self.stops(), self.audit()), ([], []))
+
+    def test_a_reader_who_may_read_may_not_stop(self):
+        self.live()
+        self.assertEqual(self.stop({"id": "a"}, READER)[0], 403)
+        self.assertEqual(self.stop({"id": "a"}, {"X-User": "stranger"})[0], 403)
+        self.assertEqual(self.stops(), [])
+
+    def test_a_real_stop_needs_the_typed_title_and_the_current_approval(self):
+        self.live()
+        ok = self.approval()
+        base = {"id": "a", "dry_run": False}
+        self.assertEqual(self.stop({**base, "approval": ok})[0], 400)
+        self.assertEqual(self.stop({**base, "confirm": "fix the importer", "approval": ok})[0], 400)
+        self.assertEqual(self.stop({**base, "confirm": "Fix the importer"})[0], 409)
+        self.assertEqual(
+            self.stop({**base, "confirm": "Fix the importer", "approval": "0" * 16})[0], 409
+        )
+        self.assertEqual(self.stops(), [])
+
+    def test_an_approval_does_not_survive_a_restart_of_the_build(self):
+        self.live()
+        ok = self.approval()
+        rows = json.loads((self.d / "live.json").read_text())["rows"]
+        rows[0]["started"] = 2000
+        (self.d / "live.json").write_text(json.dumps({"rows": rows}))
+        status, _, body = self.stop(
+            {"id": "a", "dry_run": False, "confirm": "Fix the importer", "approval": ok}
+        )
+        self.assertEqual(status, 409)
+        self.assertIn("review it again", body["error"])
+        self.assertEqual(self.stops(), [])
+
+    def test_a_stop_is_read_back_and_audited_once(self):
+        self.live()
+        ok = self.approval()
+        status, _, body = self.stop(
+            {"id": "a", "dry_run": False, "confirm": "Fix the importer", "approval": ok}
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(body["stopped"])
+        self.assertEqual((body["outcome"], body["signalled"]), ("stopped", [4242, 4243]))
+        self.assertEqual(self.stops(), ["a"])
+        lines = self.audit()
+        self.assertEqual(
+            [(x["actor"], x["id"], x["outcome"]) for x in lines], [("admin", "a", "stopped")]
+        )
+        again = self.stop(
+            {"id": "a", "dry_run": False, "confirm": "Fix the importer", "approval": ok}
+        )
+        self.assertEqual(again[0], 409)
+        self.assertEqual(self.stops(), ["a"], "a second stop of an ended build sends nothing")
+
+    def test_a_signal_that_did_not_end_it_is_not_reported_as_stopped(self):
+        import active_builds
+
+        active_builds.SETTLE_SECONDS = 0.3
+        self.addCleanup(setattr, active_builds, "SETTLE_SECONDS", 5.0)
+        self.live(stubborn=True)
+        ok = self.approval()
+        status, _, body = self.stop(
+            {"id": "a", "dry_run": False, "confirm": "Fix the importer", "approval": ok}
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(body["stopped"])
+        self.assertEqual(body["outcome"], "not confirmed")
+        self.assertEqual(self.audit()[-1]["outcome"], "not confirmed")
+
+    def test_a_provider_that_raises_is_a_502_and_is_audited(self):
+        self.live(fail=True)
+        ok = self.approval()
+        status, _, body = self.stop(
+            {"id": "a", "dry_run": False, "confirm": "Fix the importer", "approval": ok}
+        )
+        self.assertEqual(status, 502)
+        self.assertFalse(body["stopped"])
+        self.assertNotIn("nope", json.dumps(body))
+        self.assertEqual(self.audit()[-1]["outcome"], "provider failed")
+
+    def test_an_unmarked_an_ended_and_an_unknown_build_are_refused_without_a_signal(self):
+        self.live()
+        self.assertEqual(self.stop({"id": "b"})[0], 409)
+        self.assertEqual(self.stop({"id": "c"})[0], 409)
+        self.assertEqual(self.stop({"id": "zzz"})[0], 404)
+        self.assertEqual(self.stop({})[0], 400)
+        self.assertEqual(self.stops(), [])
+
+    def test_an_unreadable_source_is_a_502_and_nothing_is_signalled(self):
+        (self.d / "live.json").write_text(json.dumps({"rows": "not a list"}))
+        status, _, body = self.stop({"id": "a"})
+        self.assertEqual(status, 502)
+        self.assertFalse(body["stopped"])
+        self.assertEqual(self.stops(), [])
+
+
+class BuildsNoStop(BuildsBase):
+    """A provider that cannot stop gets no route, and no row is drawn stoppable."""
+
+    provider_source = BUILDS_PROVIDER
+
+    def test_no_stop_method_means_no_route(self):
+        self.assertNotIn("/api/active-builds/stop", {p for _, p in self.registry.paths()})
+        self.assertEqual(self.post("/api/active-builds/stop", {"id": "a"}, ADMIN)[0], 404)
+        rows = self.js("GET", "/api/active-builds", None, READER)[2]["builds"]
+        self.assertFalse(any(b["stoppable"] for b in rows))
+
+
 class ExtensionsBase(Base):
     """Starts the server with an extensions provider. It holds no tests, so a subclass picks its own provider and its own cases."""
 
