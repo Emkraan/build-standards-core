@@ -2764,3 +2764,36 @@ what the kit cannot know.
 ### 12.120 The shared list filter bar
 
 `app/src/components/FilterBar.tsx` with `app/src/lib/tableFilters.ts` is the one filter bar for a long list. It gives a search box (focus with F, since `/` stays the global search), a dropdown per facet with a live count per value, Show only chips that count what they would leave, removable pills, Clear all and an "N of M" line. A value inside a facet is ORed, facets are ANDed, a facet's counts ignore its own selection, and the state lives in the URL so a filtered view is shareable. The Team run ledger is the first list on it: it shows the newest 20 rows, the "Show all" button lifts the cap, and any active filter lifts it too so a match on an older run is never hidden. A list page declares a `FilterConfig` (facets, chips, `textOf`, noun) and the bar does the rest. With no filter set and 20 rows or fewer, the page draws as before.
+
+### 12.121 Page migration batch 1: Alerts, Tickets that need my call, Links, Team (parity item 3)
+
+First batch of pages moved onto the ds layer of 12.130, Alerts and the ticket tab are tabs under a hub header and carry none. Links and Team are whole pages: Links keeps its own filter bar, Team takes the ds `PageHeader`.
+
+- **What moved.** `Card` and `CardHead` became `Section` over `Panel`, the stat rows became `StatRow` with `StatTile` children, the alert kind became a `StatusPill` word, a view switch count became the `Segmented` count badge, and a loading or empty block is the ds `EmptyState` (compact by default, illustrated only with `page`).
+- **Compared by function, then kept or taken.** Taken from the reference: the ticket table as cards on a phone, `disabledReason` on a busy action, the stat tiles as children of one row. Kept from the core: the wording of the page comments. The Routing tab waits for the change that pages its long lists, so the two do not touch the same lines.
+- **Null and on state.** Links and Alerts read the state directory only and was checked against a fixture state tree. The ticket tab needs the tracker slot, its off state (the slot page) was captured and its on state is `not checked: needs the tracker slot on`.
+- **Not changed.** No server, route, setting or data shape.
+
+### 12.122 The ds layer: the hub page parts bound to the app (parity item 3)
+
+The kit carries the hub page parts (`kit/src/hubpage`, the `hp-` classes of `kit.css`, ops-center-layout rule 22). The app now binds them in
+`app/src/components/ds/` so a page is built from one set of parts and one header, and a consumer page that was written against the reference
+`ds` layer ports with its imports unchanged. Compared by function with the reference layer before porting: the reference `ds.css` and the kit
+hub page rules are the same rules (93 selectors compared, no difference in a single declaration), the kit parts are the better ones because they
+take the link from the shell context instead of the router and the hub accent from a map, so the core keeps the kit drawing and the app adds only
+what the kit cannot know.
+
+- **What the app adds.** `PageHeader` reads the hub from the route (`hubForPath`, from the rail list), so the title is the rail label and the chip
+  is the rail icon, then builds the two tab levels from a flat `tabs` list or from `sections` (a hub with sections gets an Overview tab, one tab
+  per section with a count and a live mark, and a segmented row of the open section's items). `RouteTabs` is the second level bound to the address.
+  `lib/hubKey.ts` is the pure table from rail route to hub key, `components/ds/ds.css` is the accent table (`[data-hub='work']` and the rest, built
+  from the categorical hue tokens only, so it follows light and dark and holds contrast in both). The key of the open path is set on `.oc-page`
+  in `App.tsx`, and an extension page or any path no rail entry owns sets none, so the app accent stays.
+- **What stays as it was.** `HubHeader` and `StatRow` (`components/`) are untouched and every existing page keeps drawing with them. The `ds`
+  `StatRow` takes tiles as children (a tile can be a link, a filter button or plain) and draws the kit `hp-stat` tile, so it does not share a class with the
+  shell `ds-stat` row. Page migrations follow in batches and each one replaces a `HubHeader` call with `PageHeader`.
+- **Accent rules.** Accent is identity, never state. It shows in the header chip, the selected level one tab, Section markers, stat tile chips, the
+  focus ring of the page controls and one faint header wash, and nowhere else. Red, amber and green stay state tones, and no hub is a pure state hue
+  (`tests/dsLayer.test.mjs`).
+- **One word added to the kit.** `StatusPill` maps `needs you` to the warning tone, the one reference word the kit lacked.
+- **Not changed.** Tokens (`tokens/`) are the core's. No server, route or setting changes.

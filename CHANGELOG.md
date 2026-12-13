@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-11 (v2.137.0, app: the ds layer binds the kit hub page parts to the app)
+
+- Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
+- Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
+- Added: `needs you` in the kit `StatusPill` words, mapped to the warning tone.
+- Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
+- Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
+- Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
+## 2026-12-11 (v2.136.0, app: Alerts, Tickets that need my call, Links and Team move onto the ds layer)
+
+- Changed: the Links page (and its Link health block) and the Team hub header draw with the ds parts. Links is a `Section` over a `Panel` per block, with the ds empty state. Team takes the ds `PageHeader`: the hub title and chip come from the rail, the four tabs are keyed items and the yearly review count is a tab count. The scope and nav tests accept a ds header.
+- Changed: the Alerts and Tickets that need my call (`NeedsMe`) tabs draw with the ds parts. A card with a head becomes a `Section` over a `Panel`, the stat row is `StatRow` with `StatTile` children (a nonzero count takes its state tone, a zero stays muted), an alert kind is a `StatusPill` word (`failing`, `needs me`, `active`) so its colour comes from the one table, and a view switch count is a `Badge` instead of text in the label.
+- Changed: the open ticket list shows its table as cards on a phone (`mobile="cards"`).
+- Changed: a disabled action says why (`disabledReason`) instead of going grey. The ticket tab no longer repeats the header purpose line above its stat row.
+- Added: `tests/dsPages.test.mjs` (7 tests: a migrated page imports from the ds layer and uses no kit card, every table of a migrated page falls to cards, the alert kinds are status words, the tiles are children of one `StatRow`). `tests/pageChrome.test.mjs` accepts a tile label as a prop. Later batches add their pages to the list in `dsPages.test.mjs`.
+- Docs: DESIGN 12.131 records the batch, what the core kept and what it took.
+- The Routing tab is not in this batch, its paging and wrapped reason are in another open change and it moves after that merges. Stacked on the ds layer change (v2.100.0). Adoption risk: low, no server, route or setting change and every label and route is the same. Verified: tsc, app tests 236 of 236, axe over the shell and over the migrated pages in both themes with no critical or serious finding (the Links hue tiles read 3.76 against 4.5 in the light theme, as before this change, they are decorative and hidden from the reader), 390 px screenshots of every migrated page in both themes with no horizontal overflow. Bundle: entry chunk 62.8 to 65.3 KB gzip, first load 153.7 to 154.7 KB (budgets 70 and 160). The ticket tab on state is `not checked: needs the tracker slot on`, its off state was captured.
 ## 2026-12-11 (v2.135.0, reviews: a quiet line for an empty Needs me list)
 
 - Added: `QuietLine` in `pages/reviews/parts.tsx` and its `.rh-quiet` style, one line with a still success dot that replaces the large empty state where the page has other sections that carry content.
