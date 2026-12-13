@@ -1,5 +1,56 @@
 # Changelog
 
+## 2026-12-11 (v2.144.0, repo reviews: owner approval of the owner's own PR, and a no refresh peek)
+
+- Added: `POST /api/repo-reviews/approve` (also in `server/routes.py`). On the lane repo, an open non draft PR of the owner whose only red check is the configured review check gets an `approval` offer on its Needs me row, and the new `Approve this head` button submits the owner approval as a second account, pinned to the head the owner saw. The account lives in its own gh config dir, so the owner's own sign in is never used or changed. The route refuses a moved head, a draft, a conflict, a PR that is not the owner's, another repo, a missing or wrong sign in. It reads the review back by id, hides the PR as acted on, writes one local time line to an approvals log, and treats a second click on the same head as done.
+- Added: `approver` in `review_config.py` (`login`, `check`, `gh_config`, `log`, `kick_workflow`, `kick_ref`, `kick_wait_s`, `kick_step_s`). No `login` is the null default: no offer, no `approval` key on any row, and the route answers 501 without running anything. `kick_workflow` is optional and only asks a merge sweep to look again once the review check passes on that head.
+- Added: `repo_reviews.peek()`, the cached view with no refresh and no host call, for a caller that must never trigger a read.
+- Added: `repo_reviews_approve_test.py` (30 tests, the configured state and the null state, all on a fake `gh` that logs the config dir of each call).
+- Adoption risk: low. Nothing changes until `approver.login` is set, and the new route is a POST behind the same origin and loopback guard as `rerun`.
+## 2026-12-11 (v2.143.0, pr landing: plan-only cards and the reach of marking a draft ready)
+
+- Added: `pr_landing.plan_only`, for an engineer PR held only by the plan gate. The card asks for Let the plan run, says it is not a PR approval and that nothing merges, names the one risk (the plan job runs from the PR's own branch), and carries `plan_only: true`. A PR the review lane escalated is unchanged.
+- Added: `pr_landing.ready_reach` and `ready_says`, the plain words a Mark ready for review confirm shows: which roots a merge would apply once a parked draft is ready, from the PR file list and the roots file alone. An unreadable file list is said plainly, never treated as nothing to warn about, and the text never says the click merges anything.
+- Added: `identity_appliers`, `identity_prefix` and `app_infra_pattern` in the landing config. None set is the null default: no root is read from an app folder and no change is called an identity change. `shared_modules` and `apply_tier` apply as before.
+- Added: 7 tests in `pr_landing_test.py`.
+- Adoption risk: none. Nothing calls the new functions until a platform review page uses them.
+## 2026-12-11 (v2.142.0, platform reviews page: Mark ready for review button and the Live column on Recently shipped)
+
+- Added: on My PRs, a parked draft whose hold carries `can_mark_ready` shows `Mark ready for review`. The confirm shows what the server said a merge would apply (`ready_says`) and, for a draft whose gate is not met, that the click skips the wait. The card flips to the marked ready state at once and the server keeps it there until the code host agrees.
+- Added: a Live column on Recently shipped (live, not yet live, could not check), with the apps and the lane's detail in the tooltip. Empty when the lane has no verdict.
+- Adoption risk: none on its own. The button only appears when the server sends `can_mark_ready`, which needs the mark-ready change (`POST /api/platform-reviews/mark-ready`) to be merged first.
+## 2026-12-11 (v2.141.0, platform reviews: Mark ready for review on a parked draft, the live badge on shipped rows)
+
+- Added: `POST /api/platform-reviews/mark-ready`. It runs `gh pr ready` for one of the owner's own parked drafts and nothing else (no merge, no label, no check bypass). It re-reads the PR live and refuses a moved head (409), a closed or ready PR (409), a PR that is not the owner's (403) and bad input (400). `dry_run` answers what it would do and writes nothing, the write is read back and a draft that still reads as a draft is a 502, one `marked_ready` decision is logged with the words the confirm showed, and a second click on the same head is done with no second write.
+- Added: a parked draft's hold carries `can_mark_ready` and `ready_says` (what merging would apply, from the changed files cached per head and the roots file. An unreadable list is said plainly). A live fix session takes the button away. A landed click hides the draft for 120 seconds so a stale list never flips the card back, and a lane note that still says draft reads as marked ready.
+- Added: a shipped row carries the lane's `live` badge (`live`, `not_yet`, `unchecked`), trimmed. None when the lane has no verdict.
+- Null default: with no `plan_repo` or `owner` the route is a 501 before anything is read.
+- Added: `platform_reviews_mark_ready_test.py` (14 tests) and the new route in the 501 test of `server_test.py`.
+- Adoption risk: low. Stacked on the plan-only and ready-reach change (pr_landing). The UI button comes in a separate change on the design layer branch.
+## 2026-12-11 (v2.140.0, builds: a run label, a release landed check and a conditional run list read)
+
+- Added: `main_labels` in the builds config names a run on main of a pipeline, and every run in the feed carries `label`, so a workflow that is a production apply on main and a trial on a branch no longer reads as one thing.
+- Added: `release_landed` in the builds config, a built in landed reader for a product shipped as a tagged release: the newest release against the version file on main, with a `pending` line when main is ahead and the read errors named in the block.
+- Changed: the run list of each workflow is read with `If-None-Match` and a 304 replays the cached list, under one lock because the feed reads from four threads. A non 200 answer never replaces the cached list.
+- Added: 3 tests in `server/modules/builds_test.py` (the label on main and on a branch, the 304 replay and the error that keeps the cached list, the release check with a failed read), and the fake host in that file now answers a conditional run list read.
+- Docs: DESIGN 12.20a.
+- Adoption risk: low. With none of the new keys set the feed is unchanged apart from the extra `label` field and fewer billable reads.
+## 2026-12-11 (v2.139.0, builds: a guarded Stop for active builds, by process id only)
+
+- Added: `POST /api/active-builds/stop`, present only when the builds provider has `stop_build(id)`. It authorises `active-builds.stop` (read never grants it), re-reads the source live and fails closed on an unreadable one, answers a dry run by default, needs the typed build title and an approval bound to the row as read now, reads the result back before saying `stopped`, and writes one audit line per attempt.
+- Added: `server/modules/procstop.py`, the helper a provider uses to stop by recorded process id: it re-reads the process table, checks the command line with the provider's own test, signals the id and its direct children, and refuses on an empty table or a reused id. No name pattern kill.
+- Added: a row carries `stoppable`, true only when the provider says so.
+- Tests: 9 in `server/optional_test.py` (dry run, authorisation, typed title and approval, a restarted build, read back, a failed provider, unmarked and ended builds, an unreadable source, no route without the method) and 5 in `server/modules/procstop_test.py`.
+- Docs: DESIGN 12.94 describes the route in place of the held back note.
+- Adoption risk: none without `stop_build`. A consumer opts in by adding the method and marking rows `stoppable`.
+## 2026-12-11 (v2.138.0, app: the ds layer binds the kit hub page parts to the app)
+
+- Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
+- Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
+- Added: `needs you` in the kit `StatusPill` words, mapped to the warning tone.
+- Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
+- Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
+- Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
 ## 2026-12-11 (v2.137.0, app: the ds layer binds the kit hub page parts to the app)
 
 - Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
