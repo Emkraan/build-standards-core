@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-11 (v2.108.0, app: Search and the Jira backlog move onto the ds layer)
+## 2026-12-11 (v2.126.0, app: Search and the Jira backlog move onto the ds layer)
 
 - Changed: Search takes the ds `PageHeader` (the title and chip come from the rail) and draws one `Section` over a `Panel` per source, with the count in the head. A search that has not started and a search with no match are the illustrated ds `EmptyState`.
 - Changed: the Backlog tab draws its summary as `StatRow` with `StatTile` children (the high priority count takes the danger tone while nonzero), its list as one `Section` over a `Panel`, and an empty backlog as the illustrated ds empty state. The backlog table falls to cards on a phone and its actions start at the left edge and wrap inside the card, where the move button used to spill out of it.
@@ -9,7 +9,7 @@
 - Docs: DESIGN 12.133 records the batch.
 - Stacked on the Team pages change (v2.107.0). Adoption risk: low, no server, route or setting change and every label and route is the same. Verified: tsc, app tests 241 of 241, axe over Search (empty and with results) and Backlog in both themes with no critical or serious finding, 390 px screenshots of the three views in both themes with no horizontal overflow and no console errors. Bundle: entry chunk 65.3 KB gzip (budget 70), first load 154.6 KB (budget 160). Backlog was checked against a fixture tracker slot, a live tracker is `not checked: needs a tracker system`.
 
-## 2026-12-11 (v2.107.0, app: the Team pages move onto the ds layer)
+## 2026-12-11 (v2.125.0, app: the Team pages move onto the ds layer)
 
 - Changed: This cycle, Member reviews, Yearly review and Trends draw with the ds parts. A card with a head becomes a `Section` over a `Panel`, the stat rows become `StatRow` with `StatTile` children, a list that was tinted by a hue name (strengths, watch, blocked, needs from me) takes the state tone instead, and an empty page is the illustrated ds `EmptyState` while an empty block is the compact one.
 - Changed: the sprint table, the open item list and the run ledger fall to cards on a phone (`mobile="cards"`). A year on Member reviews is an interactive `Panel` that opens the yearly review, so the whole tile is the control.
@@ -18,7 +18,7 @@
 - Docs: DESIGN 12.132 records the batch.
 - Stacked on the first page batch (v2.101.0). Adoption risk: low, no server, route or setting change and every label and route is the same. Verified: tsc, app tests, axe over the four Team routes in both themes with no critical or serious finding, 390 px screenshots of the four routes in both themes with no horizontal overflow and no console errors. Bundle: entry chunk 65.3 KB gzip (budget 70), first load 154.7 KB (budget 160), unchanged. Yearly review with a saved review on file is `not checked: needs a yearly review record`, its empty state was captured.
 
-## 2026-12-11 (v2.101.0, app: Alerts, Tickets that need my call, Links and Team move onto the ds layer)
+## 2026-12-11 (v2.120.0, app: Alerts, Tickets that need my call, Links and Team move onto the ds layer)
 
 - Changed: the Links page (and its Link health block) and the Team hub header draw with the ds parts. Links is a `Section` over a `Panel` per block, with the ds empty state. Team takes the ds `PageHeader`: the hub title and chip come from the rail, the four tabs are keyed items and the yearly review count is a tab count. The scope and nav tests accept a ds header.
 - Changed: the Alerts and Tickets that need my call (`NeedsMe`) tabs draw with the ds parts. A card with a head becomes a `Section` over a `Panel`, the stat row is `StatRow` with `StatTile` children (a nonzero count takes its state tone, a zero stays muted), an alert kind is a `StatusPill` word (`failing`, `needs me`, `active`) so its colour comes from the one table, and a view switch count is a `Badge` instead of text in the label.
@@ -28,7 +28,7 @@
 - Docs: DESIGN 12.131 records the batch, what the core kept and what it took.
 - The Routing tab is not in this batch, its paging and wrapped reason are in another open change and it moves after that merges. Stacked on the ds layer change (v2.100.0). Adoption risk: low, no server, route or setting change and every label and route is the same. Verified: tsc, app tests 236 of 236, axe over the shell and over the migrated pages in both themes with no critical or serious finding (the Links hue tiles read 3.76 against 4.5 in the light theme, as before this change, they are decorative and hidden from the reader), 390 px screenshots of every migrated page in both themes with no horizontal overflow. Bundle: entry chunk 62.8 to 65.3 KB gzip, first load 153.7 to 154.7 KB (budgets 70 and 160). The ticket tab on state is `not checked: needs the tracker slot on`, its off state was captured.
 
-## 2026-12-11 (v2.100.0, app: the ds layer binds the kit hub page parts to the app)
+## 2026-12-11 (v2.115.0, app: the ds layer binds the kit hub page parts to the app)
 
 - Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
 - Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
@@ -36,6 +36,22 @@
 - Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
 - Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
 - Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
+## 2026-12-12 (v2.104.0, changelog versions: a stacked pull request is held only to the tags its branch can reach)
+
+- Changed: `checks/check-changelog-versions.py` listed every release tag for every pull request. A pull request into a branch other than `main` (a stacked one) was then failed with "is a tag with no heading" for each tag cut on `main` after the stack was built, and with "has a heading but no tag" for its own number once `main` moved past it, although its `CHANGELOG.md` could not hold those tags. A pull request into a branch other than `main` is now held only to the tags that branch can reach (`git tag --merged HEAD`). A pull request into `main` and the merge queue see every tag, as before, so a number another change took is still caught before the merge, and a stacked pull request is checked against every tag when it is retargeted to `main`.
+- Added: 2 tests in `tests/test_changelog_versions.py` for the tag scope.
+- Adoption risk: low. Nothing changes for a pull request into `main`; the check is only more permissive for a stacked pull request, and the merge queue still enforces the numbers.
+## 2026-12-11 (v2.103.0, lan login: a trusted device is written back at most hourly)
+
+- Changed: `LanLogin._valid` rewrote the whole state file on every request from a trusted device, to slide its 180 days. It now writes only when the last recorded use is an hour old or more, so a page of requests is not a page of file writes. The device still slides and the signed in answer is the same.
+- Added: 1 test in `server/modules/lan_login_test.py` (twenty requests in a minute change no byte of the state file, one after an hour does).
+- Adoption risk: low. The recorded last use and expiry can lag by up to an hour, which no screen needs more exactly than that.
+## 2026-12-11 (v2.91.0, workflow-lint: a global npm tool at an exact version is allowed)
+
+- Changed: `core-ci.py workflow-lint` flagged every `npm install`, including `npm install -g <tool>@<exact version>`, which installs a pinned command line tool and not a project's dependencies, so there is no lockfile for `npm ci` to use. A global install at an exact `X.Y.Z` version now passes; a global install without one, a range, or a local `npm install` still fails.
+- Added: one test in `tests/test_core_ci.py` for the allowed and the refused forms.
+- Found on a real consumer: a stacks repository installs `windmill-cli@1.795.0` and corepack in its sync workflows, which kept it from passing the lint while every other rule was met.
+- Adoption risk: low. The rule only gets narrower in what it refuses; no consumer that passed before fails now.
 
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
