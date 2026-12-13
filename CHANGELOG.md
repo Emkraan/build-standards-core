@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-11 (v2.123.0, action center: the Completed log shows a week of days at a time)
+
+- Changed: the Completed tab shows the newest 7 day groups, and a "Show older days, n more" button adds 7 more per click. Months of history no longer render at once.
+- Changed: switching between Completed and Dismissed resets the cap, and a filter shows every match so a hit on an older day is never hidden.
+- Added: `lib/dayCap.ts` with `visibleDays` and `olderDays`, and 4 node tests in `tests/dayCap.test.mjs` (the first week, adding weeks, the filter state, a short log and a bad cap). `tsc` passes.
+- Adoption risk: low. A log of 7 days or fewer looks the same as before.
 ## 2026-12-11 (v2.122.0, opscenter: board build hardening)
 
 - Added: `OPSCENTER_SCHEDULE` (the zone, weekdays, hours, slot and grace of the collectors, and how old the analysis may be). With it set, each monitor row carries `lapsed` and the board carries `synth_stale`, both decided on the server so a page only shows a verdict, and a quiet weekend or night is never a lapse. A missing or unreadable stamp fails closed. Unset, neither key is written.
