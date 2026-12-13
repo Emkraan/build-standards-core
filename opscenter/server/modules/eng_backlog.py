@@ -405,8 +405,21 @@ def handle(uid, act):
     return {"uid": uid, "handled": h.get(uid)}
 
 
+TACKLE_SCOPE = {
+    "IMP": (
+        "Scope: the owner approved this improvement by starting this session. Build exactly what the entry "
+        "describes, nothing wider, and ask before the scope grows."
+    ),
+    "TD": (
+        "Scope: this is technical debt. Fix the root cause where it is safe to. Anything destructive, any risk "
+        "acceptance and any change to another team's component needs an explicit yes in this chat first."
+    ),
+}
+
+
 def tackle_item(row):
-    """The item the runtime slot starts a session for (server/runtime_slot.py): the entry as written, with its source file and line."""
+    """The item the runtime slot starts a session for (server/runtime_slot.py): the entry as written, with its
+    source file and line, the scope rule for its kind and how to close it out."""
     return {
         "title": f"{row['id']}: {row['title']}"[:160],
         "summary": (
@@ -417,6 +430,9 @@ def tackle_item(row):
                 if row["kind"] == "IMP"
                 else f"Severity: {row['severity'] or '?'}. Owner: {row['owner'] or '?'}.\n"
             )
+            + TACKLE_SCOPE.get(row["kind"], TACKLE_SCOPE["TD"])
+            + "\nWhen the work is done, update this entry's Status line in the source file in place "
+            "(resolved or shipped, the date, one line of outcome).\n"
             + f"Entry as written:\n{row['body'][:6000]}"
         ),
         "priority": row["severity"] if row["severity"] in SEV else "medium",

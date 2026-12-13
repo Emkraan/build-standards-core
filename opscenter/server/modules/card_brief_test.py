@@ -796,6 +796,47 @@ Plan: 2 to add, 0 to change, 1 to destroy.
         ]:
             style_ok(self, v)
 
+    def test_a_plan_main_has_moved_past_is_superseded_and_never_auto_approved(self):
+        import tempfile
+
+        calls = []
+        orig = (cb.tf_context.files_defining, cb.tf_context.main_changes_since)
+        later = [{"sha": "a" * 40, "subject": "drop the record"}, {"sha": "b" * 40, "subject": "x"}]
+        cb.tf_context.files_defining = lambda res, ref="origin/main": calls.append(ref) or ["m.tf"]
+        cb.tf_context.main_changes_since = lambda sha, files: later
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                s, f = self._card(tmp)
+                calls.clear()
+                sup = cb.superseded(s)
+                self.assertEqual([c["sha"][0] for c in sup], ["a", "b"])
+                self.assertEqual(calls, ["9f30b807aaaa"])
+                out = cb.annotate(s, f)
+                self.assertEqual(out["superseded"][0]["short"], "a" * 8)
+                self.assertIn("Reject it", out["warning"])
+                self.assertIn("and 1 later commit", out["warning"])
+                self.assertNotIn("wait_for", out)
+                v = cb.structure(s, f)["auto"]
+                self.assertFalse(v["fits"])
+                self.assertIn("main changed the code this plan reads", v["text"])
+                # Not on main, or not a privileged card: never superseded.
+                self.assertEqual(cb.superseded(dict(s, head_branch="topic")), [])
+                self.assertEqual(cb.superseded(dict(s, lane="owner")), [])
+                self.assertEqual(cb.superseded(dict(s, head_sha="")), [])
+                # Null state: main has not moved, the card shows what it showed before.
+                cb.tf_context.main_changes_since = lambda sha, files: []
+                self.assertEqual(cb.superseded(s), [])
+                self.assertNotIn("superseded", cb.annotate(s, f))
+
+                # Git cannot tell: not superseded, no error.
+                def boom(sha, files):
+                    raise RuntimeError("no git")
+
+                cb.tf_context.main_changes_since = boom
+                self.assertEqual(cb.superseded(s), [])
+        finally:
+            cb.tf_context.files_defining, cb.tf_context.main_changes_since = orig
+
     def test_a_new_role_for_an_identity_keeps_the_card(self):
         import tempfile
 
