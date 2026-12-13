@@ -2722,3 +2722,45 @@ Four additions to the own-PR lane (`lanes/own_pr_merge.py`, 12.2), each opt in o
 
 **Stale green** (`unstick`, policy `stale_ready_min`, default 20). A PR that stays ready for that many minutes and that the lane never merged has its latest CI run re-run once per head, then one alert line; a PR waiting that long on the AI review result gets the alert only. This is the sync lane's rule (12.2) for the own-PR lane.
 
+### 12.118 The ds layer: the hub page parts bound to the app (parity item 3)
+
+The kit carries the hub page parts (`kit/src/hubpage`, the `hp-` classes of `kit.css`, ops-center-layout rule 22). The app now binds them in
+`app/src/components/ds/` so a page is built from one set of parts and one header, and a consumer page that was written against the reference
+`ds` layer ports with its imports unchanged. Compared by function with the reference layer before porting: the reference `ds.css` and the kit
+hub page rules are the same rules (93 selectors compared, no difference in a single declaration), the kit parts are the better ones because they
+take the link from the shell context instead of the router and the hub accent from a map, so the core keeps the kit drawing and the app adds only
+what the kit cannot know.
+
+- **What the app adds.** `PageHeader` reads the hub from the route (`hubForPath`, from the rail list), so the title is the rail label and the chip
+  is the rail icon, then builds the two tab levels from a flat `tabs` list or from `sections` (a hub with sections gets an Overview tab, one tab
+  per section with a count and a live mark, and a segmented row of the open section's items). `RouteTabs` is the second level bound to the address.
+  `lib/hubKey.ts` is the pure table from rail route to hub key, `components/ds/ds.css` is the accent table (`[data-hub='work']` and the rest, built
+  from the categorical hue tokens only, so it follows light and dark and holds contrast in both). The key of the open path is set on `.oc-page`
+  in `App.tsx`, and an extension page or any path no rail entry owns sets none, so the app accent stays.
+- **What stays as it was.** `HubHeader` and `StatRow` (`components/`) are untouched and every existing page keeps drawing with them. The `ds`
+  `StatRow` takes tiles as children (a tile can be a link, a filter button or plain) and draws the kit `hp-stat` tile, so it does not share a class with the
+  shell `ds-stat` row. Page migrations follow in batches and each one replaces a `HubHeader` call with `PageHeader`.
+- **Accent rules.** Accent is identity, never state. It shows in the header chip, the selected level one tab, Section markers, stat tile chips, the
+  focus ring of the page controls and one faint header wash, and nowhere else. Red, amber and green stay state tones, and no hub is a pure state hue
+  (`tests/dsLayer.test.mjs`).
+- **One word added to the kit.** `StatusPill` maps `needs you` to the warning tone, the one reference word the kit lacked.
+- **Not changed.** Tokens (`tokens/`) are the core's. No server, route or setting changes.
+
+### 12.119 The shared code host read cache (parity item 10)
+
+`server/modules/gh_cache.py` is the one place a module reads code host REST data through, so every cron, gate and the server on a host stay under one token budget. It is a library: nothing in the core calls it yet, a module or a consumer opts in by importing it, and a host that never does reads, writes and holds nothing.
+
+- **Conditional reads.** `conditional_get(path)` and `paginated_get(path)` run `gh api -i` with `If-None-Match`. A 304 replays the kept body and is not charged against the hourly limit. Each page of a list has its own validator (a new comment changes only the last page). A full last page with no next link is read without a validator, because a 304 would hide a page that appeared with the next item.
+- **Immutable reads.** `immutable_get(key, fetch)` runs `fetch()` once per key (the jobs of a completed run, keyed by run id and attempt) and keeps the value in memory and on disk. A failed fetch is never kept.
+- **Fail closed.** A non-200 that is not a replayable 304, an unreadable body and a gh process that cannot run raise. An error never replaces the kept body and never reads as an empty list. An answer with no Etag drops the entry. The error class is the caller's (`error=`), with `status` and `rate_limited` set, and `GhCacheError` when none is passed.
+- **Rate limit hold.** A 403 or 429 that says rate limit starts a hold until `Retry-After`, or the reset time when the remaining count is 0, else 60 seconds (clamped 30 to 3700). While it lasts no gh process starts and the failure is never cached. `allow_stale=True` keeps serving the last good value. The hold is written to `hold.json`, so a restart honours it.
+- **Writes.** `fresh=True` sends no validator, so a decision or the proof of a write never rests on a replayed value.
+- **Disk.** Off until `configure(dir)` or `configure_default()` is called. The default folder is `cache/gh-cache` under `OPSCENTER_ROOT`, `GH_CACHE_DIR` moves it and `off` disables it. One file per entry, mode 0600 in a 0700 folder, written atomically, pruned by age (1 day, 14 days for immutable) and by count (600, 3000), 4 MB per body, 48 MB of text per kind in memory.
+- **The binary.** `GH_CACHE_GH_BIN`, else `GH_BIN` (the one `ghview.py` reads), else `gh` on the path.
+- **Shared readers.** `issue_comment_lines`, `pr_file_names` and `pr_commit_shas` are the one reader of each shape. `bind(fn, gh_bin, error)` marks a module's own gh helper so a shared reader called with it reads through the cache and a test that swaps the helper for a fake still gets the fake.
+- **Test kit.** `gh_cache_testkit.py` is a fake `gh api -i` (status line, Etag, Link, 304 on a matching validator, queued outages and rate limits). Assign an instance to `gh_cache._run`. `FakeGh.charged()` counts every answer except a 304. Nothing reaches the code host.
+- **Not covered.** Existing readers (`ghview.py`, the review lanes) still call gh directly. Moving each to the shared readers is a separate change per module.
+
+### 12.120 The shared list filter bar
+
+`app/src/components/FilterBar.tsx` with `app/src/lib/tableFilters.ts` is the one filter bar for a long list. It gives a search box (focus with F, since `/` stays the global search), a dropdown per facet with a live count per value, Show only chips that count what they would leave, removable pills, Clear all and an "N of M" line. A value inside a facet is ORed, facets are ANDed, a facet's counts ignore its own selection, and the state lives in the URL so a filtered view is shareable. The Team run ledger is the first list on it: it shows the newest 20 rows, the "Show all" button lifts the cap, and any active filter lifts it too so a match on an older run is never hidden. A list page declares a `FilterConfig` (facets, chips, `textOf`, noun) and the bar does the rest. With no filter set and 20 rows or fewer, the page draws as before.
