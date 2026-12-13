@@ -117,6 +117,30 @@ class Fold(unittest.TestCase):
         with self.assertRaises(ff.Problem):
             ff.fold_design("## 11. A\n\n### 12.1 x\n\nt\n", [("a.md", "T", "b", "p")])
 
+    def test_a_fragment_already_folded_is_dropped_and_never_written_twice(self):
+        """A stacked pull request can put its parent's fragment back after the parent's fold."""
+        with tempfile.TemporaryDirectory() as root:
+            write(root, "CHANGELOG.md", LOG)
+            write(root, "opscenter/DESIGN.md", DESIGN)
+            write(root, "changelog.d/2026-12-11-newest.md", "newest\n\n- Changed: old.\n")
+            write(root, "changelog.d/2026-12-12-fresh.md", "fresh\n\n- Added: f.\n")
+            write(root, "opscenter/design.d/first.md", "### First\n\nagain\n")
+            done = ff.fold(root, {(2, 5, 0)})
+            self.assertEqual(
+                done,
+                [
+                    "skipped 2026-12-11 newest (already in CHANGELOG.md)",
+                    "skipped design First (already in opscenter/DESIGN.md)",
+                    "v2.6.0 2026-12-12 fresh",
+                ],
+            )
+            log = read(root, "CHANGELOG.md")
+            self.assertEqual(log.count("newest)"), 1)
+            self.assertIn("(v2.6.0, fresh)", log)
+            self.assertEqual(os.listdir(os.path.join(root, "changelog.d")), [])
+            self.assertEqual(read(root, "opscenter/DESIGN.md").count("### 12.1 First"), 1)
+            self.assertNotIn("again", read(root, "opscenter/DESIGN.md"))
+
     def test_a_whole_fold_on_disk_deletes_the_fragments_and_is_stable(self):
         with tempfile.TemporaryDirectory() as root:
             write(root, "CHANGELOG.md", LOG)
