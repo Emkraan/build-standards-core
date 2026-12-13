@@ -1,12 +1,22 @@
 # Changelog
 
-## 2026-12-11 (v2.104.0, backlog curation: workstream matching, group and workstream commands, pending and duplicate candidates)
+## 2026-12-11 (v2.121.0, backlog curation: workstream matching, group and workstream commands, pending and duplicate candidates)
 
 - Added: `server/modules/eng_curate.py` scores a new finding against each open workstream as a whole (its text plus its members' titles and body starts, floor 0.19, lead 1.25, shared references capped at 0.05) when no single entry matches. `add` appends to a clear winner of the same kind and bucket and the scheduled `run` folds into it, both undoable as before.
 - Added: the commands `workstream` (write a workstream that lists and folds at least two members), `group` (fold into an existing one), `pending` (open single entries with workstream and sibling hints, a shortlist of up to 25 duplicate pairs, workstreams over 15 members and a wake verdict, writes nothing) and `mark` (record what the session has seen). `similar` also names a matching workstream. A bad member answers a JSON error and exit 2.
 - Added: `run` stores the open count per bucket and `summary` returns it as `counts`.
 - Added: 27 tests in `server/modules/eng_curate_test.py` (workstream document, routing, no routing on shared references alone, never across buckets, group and workstream refusals, the wake rules, hints, duplicate pairs, oversized workstreams), 47 pass with `eng_backlog_test.py`. Not checked: the page, a live backlog.
 - Adoption risk: low. A consumer with no workstream entry sees no change, and nothing new is applied without a command except the fold of a clear workstream match, which the scheduled pass already did for single entries. The page hints and the wake gate are separate pull requests.
+## 2026-12-12 (v2.104.0, changelog versions: a stacked pull request is held only to the tags its branch can reach)
+
+- Changed: `checks/check-changelog-versions.py` listed every release tag for every pull request. A pull request into a branch other than `main` (a stacked one) was then failed with "is a tag with no heading" for each tag cut on `main` after the stack was built, and with "has a heading but no tag" for its own number once `main` moved past it, although its `CHANGELOG.md` could not hold those tags. A pull request into a branch other than `main` is now held only to the tags that branch can reach (`git tag --merged HEAD`). A pull request into `main` and the merge queue see every tag, as before, so a number another change took is still caught before the merge, and a stacked pull request is checked against every tag when it is retargeted to `main`.
+- Added: 2 tests in `tests/test_changelog_versions.py` for the tag scope.
+- Adoption risk: low. Nothing changes for a pull request into `main`; the check is only more permissive for a stacked pull request, and the merge queue still enforces the numbers.
+## 2026-12-11 (v2.103.0, lan login: a trusted device is written back at most hourly)
+
+- Changed: `LanLogin._valid` rewrote the whole state file on every request from a trusted device, to slide its 180 days. It now writes only when the last recorded use is an hour old or more, so a page of requests is not a page of file writes. The device still slides and the signed in answer is the same.
+- Added: 1 test in `server/modules/lan_login_test.py` (twenty requests in a minute change no byte of the state file, one after an hour does).
+- Adoption risk: low. The recorded last use and expiry can lag by up to an hour, which no screen needs more exactly than that.
 ## 2026-12-11 (v2.91.0, workflow-lint: a global npm tool at an exact version is allowed)
 
 - Changed: `core-ci.py workflow-lint` flagged every `npm install`, including `npm install -g <tool>@<exact version>`, which installs a pinned command line tool and not a project's dependencies, so there is no lockfile for `npm ci` to use. A global install at an exact `X.Y.Z` version now passes; a global install without one, a range, or a local `npm install` still fails.
