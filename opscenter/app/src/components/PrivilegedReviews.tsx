@@ -296,6 +296,8 @@ export function PrivNeedItem({ it, now }: { it: PrivItem; now: number }) {
   const locked = it.phase === 'in_flight'
   const failed = it.status === 'blocked_failed_apply' ? it.failed_apply : null
   const dep = it.phase === 'waiting_dep' ? it.deps : undefined
+  // Main changed the code this plan reads after the run started, so only Reject is offered.
+  const stale = (it.brief?.superseded?.length ?? 0) > 0
   const { data } = usePlatformReviews()
   const firstFor = dep ? [] : unblocks(data?.deps, it.pr?.number ?? null)
   // The raw run data. Under a brief it sits in the collapsed Details, the brief explains it.
@@ -371,11 +373,15 @@ export function PrivNeedItem({ it, now }: { it: PrivItem; now: number }) {
               recommend {it.assessment.recommendation.action}
             </Tag>
           )}
-          {(it.brief?.wait_for || []).map((w) => (
-            <Tag key={w.number} tone="alert">
-              wait for #{w.number}
-            </Tag>
-          ))}
+          {stale ? (
+            <Tag tone="alert">superseded by {it.brief?.superseded?.[0]?.short}</Tag>
+          ) : (
+            (it.brief?.wait_for || []).map((w) => (
+              <Tag key={w.number} tone="alert">
+                wait for #{w.number}
+              </Tag>
+            ))
+          )}
           <Tag tone={a.old ? 'alert' : 'neutral'}>waiting on you {a.text}</Tag>
         </>
       }
@@ -435,12 +441,12 @@ export function PrivNeedItem({ it, now }: { it: PrivItem; now: number }) {
           ) : (
             <>
               {/* Approve only renders when the server would take it: assessed and on main. */}
-              {!it.unexpected && it.assessment && (
+              {!it.unexpected && it.assessment && !stale && (
                 <Button size="sm" variant={dep ? 'secondary' : 'primary'} loading={busy} onClick={() => setAsk('approve')}>
                   {busy ? 'Working...' : dep ? 'Approve anyway' : 'Approve'}
                 </Button>
               )}
-              {!dep && (
+              {(!dep || stale) && (
                 <Button size="sm" variant="danger" disabled={busy} onClick={() => setAsk('reject')}>
                   Reject
                 </Button>
