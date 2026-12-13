@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-11 (v2.111.0, opscenter: plan review flags, wrap up steps and the stuck plans badge)
+## 2026-12-11 (v2.145.0, opscenter: plan review flags, wrap up steps and the stuck plans badge)
 
 - Added: each live active tracker in `GET /api/plans` carries `review` (`closed_out`, `open_steps`, `quiet_days`, `wrap_up`, `stuck`, `waiting`) and a tracker with only documentation and ticket close steps left carries `wrap_steps`. The ticket close pattern follows the configured project keys.
 - Added: `PLANS_GATE_STATE`, an optional state file where a consumer's reconcile job records how many times it handed a tracker to an agent. A tracker handed over twice and still flagged is Stuck when also stale (behind, a placeholder, or not written for 2 days) and Waiting when written recently, because its open steps wait on an outside event. With no file, or a missing or unreadable one, both are null.
@@ -8,6 +8,11 @@
 - Added: 15 tests in `server/modules/plans_test.py` (the flags, the null state, a missing and an unreadable file, Stuck, Waiting and the turn between them, Behind, a placeholder, wrap up with and without a real step, another project key) and 2 assertions in `server/modules/badges_test.py`.
 - Docs: DESIGN 12 plans paragraph, `plans/plan-page.md` and `SETTINGS.md`.
 - Adoption risk: low. Two new keys on an existing payload and one optional setting. A consumer that reads neither sees no change.
+## 2026-12-12 (v2.104.0, changelog versions: a stacked pull request is held only to the tags its branch can reach)
+
+- Changed: `checks/check-changelog-versions.py` listed every release tag for every pull request. A pull request into a branch other than `main` (a stacked one) was then failed with "is a tag with no heading" for each tag cut on `main` after the stack was built, and with "has a heading but no tag" for its own number once `main` moved past it, although its `CHANGELOG.md` could not hold those tags. A pull request into a branch other than `main` is now held only to the tags that branch can reach (`git tag --merged HEAD`). A pull request into `main` and the merge queue see every tag, as before, so a number another change took is still caught before the merge, and a stacked pull request is checked against every tag when it is retargeted to `main`.
+- Added: 2 tests in `tests/test_changelog_versions.py` for the tag scope.
+- Adoption risk: low. Nothing changes for a pull request into `main`; the check is only more permissive for a stacked pull request, and the merge queue still enforces the numbers.
 ## 2026-12-11 (v2.103.0, lan login: a trusted device is written back at most hourly)
 
 - Changed: `LanLogin._valid` rewrote the whole state file on every request from a trusted device, to slide its 180 days. It now writes only when the last recorded use is an hour old or more, so a page of requests is not a page of file writes. The device still slides and the signed in answer is the same.
