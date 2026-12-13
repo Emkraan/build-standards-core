@@ -199,6 +199,17 @@ export function Reasons({ items, tone = 'alert' }: { items: ReactNode[]; tone?: 
   )
 }
 
+/** One quiet line for a list with nothing in it. It replaces the large empty state when the page has other sections that
+    carry content. It reads as all clear, so use it only where an empty list really means nothing is waiting. */
+export function QuietLine({ children }: { children: ReactNode }) {
+  return (
+    <p className="rh-quiet" role="status">
+      <StatusDot tone="success" pulse={false} label="All clear" />
+      <span>{children}</span>
+    </p>
+  )
+}
+
 export function LoadingCard({ label }: { label: string }) {
   return (
     <Card>

@@ -103,6 +103,7 @@ a.srch-meta-link {
   color: var(--text-tertiary);
   margin-top: 2px;
   font-family: var(--font-mono);
+  overflow-wrap: anywhere;
 }
 .srch-hit mark,
 .srch-pre mark {

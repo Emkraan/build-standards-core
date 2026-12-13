@@ -1,0 +1,36 @@
+/* The ds layer: the hub accent table, the one piece of the hub page styling the kit leaves to the app.
+   The kit (styles/kit.css, the hp- classes) draws the header, tabs, section, panel, row, stat tile, empty note, status pill and
+   filter menu, and reads --hub, --hub-soft, --hub-line and --hub-ink from the nearest data-hub. This file says which colour each
+   hub key is. Colour comes only from tokens: the categorical hue tokens, so it follows light and dark with the tokens and holds
+   contrast in both. Accent is identity, never state: red, amber and green stay state tones, and no hub is a pure state hue. */
+[data-hub='action'] {
+  --hub: rgb(var(--accent-rgb));
+}
+[data-hub='work'] {
+  --hub: rgb(var(--hue-blue));
+}
+[data-hub='reviews'] {
+  --hub: rgb(var(--hue-teal));
+}
+[data-hub='platform'] {
+  --hub: rgb(var(--hue-violet));
+}
+[data-hub='debt'],
+[data-hub='search'] {
+  --hub: rgb(var(--hue-ink));
+}
+[data-hub='people'] {
+  --hub: color-mix(in srgb, rgb(var(--hue-red)) 40%, rgb(var(--hue-violet)) 60%);
+}
+[data-hub='team'] {
+  --hub: color-mix(in srgb, rgb(var(--hue-blue)) 55%, rgb(var(--hue-teal)) 45%);
+}
+[data-hub='plans'] {
+  --hub: color-mix(in srgb, rgb(var(--hue-violet)) 65%, rgb(var(--hue-blue)) 35%);
+}
+[data-hub='knowledge'] {
+  --hub: color-mix(in srgb, rgb(var(--hue-teal)) 65%, rgb(var(--hue-violet)) 35%);
+}
+[data-hub='links'] {
+  --hub: rgb(var(--hue-yellow));
+}

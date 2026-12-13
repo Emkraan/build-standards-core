@@ -111,6 +111,19 @@ def _eng_tackle(mod):
     return h
 
 
+def _plan_follow_up(mod):
+    import runtime_slot as rt
+
+    def h(req):
+        rt._need()
+        p = req.payload()
+        item = mod.follow_up_item(str(p.get("slug") or ""))
+        fp = item["refs"][0]
+        return dict(rt.start(fp, "item", item["title"], item, str(p.get("context") or "")), fp=fp)
+
+    return h
+
+
 def _plan_collision(m, call):
     """Run a plans write. A taken name answers 409 with both copies, so the page offers Replace or Keep both."""
     try:
@@ -467,6 +480,7 @@ def _table():
             lambda m: lambda r: _decorate_repos(m.get(force=_fresh(r))),
         ),
         (P, "/api/repo-reviews/rerun", "repo_reviews", "rerun", None),
+        (P, "/api/repo-reviews/approve", "repo_reviews", "approve", None),
         # privileged deployments (server/modules/privileged_reviews.py; the estate values are review_config.py)
         (G, "/api/privileged-reviews", "privileged_reviews", "get", None),
         (
@@ -510,6 +524,7 @@ def _table():
         ),
         # plans (server/modules/plans.py)
         (G, "/api/plans", "plans", "items", None),
+        (P, "/api/plans/follow-up", "plans", "follow_up_item", lambda m: _plan_follow_up(m)),
         (G, "/api/plans/file", "plans", "read", lambda m: lambda r: m.read(r.arg("path"))),
         (
             P,
@@ -635,6 +650,7 @@ def _table():
             "decide",
             lambda m: lambda r: m.decide(_payload(r), "request-changes"),
         ),
+        (P, "/api/platform-reviews/mark-ready", "platform_reviews", "mark_ready", None),
         (P, "/api/platform-reviews/window-override", "platform_reviews", "window_override", None),
         (P, "/api/platform-reviews/resolve-thread", "platform_reviews", "resolve_thread", None),
         (P, "/api/platform-reviews/triage", "platform_reviews", "triage", None),

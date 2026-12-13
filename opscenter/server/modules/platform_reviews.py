@@ -489,7 +489,9 @@ def _hold(item):
     if af and af.get("session") and h.get("kind") != "problem":
         # A live session is working the PR (a delegated fix, a Discuss session): whatever the hold
         # reads now can change under it, so the card says who is on it and locks its buttons.
-        return dict(h, autofix=af, next=af["text"])
+        locked = dict(h, autofix=af, next=af["text"])
+        locked.pop("can_mark_ready", None)
+        return locked
     if af and af.get("state") == "waiting_on" and h.get("kind") in ("problem", "policy"):
         # what blocks it are the open PRs it waits on, which carry their own holds. A
         # plan-destroy sign-off here would delete their live objects, so no Approve and merge.
@@ -631,11 +633,25 @@ def _hold_base(item):
             "summary": "The model-bump lane owns this PR and merges it once it is green.",
         }
     if item.get("draft"):
-        return _draft_view(am)
+        view = _draft_view(am)
+        if view.get("parked") in ("nogate", "gate"):
+            # The server decides when the button shows: an open draft of the owner's, parked.
+            view["can_mark_ready"] = True
+            view["ready_says"] = _ready_says_for(item["pr"], item["head_sha"])
+        return view
     if not am:
         return {
             "kind": "waiting",
             "summary": "The auto-merge lane has not checked this head yet. It runs every 3 minutes.",
+        }
+    if am.get("status") == "held" and (am.get("reason") or "").startswith("draft"):
+        # The lane's note is from before the click, and it re-reads the PR within 3 minutes. Until then the card says
+        # what happens next, never the reason the click just removed.
+        return {
+            "kind": "waiting",
+            "marked_ready": True,
+            "summary": MARKED_READY_TEXT,
+            "next": MARKED_READY_NEXT,
         }
     st, why = am.get("status"), am.get("reason") or ""
     if st in ("ready", "would_merge"):
@@ -1116,6 +1132,19 @@ def _own_note(rec, head):
     }
 
 
+def _live_badge(live):
+    """The lane's live verdict for a merged PR, trimmed for the Recently shipped table. None when the lane has no verdict
+    yet or the PR changes nothing the consumer tracks."""
+    if not isinstance(live, dict) or live.get("state") not in ("live", "not_yet", "unchecked"):
+        return None
+    return {
+        "state": live["state"],
+        "apps": [str(a) for a in (live.get("apps") or [])][:8],
+        "checked_at": live.get("checked_at"),
+        "detail": str(live.get("detail") or "")[:300],
+    }
+
+
 def _own_shipped(now):
     out = []
     for n, r in (_load(OWN_STATE, {}).get("prs") or {}).items():
@@ -1132,6 +1161,7 @@ def _own_shipped(now):
                 "when": r.get("merged_at"),
                 "merged_at": r.get("merged_at"),
                 "approved_by": "auto-merge",
+                "live": _live_badge(r.get("live")),
             }
         )
     return out
@@ -1505,7 +1535,8 @@ def _build_my_prs(force):
                 "url": p["url"],
                 "head_sha": p["headRefOid"],
                 "branch": p.get("headRefName"),
-                "draft": p.get("isDraft"),
+                "draft": bool(p.get("isDraft"))
+                and not _recently_marked_ready(p["number"], p["headRefOid"]),
                 "created": p.get("createdAt"),
                 "merge_state": p.get("mergeStateStatus"),
                 "mergeable": p.get("mergeable"),
@@ -1667,6 +1698,131 @@ def approve_merge(payload):
                 done.append(f"could not record the runbook deletes: {e}"[:200])
     _drop_my_cache()
     return {"pr": pr, "done": done}
+
+
+MARKED_READY_TEXT = "Marked ready. The lane takes it from here."
+MARKED_READY_NEXT = (
+    "The own-PR lane re-reads it within 3 minutes. The review and the plan checks run on the ready PR, "
+    "and it merges once everything is green."
+)
+# A click that landed is hidden from the draft list for this long, so a code host list that still says draft for a few
+# seconds never flips the card back.
+MARKED_READY_TTL_S = 120
+_MARKED_READY = {}
+_MARK_LOCK = threading.Lock()
+_FILES_CACHE = {}
+
+
+def _recently_marked_ready(pr, head):
+    at = _MARKED_READY.get((pr, head))
+    return bool(at and time.time() - at < MARKED_READY_TTL_S)
+
+
+def _pr_files(pr, head):
+    """Changed paths of one PR head, cached per head (a failed read for 60 seconds). None when they cannot be read."""
+    hit = _FILES_CACHE.get((pr, head))
+    if hit and (hit[0] is not None or time.time() - hit[1] < 60):
+        return hit[0]
+    files = None
+    try:
+        v = _gh(["pr", "view", str(pr), "-R", _repo(), "--json", "files"]) or {}
+        files = [f.get("path") for f in v.get("files") or [] if f.get("path")]
+    except (ReviewError, ValueError, AttributeError):
+        files = None
+    _FILES_CACHE[(pr, head)] = (files, time.time())
+    return files
+
+
+def _ready_says_for(pr, head):
+    """What the Mark ready for review confirm says, from this head's changed files and the roots on main. A failed read of
+    either is said plainly, never treated as nothing to warn about."""
+    try:
+        spec = _platform_roots()
+    except (ReviewError, ValueError, KeyError, TypeError):
+        spec = None
+    files = _pr_files(pr, head)
+    return pr_landing.ready_says(
+        pr_landing.ready_reach(files if spec is not None else None, spec or {})
+    )
+
+
+def _marked_ready_before(pr, head):
+    """True when the decisions log already holds the owner's mark-ready click for this exact head (double click)."""
+    try:
+        with open(DECISIONS) as f:
+            lines = f.readlines()[-400:]
+    except OSError:
+        return False
+    for ln in reversed(lines):
+        try:
+            rec = json.loads(ln)
+        except ValueError:
+            continue
+        if rec.get("decision") == "marked_ready" and rec.get("pr") == pr and rec.get("sha") == head:
+            return True
+    return False
+
+
+def mark_ready(payload):
+    """The owner's click on Mark ready for review for one of the owner's own draft PRs. It runs the same `gh pr ready`
+    the own-PR lane runs when a gate clears and nothing else: no merge, no label, no check bypass. The lane takes the PR
+    from the next pass and merges it only when every check is green. Re-reads live and refuses unless the PR is open,
+    still a draft, the owner's and at the head the card showed. A second click on the same head is a success with no
+    second write and no second audit entry. `dry_run` answers what it would do and writes nothing. The write is read back,
+    and a draft that still reads as a draft fails closed."""
+    _repo()
+    _self()  # the null default: nothing configured is a 501 before anything is read
+    try:
+        pr = int(payload.get("pr"))
+    except (TypeError, ValueError):
+        raise ReviewError("pr required", 400) from None
+    head = payload.get("head_sha") or ""
+    if not re.fullmatch(r"[0-9a-f]{40}", head):
+        raise ReviewError("head_sha required (40 hex)", 400)
+    with _MARK_LOCK:
+        try:
+            live = _verify_head(pr, head)
+        except AlreadyClosed as e:
+            _drop_my_cache()
+            raise ReviewError(
+                f"PR #{pr} is already {'merged' if e.merged else 'closed'}. Nothing to mark.", 409
+            ) from e
+        if (live.get("user") or {}).get("login") != _self():
+            raise ReviewError(
+                f"PR #{pr} is not the owner's. Only the owner's own PRs can be marked ready here.",
+                403,
+            )
+        if not live.get("draft"):
+            if _marked_ready_before(pr, head):
+                _drop_my_cache()
+                return {
+                    "pr": pr,
+                    "done": [f"#{pr} was already marked ready at {head[:8]}"],
+                    "already": True,
+                }
+            raise ReviewError(f"PR #{pr} is not a draft. It is already ready for review.", 409)
+        said = _ready_says_for(pr, head)
+        if payload.get("dry_run"):
+            return {
+                "pr": pr,
+                "dry_run": True,
+                "done": [],
+                "would": f"mark #{pr} ready at {head[:8]}",
+                "says": said,
+            }
+        _gh(["pr", "ready", str(pr), "-R", _repo()], raw=True)
+        after = _gh(["api", f"repos/{_repo()}/pulls/{pr}"])
+        if after.get("draft"):
+            raise ReviewError(
+                f"The code host still shows #{pr} as a draft. Refresh and try again.", 502
+            )
+        _MARKED_READY[(pr, head)] = time.time()
+        _log({"pr": pr, "decision": "marked_ready", "sha": head, "by": _self(), "said": said})
+        _drop_my_cache()
+    return {
+        "pr": pr,
+        "done": [f"marked #{pr} ready for review at {head[:8]}, the lane takes it from here"],
+    }
 
 
 def _drop_my_cache():
