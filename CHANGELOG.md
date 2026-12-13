@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-11 (v2.115.0, owner apply: protections model and pull request prerequisites)
+## 2026-12-11 (v2.133.0, owner apply: protections model and pull request prerequisites)
 
 - Added: `server/modules/owner_protections.py`, the protection model of the owner apply flow without any cloud in it. A provider that has `list_protections`, `lift_protection`, `restore_protection` (and optionally `protection_group`, `liftable_kinds`, `separator`, `restore_tries`, `settle_tries`, `gone_pattern`) now gets the whole lift and restore routine from `owner_roots.py` instead of writing `before_apply` and `after_apply` itself. Only a protection whose scope is a planned delete or a parent of one is lifted. A protection of a kind that is never lifted and covers a delete blocks the apply before any lift. What is about to be lifted is written to a file before the first lift. After the apply, whatever happened, each one is restored with its name, level and notes (retried, and a scope that is gone is reported not retried) and the list is read again to prove nothing differs. A provider with its own `before_apply` and `after_apply` is used as before.
 - Added: pull request prerequisites in `owner_roots.py`. With the provider hooks `open_prs()`, `pr_files(number)` and the attribute `own_author`, `plan-all` also plans, from the PR head in its own worktree and under its own plan file, each open PR that changes an owner root. The card is keyed by root, PR number and head, so a new head is a new card. Another author's PR gets a card that says so and is never planned. Apply (`apply-pr`, or `POST /api/owner-roots/apply` with `pr` and `head`) adds or changes only, and refuses a plan that destroys or replaces, so a PR can never delete from its branch. It records the hold on main's plan of the root, re-plans main so the card shows ahead of main, asks the provider's `ci_rerun(pr, head)` to re-run the PR's failed check, and verifies with a fresh plan of the same head. The head fetched must equal the head planned. A PR that merged, closed or moved on leaves its card gone and its plan file deleted. Without `open_prs` nothing here runs.
@@ -10,6 +10,16 @@
 - Found on a real consumer: a PR's resources applied by hand made main's plan want to delete them, and the lock handling lived in each consumer's provider. Both are now the module's job and the consumer keeps only the cloud calls.
 - Adoption risk: low. Both are opt-in by provider hooks, and a provider that has neither set of hooks behaves exactly as before. A consumer that keeps its own `before_apply` and `after_apply` is unaffected.
 
+## 2026-12-12 (v2.104.0, changelog versions: a stacked pull request is held only to the tags its branch can reach)
+
+- Changed: `checks/check-changelog-versions.py` listed every release tag for every pull request. A pull request into a branch other than `main` (a stacked one) was then failed with "is a tag with no heading" for each tag cut on `main` after the stack was built, and with "has a heading but no tag" for its own number once `main` moved past it, although its `CHANGELOG.md` could not hold those tags. A pull request into a branch other than `main` is now held only to the tags that branch can reach (`git tag --merged HEAD`). A pull request into `main` and the merge queue see every tag, as before, so a number another change took is still caught before the merge, and a stacked pull request is checked against every tag when it is retargeted to `main`.
+- Added: 2 tests in `tests/test_changelog_versions.py` for the tag scope.
+- Adoption risk: low. Nothing changes for a pull request into `main`; the check is only more permissive for a stacked pull request, and the merge queue still enforces the numbers.
+## 2026-12-11 (v2.103.0, lan login: a trusted device is written back at most hourly)
+
+- Changed: `LanLogin._valid` rewrote the whole state file on every request from a trusted device, to slide its 180 days. It now writes only when the last recorded use is an hour old or more, so a page of requests is not a page of file writes. The device still slides and the signed in answer is the same.
+- Added: 1 test in `server/modules/lan_login_test.py` (twenty requests in a minute change no byte of the state file, one after an hour does).
+- Adoption risk: low. The recorded last use and expiry can lag by up to an hour, which no screen needs more exactly than that.
 ## 2026-12-11 (v2.91.0, workflow-lint: a global npm tool at an exact version is allowed)
 
 - Changed: `core-ci.py workflow-lint` flagged every `npm install`, including `npm install -g <tool>@<exact version>`, which installs a pinned command line tool and not a project's dependencies, so there is no lockfile for `npm ci` to use. A global install at an exact `X.Y.Z` version now passes; a global install without one, a range, or a local `npm install` still fails.
@@ -227,28 +237,24 @@ Refs #376. Remaining: none from that issue. The core owner may still choose opti
 - Adoption risk: low. `--smoke-url` and every existing flag behave as before. A consumer whose service location is inside Documents, Desktop or Downloads on macOS now gets exit 2 and must move it or pass `--allow-protected`.
 
 Refs #376. Remaining: items 2, 3 and 9 of that issue.
-
 ## 2026-11-25 (v2.66.0, ops-center: one table of every setting)
 
 - Added: `opscenter/SETTINGS.md`, generated by `opscenter/tools/settings_inventory.py`, lists every environment variable the ops center reads with its default and whether that default sits under the state dir. A unit test fails the build when the table is stale. `opscenter/DESIGN.md` 12.104.
 - Adoption risk: none. Documentation, a generator and its test only. No path or behaviour changes.
 
 Refs #376. Remaining: items 2, 3, 4, 9 and 10 of that issue.
-
 ## 2026-11-25 (v2.65.0, ops-center: column parity test)
 
 - Added: `opscenter/app/tests/tableColumns.test.mjs` checks the headings, their order and the declared widths of eleven spec tables against the page source, and lists three tables that are known to differ from the spec (Scheduled jobs, Changes and the workflow runs table), failing when one of them starts to match. `opscenter/DESIGN.md` 12.105.
 - Adoption risk: none. A test only, no page changes. A consumer that changes one of those tables on purpose edits the list in the same change.
 
 Refs #376. Remaining: items 2, 3, 4 and 9 of that issue.
-
 ## 2026-11-25 (v2.63.0, ops-center: a design for the briefing archive)
 
 - Added: a design section in `opscenter/plans/plan-page.md` for a briefing archive on a data-only page. It proposes one additive key, `links` on a row, leaves the manifest writer to the consumer, and asks the core owner three questions. Nothing is built and no behaviour changes.
 - Adoption risk: none. Documentation only.
 
 Refs #376. Remaining: the build of that item, after the core owner answers.
-
 ## 2026-11-25 (v2.59.0, ops-center: local document links and decisions on a data-only page)
 
 - Added: `OPSCENTER_DOCUMENT_ROOTS` and `GET /api/documents/file` serve a local document read only from the named folders after a path check on every request (inside the root with links followed, no hidden parts, an allowed type, at most 50 MB). A page row can carry `doc` and a plan library entry can carry `path` instead of `url`, and both link to the document. A data-only page can declare row actions, which record a decision in a file beside the manifest. `opscenter/DESIGN.md` 12.106.
@@ -481,7 +487,6 @@ The reference Debt page narrows by Kind, Severity, Goal and Effort. The core had
 - Adoption risk: none.
 
 Refs #326.
-
 ## 2026-11-21 (v2.29.1, ops-center: plans follow the state directory)
 
 A consumer that set only `OPSCENTER_STATE_DIR` got an empty Plans page, because the plans module read `PLANS_DIR` or `~/.opscenter/state/plans` and ignored the state directory the rest of the state follows.
@@ -490,7 +495,6 @@ A consumer that set only `OPSCENTER_STATE_DIR` got an empty Plans page, because 
 - Adoption risk: none for a consumer that set `PLANS_DIR` or kept the default state directory.
 
 Refs #326.
-
 ## 2026-11-21 (v2.29.0, ops-center: pair and manage phone alerts from Platform, Host and access)
 
 The ops center had no screen for pairing a phone or managing alerts, so the console command was the only path.
@@ -522,7 +526,6 @@ The page chrome of the reference ops center: every hub page opens with the accen
 - Adoption risk: a consumer that styled `.oc-alert` or passed an eyebrow sees the kit notice row and no eyebrow.
 
 Refs #327.
-
 ## 2026-11-21 (v2.26.0, ops-center: Work tracking, 1:1s and Team from plain data files)
 
 A consumer with no Jira and no people provider could not turn the Work tracking, 1:1s and Team pages on without writing a driver or a provider.
@@ -550,7 +553,6 @@ The ops center must carry the reference design tokens and the full accent ladder
 - Adoption risk: none, a test only.
 
 Refs #327.
-
 ## 2026-11-21 (v2.25.0, ops-center: a flat rail you can configure, disabled pages that say so, and an empty state that no longer blanks the app)
 
 The rail was a fixed set of four groups, a disabled slot sent the page to the Action Center with no message, and a server with no review configuration blanked the whole app.
@@ -1967,7 +1969,6 @@ The agent runtime restart card server half. Opt in: new `server/modules/runtime_
 The structured ask for PR cards. Opt in: new `lanes/pr_landing.py`.
 
 - What the owner is asked to approve, who asked, what lands at the merge per Terraform root, why it needs the owner, the risks and what the buttons do, all from facts; the apply tier, shared module paths and the gates per applier are data (DESIGN.md 12.42). Tests: 16.
-
 ## 2026-10-29 (v1.83.0, ops center privileged reviews and review config)
 
 The privileged deployments lane server half and the shared review config. Opt in: new `server/modules/privileged_reviews.py` and `review_config.py`.
@@ -2210,7 +2211,6 @@ Third lift of the shell shared packages ([standards/web-shell-packages.md](stand
   or product value is baked in. Peer dependencies: React, `@azure/msal-browser` and the kit.
 - Tests: `kit/tests/app-client/` (162 checks with a fake MSAL client) run in the kit workflow. The kit gains `@azure/msal-browser` as a dev
   dependency, a `paths` entry and a vitest alias so the package, which sits outside the kit folder, resolves the kit's own copies.
-
 ## 2026-10-28 (v1.53.0, ops center pre-push gate)
 
 Seventeenth piece of the ops center lift (opscenter/DESIGN.md section 12.11). Opt in: no rule is added and nothing a consumer runs
@@ -3174,7 +3174,6 @@ consumer report.
   down the position, Space or Enter drops, Escape cancels; every step is announced in a polite live region. The board holds
   no data rules and never reorders itself.
 - Tests in `kit/tests/lane-board.test.tsx`, gallery specimen `lane-board`, docs in `kit/README.md`.
-
 ## 2026-10-24 (v1.10.0, ops center design)
 
 Carried over from the previous core repository (opened 2026-10-23), where the owner made the decisions
@@ -3188,7 +3187,6 @@ recommended.
   kit shell, the slot interfaces with reference adapters for the code host, work tracker and docs home,
   every parameter including the declared exceptions, the deploy contract, automerge, `adopt`, the build
   plan (P1 to P3, then R1 to R9) and each consumer's migration path.
-
 ## 2026-10-24 (v1.9.0, confirm runs its action, D-005)
 
 Approved consumer item D-005 (consumer report on the intake).
@@ -3202,7 +3200,6 @@ Approved consumer item D-005 (consumer report on the intake).
 - Without `action` or `validate` the dialog behaves as before. Tests for the busy run, the failed run and
   retry, validation, and the unchanged default; gallery specimen `confirm-action`; docs in
   `kit/README.md`.
-
 ## 2026-10-24 (v1.8.0, AccountMenu actions, D-004)
 
 Approved consumer item D-004 (consumer report on the intake).
@@ -3215,7 +3212,6 @@ Approved consumer item D-004 (consumer report on the intake).
 - New type `AccountAction`. Defaults unchanged. Tests for the unchanged default, an action with its
   status in an open panel, and a busy action; gallery specimen `account-actions`; docs in
   `kit/README.md`.
-
 ## 2026-10-24 (v1.7.0, search routing, D-003)
 
 Approved consumer item D-003 (consumer report on the intake).
@@ -3227,7 +3223,6 @@ Approved consumer item D-003 (consumer report on the intake).
   app that still mounts its own during a migration. Unset, both behave as before.
 - Tests for the event export and listener, the unchanged default and the routed trigger through the
   feed strip; gallery specimen `search-routing`; docs in `kit/README.md`.
-
 ## 2026-10-24 (v1.6.0, Table phone cards and sticky-head opt-out, D-002)
 
 Approved consumer item D-002 (consumer report on the intake).
@@ -3240,7 +3235,6 @@ Approved consumer item D-002 (consumer report on the intake).
 - Defaults unchanged. Tests for the defaults, the labels and the wrapper attributes; a real-browser
   check in `kit/visual/interactions.visual.ts` that the rows become labelled cards at 390px and a table
   again at 1280px; gallery specimen `phone-cards`; docs in `kit/README.md`.
-
 ## 2026-10-24 (v1.5.0, ThemeToggle system option, D-001)
 
 Approved consumer item D-001 (consumer report on the intake).
@@ -3285,7 +3279,6 @@ Carried over from the previous core repository (item D-011 of a consumer report,
   key); CONSUMING.md and the `core-update.yml` comment (`CORE_TOKEN` only opens the PR on the
   consumer's own repo).
 - Tests: the git fallback (highest semver tag, clone at a ref, one plain message for a missing ref).
-
 ## 2026-10-24 (v1.0.0, core-ci is one job)
 
 BREAKING for every consumer's merge gate. The workflow file changed: copy `core-ci.yml` again, then in
@@ -3365,7 +3358,6 @@ One owner-approved item from the consumer report #117.
 - Tests in `kit/tests/tile-reorder-edge.test.tsx` (end zone drop, already last, hidden tile, highlight reset,
   both axes, right to left, keyboard unchanged, axe). Gallery specimen `tile-edge`. Docs in `kit/README.md`
   and `standards/web-ui.md`.
-
 ## 2026-10-23 (v0.98.0, palette ranking, toolbar and richer rows, #117 K-10)
 
 One owner-approved item from the consumer report #117.
@@ -3416,7 +3408,6 @@ One owner-approved item from the consumer report #117.
 - Defaults are unchanged: a type with no seed behaves exactly as before.
 - New `kit/tests/record-preview-seed.test.tsx` and a gallery specimen `record-preview-seed`. Docs in
   `standards/web-ui.md` and `kit/README.md`.
-
 ## 2026-10-23 (v0.94.0, facts: lazy disclosure, status tones, layout hook)
 
 - `Disclosure` gets opt in `lazy` (#117 K-6): the children mount when the panel opens and unmount on close.
@@ -3429,7 +3420,6 @@ One owner-approved item from the consumer report #117.
   spacing route (#117 K-6). Defaults emit no style attribute, so existing consumers are unchanged.
 - Tests in `kit/tests/markdown-facts.test.tsx`, a gallery specimen in Facts, docs in `standards/web-ui.md`
   and the kit README.
-
 ## 2026-10-23 (v0.93.0, pagination for an unknown total)
 
 - `Pagination` `total` is optional (or null) for a server paged list that cannot say how many rows exist.
@@ -3466,7 +3456,6 @@ One owner-approved design item from the consumer report #117.
   retry state kept for an unmarked error, Enter and validate in both outcomes, no `validate`, empty
   text, `clearOnSelect`, messages, Field description and axe in both text states, arrows wrap).
   Gallery: a card with the state at rest and a live one. Visual baselines are generated in CI.
-
 ## 2026-10-23 (v0.91.0, root rules option in the scope plugin, #117 K-3)
 
 - `scopeModuleCss` takes `root: 'wrapper' | 'document'` (default `wrapper`, today's behaviour). In `document`
@@ -3482,7 +3471,6 @@ One owner-approved design item from the consumer report #117.
 - Tests in `kit/tests/scope-css.test.ts` (both root modes through PostCSS and applied in jsdom with the
   attribute on the document element, the default unchanged, rename cases, option validation). Documented
   in `standards/web-shell.md` section 5 and `kit/README.md`.
-
 ## 2026-10-23 (v0.90.0, manifest extensions in the registry generator, #117 K-2)
 
 - `kit/scripts/build-registry.mjs` takes host manifest keys, opt in. `--allow-keys a,b,x-*` (repeatable,
@@ -3501,7 +3489,6 @@ One owner-approved design item from the consumer report #117.
 - Tests in `kit/tests/build-registry.test.ts` (parsing, key matching, type inference, hook, typecheck of a
   committed generated fixture in `kit/tests/fixtures/registry-host`). Docs in `standards/web-shell.md`
   section 3 and `kit/README.md`.
-
 ## 2026-10-23 (v0.89.0, switch control in the collapsed rail, #117 K-1)
 
 One owner-approved kit item from the shell verification report. Both options are opt in, so every current
@@ -3570,7 +3557,6 @@ One owner-approved design item from the consumer report #115.
   `data-tip` is left alone, and an empty `title` is dropped.
 - Tests in `kit/tests/tooltip-title.test.tsx` (hover, keyboard focus, icon-only name with axe, existing
   label kept, existing `data-tip` kept).
-
 ## 2026-10-23 (v0.84.0, table density, #115 D-007)
 
 One owner-approved design item from the consumer report #115.
@@ -3581,7 +3567,6 @@ One owner-approved design item from the consumer report #115.
   spacing and are not changed.
 - Gallery shows a compact table under the default one. Visual baselines are generated in CI. Tests in
   `kit/tests/table.test.tsx` (the attribute, the default, and rows and roles unchanged).
-
 ## 2026-10-23 (v0.83.0, noreply merges with no account setting)
 
 A consumer could not turn on the GitHub email privacy settings v0.82.0 required: its account also pushes
