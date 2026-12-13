@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-11 (v2.135.0, reviews: a quiet line for an empty Needs me list)
+
+- Added: `QuietLine` in `pages/reviews/parts.tsx` and its `.rh-quiet` style, one line with a still success dot that replaces the large empty state where the page has other sections that carry content.
+- Changed: an empty Needs me list on a repo page and on the team page uses it. The text is unchanged.
+- Not changed: the platform Needs me empty state keeps its explanation of what lands there, and the vendor secrets list keeps the plain empty state, because it also shows when the source could not be read and must not read as all clear.
+- Added: 3 tests in `app/tests/quietLine.test.mjs`, wired into `npm test`.
+- Adoption risk: low. A consumer page that imports `parts` gains an export, nothing is removed.
+## 2026-12-11 (v2.134.0, infrastructure: Run now from the scheduled job dialog)
+
+- Added: the dialog of a scheduled job on Infrastructure has a Run now button. It posts to the existing `POST /api/cron-pulse/<id>/run` through the same helper as the watcher chips on Pull requests, and a toast says started, already running or queued, or why it could not start. A paused job shows the button disabled with the reason.
+- Added: `lib/jobRun.ts`, the pure rule for the button, and 4 tests in `app/tests/jobRun.test.mjs` (wired into `npm test`).
+- Changed: the button is hidden while the cron pulse is not available, so a consumer with no scheduler sees no button that would fail. The server route already accepted any job id, so there is no server change.
+- Adoption risk: low. The dialog gains one button and one shared poll that the Scheduled jobs tab did not have before, the same 20 second poll the Reviews page already runs.
+## 2026-12-11 (v2.133.0, gates: the plans reconcile and sprint close gates cover more stale shapes)
+
+- Added: `plans_reconcile_gate.py` also wakes for a tracker whose tickets are all Closed while it is active, one not written for `PLANS_QUIET_DAYS` (default 7), and one with an open doc step after a doc was published (read from `approve-applied.jsonl`, `GATE_APPLIED` to move it). They come from the tracker fields the Plans API already sends, and a server `review` block wins when one is sent. The wake text lists every reason. A tracker that is only a skeleton or Behind keeps the fingerprint it had.
+- Added: `sprint_close_gate.py` also wakes for a backlog ticket (in no sprint) or a ticket stranded in a future or closed sprint that picked up work, and for a parked ticket whose proof time passed, from `backlog_changed`, `rollover_changed` and `verify_due_new` of the scanner payload. A failing backlog, rollover or verify due pass alerts after two in a row.
+- Changed: a failed scan is retried once after `SPRINT_CLOSE_RETRY_S` seconds (default 20) before it counts, and the alert keeps the tail of stderr.
+- Added: 7 tests in `plans_reconcile_gate_test.py` and 5 in `sprint_close_gate_test.py`. The gates README names the new rules.
+- Not ported here: the change request scan and the proof run start of the sprint gate, which depend on consumer scripts.
+- Adoption risk: low. A scanner that does not send the new payload fields, and a Plans API without ticket status or mtime, behave as before.
 ## 2026-12-11 (v2.132.0, team: the run ledger gets the shared filter bar and a row cap)
 
 - Added: `components/FilterBar.tsx` and `lib/tableFilters.ts`, a list filter bar with search (F), facet dropdowns with live counts, Show only chips, removable pills, Clear all and an N of M line. OR inside a facet, AND across facets, the state in the URL.
