@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-13 (v2.177.0, tests: the pre-push tests run from preflight.sh, the one entry point)
+
+- Changed: `scripts/preflight.sh` now runs `scripts/test-local.sh --pre-push` from its `extra_checks` after the lint, and `checks/hooks/pre-push` only calls the preflight. A person running `scripts/preflight.sh` and the hook get the same gate.
+- Adoption risk: low. The hook runs the same lint and the same tests as before, in the same order.
 ## 2026-12-13 (v2.176.0, tests: the pre-push hook runs the tests CI runs)
 
 - Changed: the pre-push hook now runs `scripts/test-local.sh --pre-push` after the lint. It runs the Python suite as one job per test module, several at a time (about two minutes for all 203 modules, against nine minutes in one process), and the app typecheck and unit tests, each only when the diff against `origin/main` touches it. A diff of only text, change fragments and app files skips the Python suite; one with no app, kit or token change skips the app.
