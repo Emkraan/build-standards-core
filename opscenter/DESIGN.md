@@ -1312,7 +1312,7 @@ Plug-ins, each a python file named by an environment variable, each optional (ab
 
 The bundle step writes to `OPSCENTER_BUNDLE_OUT` (default `<state>/public-data`), copies the datasets named in
 `OPSCENTER_BUNDLE_DATASETS` through, reads monitor files from `OPSCENTER_MONITORS`, and stamps the refresh time in
-`OPSCENTER_TZ`. The design's direction is live reads with no bundle (2.4); this is the step a consumer still on a bundle runs.
+`OPSCENTER_TZ`. The design's direction is live reads with no bundle (2.4), and this is the step a consumer still on a bundle runs. The schedule, freeze sync and lock settings are in 12.117.
 
 Differences from the running code, marked honestly: the running collector had Teams, Slack, Jira and a named owner in
 its adapters. They are generic here (`chat_feeds`, `tracker`, `owner_name`), so the source ids are `chat.*`, `tracker.assigned`
@@ -1650,7 +1650,7 @@ the app already calls). Nothing is decided automatically.
 
 ### 12.40 Plan context
 
-`server/modules/tf_context.py` gives the approval brief (12.45) the facts it cannot get from the plan alone. Open PRs that touch the same root: the open PR list of `plan_repo` (review_config 12.28) is read in a background thread (single flight, refreshed after 120 seconds, unknown after 900, never reported as no overlap when it could not be read) and each PR's changed files are matched to a root's directory, its tier vars file and the local modules it calls, all read from origin/main of the local clone (`TF_CONTEXT_REPO`, spec path `TF_CONTEXT_SPEC`, default `.github/terraform-roots.json`, schema in 12.34); applying from main while such a PR is open undoes or pre-empts it. The plan text is parsed into resources (address, action, attributes, ids added or removed) with one plain sentence per resource, and the .tf files that declare a plan's resources tie a privileged run to the roots it really changes. Principal ids are resolved to names only through the consumer's provider (`TF_CONTEXT_PROVIDER=path/to/file.py:ClassName` with an optional `resolve_principal(id) -> {name, kind}`): the old module ran a cloud CLI session of the owner for this, which core does not, so with no provider names are unknown and the brief says so. A page GET never waits on the code host or the provider.
+`server/modules/tf_context.py` gives the approval brief (12.45) the facts it cannot get from the plan alone. Open PRs that touch the same root: the open PR list of `plan_repo` (review_config 12.28) is read in a background thread (single flight, refreshed after 120 seconds, unknown after 900, never reported as no overlap when it could not be read) and each PR's changed files are matched to a root's directory, its tier vars file and the local modules it calls, all read from origin/main of the local clone (`TF_CONTEXT_REPO`, spec path `TF_CONTEXT_SPEC`, default `.github/terraform-roots.json`, schema in 12.34). Applying from main while such a PR is open undoes or pre-empts it. The plan text is parsed into resources (address, action, attributes, ids added or removed) with one plain sentence per resource, and the .tf files that declare a plan's resources tie a privileged run to the roots it really changes. Principal ids are resolved to names only through the consumer's provider (`TF_CONTEXT_PROVIDER=path/to/file.py:ClassName` with an optional `resolve_principal(id) -> {name, kind}`): the old module ran a cloud CLI session of the owner for this, which core does not, so with no provider names are unknown and the brief says so. A page GET never waits on the code host or the provider. Two more facts feed the cards. `main_changes_since(sha, files)` lists the commits main took after a run's commit that touch given files (the card then says the plan is stale), and `files_defining(resources, ref)` can read the declaring files at that commit instead of main. A role assignment written by role id shows its name through the optional `TF_CONTEXT_ROLE_NAMES` file (a JSON object of role id to name, null default shows a short id), and each access row keeps `role_raw`, the plan's own name, which every rule reads, so a display name never widens what an auto-approve rule accepts.
 
 ### 12.44 Label hold explainer
 
@@ -1666,7 +1666,7 @@ the app already calls). Nothing is decided automatically.
 
 ### 12.43 Card brief
 
-`server/modules/card_brief.py` gives the cards that are not pull requests (lanes `owner` for an owner apply, `priv` for a privileged deployment paused at an environment, `release` for a runbook delete release held by a destroy guard) what a PR card has: the three paragraphs of the approval brief (12.41, which owns the store, the queue, validation and the model call), an ask line, who asked and who applies it, a table of every access grant the plan adds or removes (identity, role, what the role allows, where), a table of the other changes, why this needs the owner and the exact effect of the click. Every Terraform apply card checks the open PRs that change the same root (tf_context, 12.40): when one exists the card says plainly, from code and never from the model, that applying now would undo or pre-empt it and recommends waiting, and a model brief that fails to name every overlapping PR is rejected. The model gate holds until the overlap check is current. The auto-approve rule is described card by card: it clears a run only when every change is inert, and when it does not, the sentence names why. What is the consumer's is data in `CARD_BRIEF_DATA` (default `<state>/card-brief-data.json`, every key optional, none assumes an estate): `admin` (the account that applies owner roots), `root_why` and `root_why_default` (why no pipeline may apply a root), `env_why` (why only the owner approves an environment), `tier_plain`, `auto_rule`, `image_gate_envs` and `release_envs` (environments whose run continues an image build gate or ships a pending release rather than applying a plan), `release_target` and `release_workflow` (what a runbook release deletes from and the workflow that runs it), and `host_group_roles`, `host_resource_groups`, `host_vm_prefix` (the sign-in grants to a group on pool hosts the auto-approve rule counts as inert; none configured means it never does). Pool roll evidence is an optional module `avd_pool` (`is_roll(workflow)`, `evidence(resources, pool_roll, blocking)`): without it no card is a pool roll, and the lane keeps its `avd-pool-roll` block kind for the app. The owner is `owner` in review_config (12.28): a login equal to it reads as You. Display names of logins come from the code host through the approval brief's runner and a 24 hour cache. Nothing here reads a credential.
+`server/modules/card_brief.py` gives the cards that are not pull requests (lanes `owner` for an owner apply, `priv` for a privileged deployment paused at an environment, `release` for a runbook delete release held by a destroy guard) what a PR card has: the three paragraphs of the approval brief (12.41, which owns the store, the queue, validation and the model call), an ask line, who asked and who applies it, a table of every access grant the plan adds or removes (identity, role, what the role allows, where), a table of the other changes, why this needs the owner and the exact effect of the click. Every Terraform apply card checks the open PRs that change the same root (tf_context, 12.40): when one exists the card says plainly, from code and never from the model, that applying now would undo or pre-empt it and recommends waiting, and a model brief that fails to name every overlapping PR is rejected. The model gate holds until the overlap check is current. The auto-approve rule is described card by card: it clears a run only when every change is inert, and when it does not, the sentence names why. What is the consumer's is data in `CARD_BRIEF_DATA` (default `<state>/card-brief-data.json`, every key optional, none assumes an estate): `admin` (the account that applies owner roots), `root_why` and `root_why_default` (why no pipeline may apply a root), `env_why` (why only the owner approves an environment), `tier_plain`, `auto_rule`, `image_gate_envs` and `release_envs` (environments whose run continues an image build gate or ships a pending release rather than applying a plan), `release_target` and `release_workflow` (what a runbook release deletes from and the workflow that runs it), and `host_group_roles`, `host_resource_groups`, `host_vm_prefix` (the sign-in grants to a group on pool hosts the auto-approve rule counts as inert. None configured means it never does). Pool roll evidence is an optional module `avd_pool` (`is_roll(workflow)`, `evidence(resources, pool_roll, blocking)`): without it no card is a pool roll, and the lane keeps its `avd-pool-roll` block kind for the app. The owner is `owner` in review_config (12.28): a login equal to it reads as You. Display names of logins come from the code host through the approval brief's runner and a 24 hour cache. Nothing here reads a credential. A privileged card on main whose run started from an older commit is checked with `superseded(s)`: when main took later commits that change a file declaring a resource the plan touches (`files_defining` at the run's commit, then `main_changes_since`), the brief carries `superseded` (up to 5 commits), the warning says to reject because approving applies the older code, `wait_for` is not computed, the auto-approve rule never clears it, and the card shows a `superseded by <sha>` tag with Approve hidden and Reject offered. When git cannot tell, or main has not moved, the card is unchanged.
 
 ### 12.31 Other repo reviews
 
@@ -1850,7 +1850,7 @@ record of where each is in core, checked against the code in v2.22.0.
 
 Two items are layout choices and not defects, 1 and 2. Two things are left out of core on purpose. A Stop action on a
 running build is a side effect with no existing route and needs its own design under `standards/automation-safety.md`.
-`POST /api/automation/approve` is a consumer contract about what approving an automation table row means.
+`POST /api/automation/approve` is a consumer contract about what approving an automation table row means: the route is in the core since 12.115, and what a row's Approve does stays the consumer's handler.
 
 ### 12.68 The active builds feed (provider slot, read only)
 
@@ -2079,6 +2079,9 @@ the Links status line already matched. Shell values were measured in a real brow
 background, items 41 by 38 at 14px and weight 600, version pill 25 by 18 at 9px, hub strip padding 12px 24px 0, presenter 56px, header 54px, search
 button 32px: all equal to the spec, and the rail pin, the glider and the version pill are kit parts already in the shell, so no shell code changed. The
 ent-chip ("Enterprise on, n h n min left") needs the end time of an Enterprise window, which the core does not serve, so it is not drawn.
+
+The Routing tab pages its two long lists (inputs considered, items routed away) 25 rows at a time with a "Show n more" button (`lib/routingPage.ts`, tested in `tests/routingPage.test.mjs`), and the page resets to the first 25 when the view changes. A "what happened" cell shows a short outcome pill and the reason as wrapping text beside it, so a long reason never squeezes the Input column.
+The Completed log shows its newest 7 day groups first and a "Show older days, n more" button adds 7 more (`lib/dayCap.ts`, tested in `tests/dayCap.test.mjs`). Switching between Completed and Dismissed resets the cap, and a filter shows every match so a hit on an older day is never hidden.
 
 ### 12.83 Team stat rows (issue 327, parity spec section 5.7)
 
@@ -2391,60 +2394,30 @@ Operator decision, 2026-12-02: build the remaining LAN login in the core, as the
 - **Host list.** With the gate on, a Host is also the host's `.local` name or an IPv4 literal on the server port, plus `OPSCENTER_ALLOWED_HOSTS`. A name that only resolves to the host stays refused. The Origin check uses the same list.
 - **Provider.** `lan_access.LanProvider` has `lan()`, `trusted()`, `signout(id)` and `signout_all()` over the store, for `phone_pairing.register`. Targets come from the constructor or `OPSCENTER_LAN_TARGETS`. The routes keep rule 6 (loopback only, 403 on a forwarding header).
 - **Password.** `python3 server/lan_access.py set-password [user]` reads a hidden prompt, prints nothing secret and signs every device out. Files default to `~/.opscenter/` and are set by `OPSCENTER_LAN_LOGIN_FILE` and `OPSCENTER_LAN_STATE_FILE`.
+- **Lockout.** Five wrong passwords from one address inside five minutes lock it, and a locked address is refused (429) without the password being checked. The strikes are timestamps, so a slip that is older than the window no longer counts. `OPSCENTER_LAN_LOCK_AFTER` and `OPSCENTER_LAN_LOCK_SECONDS` change the two numbers and a bad value keeps the default. At most 1024 addresses are tracked.
 - **Device writes.** A trusted device that is used slides its 180 days forward, but the state file is rewritten at most once an hour for it (`TOUCH_SECONDS`), so a page that makes twenty requests is not twenty file writes. The slide can therefore lag the real last use by up to an hour.
 - **Not here.** The https edge, the certificate authority and the trust page (rules 3 and 4) stay the consumer's, so `OPSCENTER_LAN_HTTPS` is a statement by the consumer that its listener is served over https.
 
-### 12.130 The ds layer: the hub page parts bound to the app (parity item 3)
+### 12.117 Board build hardening (parity item 8)
 
-The kit carries the hub page parts (`kit/src/hubpage`, the `hp-` classes of `kit.css`, ops-center-layout rule 22). The app now binds them in
-`app/src/components/ds/` so a page is built from one set of parts and one header, and a consumer page that was written against the reference
-`ds` layer ports with its imports unchanged. Compared by function with the reference layer before porting: the reference `ds.css` and the kit
-hub page rules are the same rules (93 selectors compared, no difference in a single declaration), the kit parts are the better ones because they
-take the link from the shell context instead of the router and the hub accent from a map, so the core keeps the kit drawing and the app adds only
-what the kit cannot know.
+`engine/board_build.py` gains four guards a consumer that runs the bundle on a timer needed. Each is off or unchanged until configured, so a bundle with none of the settings writes the same files as before.
 
-- **What the app adds.** `PageHeader` reads the hub from the route (`hubForPath`, from the rail list), so the title is the rail label and the chip
-  is the rail icon, then builds the two tab levels from a flat `tabs` list or from `sections` (a hub with sections gets an Overview tab, one tab
-  per section with a count and a live mark, and a segmented row of the open section's items). `RouteTabs` is the second level bound to the address.
-  `lib/hubKey.ts` is the pure table from rail route to hub key, `components/ds/ds.css` is the accent table (`[data-hub='work']` and the rest, built
-  from the categorical hue tokens only, so it follows light and dark and holds contrast in both). The key of the open path is set on `.oc-page`
-  in `App.tsx`, and an extension page or any path no rail entry owns sets none, so the app accent stays.
-- **What stays as it was.** `HubHeader` and `StatRow` (`components/`) are untouched and every existing page keeps drawing with them. The `ds`
-  `StatRow` takes tiles as children (a tile can be a link, a filter button or plain) and draws the kit `hp-stat` tile, so it does not share a class with the
-  shell `ds-stat` row. Page migrations follow in batches and each one replaces a `HubHeader` call with `PageHeader`.
-- **Accent rules.** Accent is identity, never state. It shows in the header chip, the selected level one tab, Section markers, stat tile chips, the
-  focus ring of the page controls and one faint header wash, and nowhere else. Red, amber and green stay state tones, and no hub is a pure state hue
-  (`tests/dsLayer.test.mjs`).
-- **One word added to the kit.** `StatusPill` maps `needs you` to the warning tone, the one reference word the kit lacked.
-- **Not changed.** Tokens (`tokens/`) are the core's. No server, route or setting changes.
+- **Schedule verdicts.** `OPSCENTER_SCHEDULE` is JSON `{tz, days, from, to, slot_min, grace_min, synth_stale_min}`: the zone (default UTC), the weekdays (Monday is 0, default 0 to 4), the hours the collectors run in (`from <= hour < to`, default 0 to 24), the collector interval in minutes (10), the time a read gets to finish (30) and how old the analysis may be inside the window (120). With it set, every monitor row carries `lapsed` and the board carries `synth_stale`. A lapse is a last read older than the newest scheduled moment that is `grace_min` old, less one `slot_min`, so a quiet weekend or night is never a lapse. `synth_stale` is only ever true inside the window. A missing or unreadable stamp is a lapse and is stale (fail closed). The server owns the rule and a page shows the verdict. With the variable unset or unusable (a note is printed) neither key is written.
+- **Freeze sync.** `freeze.json` carries `sync` when a status file exists (`OPSCENTER_FREEZE_SYNC_STATUS`, else `freeze-sync-status.json` beside the freeze file): `{checked_at, last_ok, ok, error, stale}`. `stale` is true when the last run failed or the last good read is older than `OPSCENTER_FREEZE_SYNC_STALE_H` hours (36), or has none. A stopped job or a lapsed sign-in shows on the header instead of a quiet old calendar. With no status file there is no `sync` key. The page that reads it is the consumer's.
+- **Build lock.** One bundler at a time. A second run exits at once (or waits up to `OPSCENTER_BUNDLE_WAIT_S`, 60, with `--wait`) and writes nothing. The lock file is `OPSCENTER_BUNDLE_LOCK`, else `<state>/dashboard/.bundle.lock`. A host with no `fcntl` runs unlocked.
+- **Atomic, quiet writes.** `write_if_changed` writes a temp file and renames it, and writes nothing when the content is the same, so a reader never sees half a file and a file watcher sees no change for an unchanged dataset.
 
-### 12.131 Page migration batch 1: Alerts, Tickets that need my call, Links, Team (parity item 3)
+`freeze_status` and `monitor_health` take the moment as an argument for tests. Not ported: the freeze source links (they name one wiki product), the list of source files for a live state watch and the fixed collector schedule, which is now the setting above.
+### 12.115 The automation approve route (parity item 1)
 
-First batch of pages moved onto the ds layer of 12.130, Alerts and the ticket tab are tabs under a hub header and carry none. Links and Team are whole pages: Links keeps its own filter bar, Team takes the ds `PageHeader`.
+The Action Center card of an automation (`automation_actions.py`, key prefix `auto-`) can carry buttons (`actions`) or one Approve step (`approve`). The app already posted both to `POST /api/automation/approve` (`apiAutomationApprove` in `lib/data.ts`), and the core had no route behind it, so a click answered 404. `server/modules/automation_approve.py` is that route.
 
-- **What moved.** `Card` and `CardHead` became `Section` over `Panel`, the stat rows became `StatRow` with `StatTile` children, the alert kind became a `StatusPill` word, a view switch count became the `Segmented` count badge, and a loading or empty block is the ds `EmptyState` (compact by default, illustrated only with `page`).
-- **Compared by function, then kept or taken.** Taken from the reference: the ticket table as cards on a phone, `disabledReason` on a busy action, the stat tiles as children of one row. Kept from the core: the wording of the page comments. The Routing tab waits for the change that pages its long lists, so the two do not touch the same lines.
-- **Null and on state.** Links and Alerts read the state directory only and was checked against a fixture state tree. The ticket tab needs the tracker slot, its off state (the slot page) was captured and its on state is `not checked: needs the tracker slot on`.
-- **Not changed.** No server, route, setting or data shape.
-
-### 12.132 Page migration batch 2: the Team pages (parity item 3)
-
-Second batch of pages moved onto the ds layer of 12.130, stacked on batch 1 (12.131). The four Team tabs live under the hub header of batch 1 and carry none of their own.
-
-- **What moved.** The same rules as 12.131: `Card` and `CardHead` became `Section` over `Panel`, stat rows became `StatRow` with `StatTile` children, the empty page is the illustrated ds `EmptyState` and an empty block is the compact one. A list tinted by a hue name (strengths green, watch amber, blocked blue) takes the state tone (`success`, `warning`, `info`), so the colour comes from the one table. The label above a block is now its `Section` heading, with the count and the filter box in the head.
-- **Compared by function, then kept or taken.** Taken from the reference: every table falls to cards on a phone, the year tile on Member reviews is one interactive control, the stat tiles are children of one row. Kept from the core: the yearly review editor, its autosave and its steer boxes are unchanged, only the side cards around it moved. The card icons on the stat tiles are dropped, the tile carries the number and the label.
-- **Null and on state.** With the people slot off the Team pages show the slot page, unchanged. With it on, the four routes were checked against a fixture state tree. A yearly review with a saved record is `not checked: needs a yearly review record`.
-- **Not changed.** No server, route, setting or data shape. Search, Backlog and Routing are in their own changes.
-
-### 12.133 Page migration batch 3: Search and the Jira backlog (parity item 3)
-
-Third batch of pages on the ds layer, stacked on batch 2 (12.132). Search is a whole page with its own header, the backlog is a tab under the Work tracking hub header.
-
-- **What moved.** The same rules as 12.131 and 12.132. Search takes the ds `PageHeader`, which finds its hub from the route, and one `Section` over a `Panel` per source. The backlog summary is a `StatRow` of `StatTile` children and its list is one `Section` over a `Panel`.
-- **Compared by function, then kept or taken.** Taken from the reference: the backlog table as cards on a phone, the page empty state for a search that has not started. Kept from the core: the search box, the source filter, the file viewer modal and the add and move flows are unchanged.
-- **Two small fixes found on the way.** A long file path in a hit widened the whole page on a phone, it now wraps. The move button of a backlog card spilled out of the card, its actions now start at the left and wrap.
-- **Null and on state.** Search reads the state directory and was checked empty and with results. The backlog needs the tracker slot, it was checked against a fixture slot and a live tracker is `not checked: needs a tracker system`.
-- **Not changed.** No server, route, setting or data shape. The Routing tab waits for the change that pages its long lists.
+- **Body.** `{key, fp?, kind?, cells?}`. `key` must start with `auto-`. `kind` names a button, no `kind` means the Approve block. `cells` must be a map of text or the answer is 400.
+- **The stored card decides.** The handler reads the card from the store and the client only names it. A closed card, or a button the card does not carry, answers 409 and writes nothing. Run ids and attempts for the built-in buttons come from the stored button, never from the body.
+- **Built in.** `image-rerun` and `image-close` go to `image_watch.act`, which re-reads the live run and refuses a moved or active run with 409. Nothing runs on a timer.
+- **Slot.** Every other kind goes to the optional provider `OPSCENTER_AUTOMATION_PROVIDER` (`path/to/file.py:ClassName`) method `handle(kind, card, button, payload) -> (status, body) | None`. With no provider the route is still there and answers 400 `unsupported approve handler` for a kind it does not know, never a 5xx. `None` from the provider means the same.
+- **Handled.** On a 200 whose body has `resolve` true (and always for a built-in button), the board item named by `fp` is marked handled through the handled store with `via` `automation-approve` and the summary. A failure marks nothing.
+- **Acting rules.** A handler that writes outward owns its dry run and typed confirm (`standards/automation-safety.md`). The route adds the Origin check (it is a POST), the stored card check and the status pass through, and fails closed on an unknown kind.
 
 ### 12.71 Two test rules: wait for transitions, and run a class alone
 
@@ -2465,7 +2438,7 @@ The issue body lists items 1 to 24. A follow-up comment on it adds 25 to 28, and
 | 27 Knowledge | In core | Proposals has the publish mode switch (`components/PublishMode.tsx`). Doc coverage is the registry of what runs, joined with the daily audit, with a tier, a responsible and accountable owner per row (`owner_r` and `owner_a`), gap counts by priority and a filter. Docs drift is report only. History has Page history and Revert to previous version |
 | 28 scope sub-lines | Closed in v2.23.0 | Every core page draws a `HubHeader` with a subtitle, which is its scope line, and the Action Center tab body sits under the Action hub header. v2.21.0 added the line to the four pages that had none. `tests/scopeLines.test.mjs` now reads every page file that draws a header and fails by name when one has no subtitle or a literal line is too short or holds a semicolon or an em dash |
 
-The Stop action and `POST /api/automation/approve` stay out of the core for the reasons in 12.68 and 12.67.
+The Stop action stays out of the core for the reasons in 12.68 and 12.67. `POST /api/automation/approve` is in the core as the route only (12.115), with no handler of its own beyond the two image build buttons.
 
 ### 12.66 The sprint trend and the closed sprint view
 
