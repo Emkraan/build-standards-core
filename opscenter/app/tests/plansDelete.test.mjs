@@ -49,6 +49,7 @@ function fakeBackend(state) {
   const json = (res, code, body) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body))
   return (req, res, path) => {
     if (!path.startsWith('/api/')) return false
+    if (path === '/api/tackle' && req.method === 'GET') return json(res, 200, { sessions: state.sessions || {}, runtime: { configured: !state.noRuntime } }), true
     if (path === '/api/plans' && req.method === 'GET') return json(res, 200, plansPayload(state)), true
     if (req.method === 'POST' && path.startsWith('/api/plans/')) {
       let body = ''
@@ -102,6 +103,11 @@ function fakeBackend(state) {
             state.live = state.live.filter((l) => l.slug !== slug).concat([project(`projects/${slug}`, mine.title)])
           }
           return json(res, 200, { moved: true, from: b.path, to: `projects/${slug}`, replaces: b.on_conflict === 'replace' && taken ? `projects/${slug}` : '' })
+        }
+        if (path === '/api/plans/follow-up') {
+          if (state.noRuntime) return json(res, 501, { error: 'no runtime configured' })
+          state.sessions = { [`plan-${b.slug}`]: { title: 'Follow up', state: 'running', live: true, session_id: `s-${b.slug}`, started: '2026-12-11T10:00:00Z', session: `s-${b.slug}`, pid: 1, log: '' } }
+          return json(res, 200, { fp: `plan-${b.slug}`, ...state.sessions[`plan-${b.slug}`] })
         }
         return json(res, 404, { error: 'not in fixture' })
       })
@@ -282,5 +288,20 @@ test('review pills, the wrap up strip, the document cap and the long summary sho
     assert.ok(await s.evaluate(`!!document.querySelector('.pl-summary[data-clamped]')`), 'the long summary is clamped')
     await clickIn(s, '/^Show more$/')
     await s.waitFor(`!document.querySelector('.pl-summary[data-clamped]')`, 'the summary opening')
+  })
+})
+
+test('Follow up starts a session for the tracker and the card then offers Open session, and with no runtime it says so', { skip, timeout: 60000 }, async () => {
+  const state = fresh()
+  state.noRuntime = true
+  await withApp(state, async (s) => {
+    await cardsReady(s)
+    await clickIn(s, '/^Follow up$/')
+    await s.waitFor(`(document.body?.innerText || '').includes('no runtime configured')`, 'the no runtime message')
+    assert.equal(state.posted.at(-1).api, '/api/plans/follow-up')
+    state.noRuntime = false
+    await clickIn(s, '/^Follow up$/')
+    await s.waitFor(`[...document.querySelectorAll('a')].some((a) => a.textContent.trim() === 'Open session')`, 'the Open session link')
+    assert.equal(state.posted.at(-1).slug, 'shared-build')
   })
 })
