@@ -2080,6 +2080,7 @@ background, items 41 by 38 at 14px and weight 600, version pill 25 by 18 at 9px,
 button 32px: all equal to the spec, and the rail pin, the glider and the version pill are kit parts already in the shell, so no shell code changed. The
 ent-chip ("Enterprise on, n h n min left") needs the end time of an Enterprise window, which the core does not serve, so it is not drawn.
 
+The Routing tab pages its two long lists (inputs considered, items routed away) 25 rows at a time with a "Show n more" button (`lib/routingPage.ts`, tested in `tests/routingPage.test.mjs`), and the page resets to the first 25 when the view changes. A "what happened" cell shows a short outcome pill and the reason as wrapping text beside it, so a long reason never squeezes the Input column.
 The Completed log shows its newest 7 day groups first and a "Show older days, n more" button adds 7 more (`lib/dayCap.ts`, tested in `tests/dayCap.test.mjs`). Switching between Completed and Dismissed resets the cap, and a filter shows every match so a hit on an older day is never hidden.
 
 ### 12.83 Team stat rows (issue 327, parity spec section 5.7)

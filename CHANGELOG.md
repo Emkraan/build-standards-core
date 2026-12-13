@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-11 (v2.124.0, action center: the Routing tab pages its long lists)
+
+- Changed: the Routing tab shows 25 rows of the considered and routed away lists, and a "Show n more (m left)" button adds 25 per click. The first page returns when the view changes.
+- Changed: the "what happened" cell shows a short outcome pill and the reason as wrapping text, so a long reason no longer squeezes the Input column.
+- Added: `lib/routingPage.ts` with `capRows`, `moreLabel` and `splitFate`, and 4 node tests in `tests/routingPage.test.mjs`. `tsc` passes.
+- Adoption risk: low. A list of 25 rows or fewer looks the same as before.
 ## 2026-12-11 (v2.123.0, action center: the Completed log shows a week of days at a time)
 
 - Changed: the Completed tab shows the newest 7 day groups, and a "Show older days, n more" button adds 7 more per click. Months of history no longer render at once.
