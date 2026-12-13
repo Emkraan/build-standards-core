@@ -346,5 +346,120 @@ class LockHooks(Base):
         self.assertEqual(o._plan_deletes(show), ["/r/1/locks/keep", "/r/2"])
 
 
+class ProtectionApply(Base):
+    """The apply around the shared protection model: a provider with only the list, lift and restore calls."""
+
+    def setUp(self):
+        super().setUp()
+        self.plan = self.dir / "p.tfplan"
+        self.plan.write_bytes(b"x")
+        self.live = {
+            "a": {
+                "id": "a",
+                "name": "lock-a",
+                "level": "CanNotDelete",
+                "notes": "n",
+                "scope": "/r/1",
+                "kind": "resource",
+            }
+        }
+        self.fail = set()
+        outer = self
+
+        class Prov:
+            liftable_kinds = ["resource"]
+            restore_tries = 1
+            restore_wait_s = 0
+            settle_tries = 1
+            settle_wait_s = 0
+
+            def protection_group(self, i):
+                return "g"
+
+            def list_protections(self, groups, log):
+                if "list" in outer.fail:
+                    raise RuntimeError("lock list unreadable")
+                return [dict(v) for v in outer.live.values()]
+
+            def lift_protection(self, rec, log):
+                outer.live.pop(rec["id"])
+
+            def restore_protection(self, rec, log):
+                if "put" in outer.fail:
+                    raise RuntimeError("put refused")
+                outer.live[rec["id"]] = {
+                    k: rec[k] for k in ("id", "name", "level", "notes", "scope", "kind")
+                }
+
+        self.prov = Prov()
+        self.before = {k: dict(v) for k, v in self.live.items()}
+
+    def run_apply(self, *outputs):
+        run, self.calls = fake_runs(*outputs)
+        o._run = run
+        return o._apply_with_hooks(KEY, self.dir, self.plan, ["/r/1"], self.dir / "locks", None)
+
+    def test_a_failed_apply_still_restores_and_raises_the_apply_error(self):
+        with self.assertRaisesRegex(RuntimeError, "terraform apply failed"):
+            self.run_apply((1, "Error: boom"))
+        self.assertEqual(self.live, self.before)
+
+    def test_a_successful_apply_restores_and_reports_the_count(self):
+        self.assertEqual(self.run_apply((0, "Apply complete! x")), ("Apply complete! x", 1))
+        self.assertEqual(self.live, self.before)
+
+    def test_an_unreadable_list_fails_closed_without_applying(self):
+        self.fail = {"list"}
+        with self.assertRaisesRegex(RuntimeError, "lock list"):
+            self.run_apply((0, "Apply complete!"))
+        self.assertEqual(self.calls, [])
+
+    def test_a_restore_failure_wins_and_is_logged(self):
+        self.fail = {"put"}
+        with self.assertRaisesRegex(RuntimeError, "LOCKS NOT RESTORED"):
+            self.run_apply((0, "Apply complete!"))
+        self.assertIn("owner_apply_lock_restore_failed", [r["decision"] for r in self.records()])
+
+    def test_a_restore_failure_after_a_failed_apply_reports_both(self):
+        self.fail = {"put"}
+        with self.assertRaisesRegex(
+            RuntimeError, r"LOCKS NOT RESTORED.*apply: terraform apply failed"
+        ):
+            self.run_apply((1, "Error: boom"))
+
+    def test_a_protection_that_blocks_stops_the_apply_before_any_lift(self):
+        self.live["w"] = {
+            "id": "w",
+            "name": "lock-w",
+            "level": "CanNotDelete",
+            "notes": "",
+            "scope": "/r",
+            "kind": "group",
+        }
+        before = {k: dict(v) for k, v in self.live.items()}
+        with self.assertRaisesRegex(Exception, "Nothing was applied"):
+            self.run_apply((0, "Apply complete!"))
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.live, before)
+
+    def test_only_a_delete_or_a_replace_counts_as_a_delete(self):
+        def rc(actions):
+            return {"change": {"actions": actions, "before": {"id": "/r/" + "-".join(actions)}}}
+
+        show = {
+            "resource_changes": [
+                rc(["create"]),
+                rc(["update"]),
+                rc(["no-op"]),
+                rc(["delete"]),
+                rc(["create", "delete"]),
+                rc(["delete", "create"]),
+            ]
+        }
+        self.assertEqual(
+            o._plan_deletes(show), ["/r/create-delete", "/r/delete", "/r/delete-create"]
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
