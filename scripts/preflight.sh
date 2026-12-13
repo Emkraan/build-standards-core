@@ -23,7 +23,9 @@ RUFF_DIRS=(.)                             # directories CI runs ruff in (relativ
 # diff touches (Python suite, ops center app), runs the Python modules in parallel, and ignores this machine's git settings.
 # git exports its repository variables to a hook, and the tests build scratch repositories, so they are removed here.
 extra_checks() {
-  run_step "tests (scripts/test-local.sh --pre-push)" env \
+  # CI steps that stay in CI, each with its reason:
+  # preflight: tests stay in CI: npm run test:browser: browser
+  run_step "tests (scripts/test-local.sh --pre-push: python suite and the ops center app npm test)" env \
     -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR -u GIT_PREFIX -u GIT_OBJECT_DIRECTORY \
     -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_QUARANTINE_PATH scripts/test-local.sh --pre-push
 }
