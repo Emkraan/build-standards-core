@@ -15,6 +15,7 @@ import { LinkButton, LoadError } from '../components/StateBlocks'
 import { Tkt } from '../components/ui'
 import type { HandledEntry, TackleSession } from '../lib/data'
 import { fetchHandled, fetchTackle, hermesSessionUrl, onLiveTick, postHandled, useData } from '../lib/data'
+import { DAY_PAGE, olderDays, visibleDays } from '../lib/dayCap'
 
 interface Item {
   fp: string
@@ -59,6 +60,8 @@ export default function Completed() {
   const [q, setQ] = useState('')
   const [view, setView] = useState<View>('completed')
   const [open, setOpen] = useState<Record<string, boolean>>({})
+  // The log is long (months of days). Show the newest week of days, older ones one click away. A filter shows all.
+  const [dayCap, setDayCap] = useState(DAY_PAGE)
 
   useEffect(() => {
     const pull = () => {
@@ -142,7 +145,15 @@ export default function Completed() {
       />
 
       <Toolbar label="Completed log controls">
-        <Segmented label="Completed or dismissed" options={views} value={view} onChange={setView} />
+        <Segmented
+          label="Completed or dismissed"
+          options={views}
+          value={view}
+          onChange={(v) => {
+            setView(v)
+            setDayCap(DAY_PAGE)
+          }}
+        />
         <Input
           type="search"
           className="cmp-filter"
@@ -178,7 +189,7 @@ export default function Completed() {
       )}
 
       <div className="cmp-days">
-        {groups.map(([k, list]) => (
+        {visibleDays(groups, dayCap, !!q.trim()).map(([k, list]) => (
           <Card as="section" key={k} className="cmp-day" aria-label={dayLabel(k)}>
             <CardHead title={dayLabel(k)} level={3} controls={<Badge>{list.length}</Badge>} />
             <ul className="cmp-list">
@@ -261,6 +272,13 @@ export default function Completed() {
           </Card>
         ))}
       </div>
+      {olderDays(groups.length, dayCap, !!q.trim()) > 0 && (
+        <div className="cmp-more">
+          <Button variant="secondary" onClick={() => setDayCap((n) => n + DAY_PAGE)}>
+            Show older days, {olderDays(groups.length, dayCap, !!q.trim())} more
+          </Button>
+        </div>
+      )}
     </div>
   )
 }
