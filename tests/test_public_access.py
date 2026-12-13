@@ -19,7 +19,11 @@ GIT_ENV = {
 
 
 def git(cwd, *args):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith("GIT_") or k.startswith("GIT_CONFIG_")
+    }
     env.update(GIT_ENV)
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, env=env)
 

@@ -15,7 +15,11 @@ LEAK = "me" + "@" + "work.example"  # built, so the sanitiser sees no address in
 
 
 def git(repo, *args, email=NOREPLY):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith("GIT_") or k.startswith("GIT_CONFIG_")
+    }
     env.update(
         GIT_AUTHOR_NAME="T",
         GIT_COMMITTER_NAME="T",

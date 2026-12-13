@@ -30,7 +30,11 @@ GIT_ENV = dict(
 
 
 def git(repo, *args):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith("GIT_") or k.startswith("GIT_CONFIG_")
+    }
     env.update(GIT_ENV)
     r = subprocess.run(["git", *map(str, args)], cwd=repo, capture_output=True, text=True, env=env)
     assert r.returncode == 0, r.stderr
@@ -129,7 +133,11 @@ class Sync(Work):
 
     def sync(self, ov, *args):
         core = build_core(self)
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith("GIT_") or k.startswith("GIT_CONFIG_")
+        }
         env.update(GIT_ENV, CORE_CHECKOUT=str(core), CORE_REPO="owner/core")
         return subprocess.run(
             [sys.executable, ov / "scripts" / "sync-core.py", "v9.9.9", *args],

@@ -62,7 +62,11 @@ class Repo(Work):
         (self.repo / ".github" / "workflows").mkdir(parents=True)
         shutil.copyfile(SCRIPTS / "core-ci.py", self.repo / "scripts" / "core-ci.py")
         shutil.copyfile(TEMPLATES / "core-ci.yml", self.repo / ".github/workflows/core-ci.yml")
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith("GIT_") or k.startswith("GIT_CONFIG_")
+        }
         subprocess.run(["git", "init", "-q", "-b", "main"], cwd=self.repo, check=True, env=env)
 
     def gate(self, text):
