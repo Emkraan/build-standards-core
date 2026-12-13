@@ -62,6 +62,15 @@ Purpose: Owner-applied Terraform roots (a root whose spec says applied_by owner:
                                                             root is planned from its head in its own worktree and, when
                                                             its author is own_author, applied from there. Without open_prs
                                                             there is no prerequisite, no worktree and no card
+           update_branch(pr, head) -> (sent, detail)|None   bring main into the PR branch before it is planned, pinned to
+                                                            head so a push in between is never overwritten. The provider
+                                                            owns what makes that unsafe (draft, held, live session, not
+                                                            the owner's, conflicts) and answers None to skip. Without it a
+                                                            PR behind main is planned as before and the refusal says why
+         Behind main: a PR head behind origin/main plans main's own applies as deletes. The owner's own non-draft PR that is
+         behind main gets update_branch once per head (OWNER_ROOTS_NO_BRANCH_UPDATE=1 turns it off) and is planned on the next
+         read, from the new head. A plan that still deletes objects main declares and the head lacks is refused with the
+         cure (update the branch), and records behind_main {commits, addresses} on the card.
          Auth heal: a card whose plan failed on a sign-in is re-planned by itself once the provider's session says open, at most
          once per OWNER_ROOTS_AUTH_RETRY_GAP_S (default 600) per card, so a failure that is not the sign-in cannot loop. Only the
          owner's own non-draft pull requests plan by themselves, another author's PR runs unmerged code and waits for review.
@@ -493,6 +502,7 @@ def plan(name, tier, sha=None, pr=None, head=None):
                 resources=[],
                 plan_sha256=None,
                 apply_failures=None,
+                behind_main=None,
                 error=None,
                 **shaf(sha),
                 **({} if pr else {"ahead_of_main": _hold_check(name, tier, [], sha)}),
@@ -508,6 +518,7 @@ def plan(name, tier, sha=None, pr=None, head=None):
         # A guard the apply will lift for a write is listed on the card before the click. A failed read raises, so the
         # plan fails and never shows a card that hides a lift.
         lock_lifts = owner_protections.guard_preview(provider(), show_json, log)
+        behind = _behind_main(sha, ts["root"], resources) if pr else None
         digest = hashlib.sha256(planfile.read_bytes()).hexdigest()
         os.chmod(planfile, 0o600)
         it = _update(
@@ -520,6 +531,7 @@ def plan(name, tier, sha=None, pr=None, head=None):
             planned_at=_now(),
             lock_lifts=lock_lifts,
             error=None,
+            **({"behind_main": behind} if pr else {}),
             **shaf(sha),
             **({} if pr else {"ahead_of_main": _hold_check(name, tier, resources, sha)}),
         )
@@ -539,6 +551,60 @@ def plan(name, tier, sha=None, pr=None, head=None):
     except Exception as e:  # noqa: BLE001 - every failure lands on the card, never silent
         msg = str(e)[:600]
         _update(key, state="auth" if AUTH_RE.search(msg) else "error", finished=_now(), error=msg)
+
+
+def _address_declaration(address):
+    """The terraform source line that declares a resource address, or None: resource "type" "name"."""
+    m = re.match(r"^([a-z0-9_]+)\.([A-Za-z0-9_-]+)", str(address or ""))
+    return f'resource "{m.group(1)}" "{m.group(2)}"' if m else None
+
+
+def _behind_main(head, root_path, resources):
+    """For a plan from a PR head: how far the head is behind main, and which of its deletes are objects main declares and
+    the head lacks. Those are main's own applies (the state holds them), not something the PR removes, and the cure is to
+    bring the branch up to date. Best effort, None when git cannot say."""
+    doomed = sorted({r["address"] for r in resources if r.get("action") in ("destroy", "replace")})
+    if not doomed:
+        return None
+    try:
+        if _run(
+            [GIT, "-C", str(SRC_REPO), "fetch", "-q", "origin", "main"], timeout=180
+        ).returncode:
+            return None
+        n = _run([GIT, "-C", str(SRC_REPO), "rev-list", "--count", f"{head}..origin/main"])
+        if n.returncode:
+            return None
+        count = int(n.stdout.strip() or 0)
+        if not count:
+            return None
+        from_main = []
+        for addr in doomed:
+            decl = _address_declaration(addr)
+            if not decl:
+                continue
+            on_main = _run(
+                [
+                    GIT,
+                    "-C",
+                    str(SRC_REPO),
+                    "grep",
+                    "-q",
+                    "-F",
+                    "-e",
+                    decl,
+                    "origin/main",
+                    "--",
+                    root_path,
+                ]
+            )
+            on_head = _run(
+                [GIT, "-C", str(SRC_REPO), "grep", "-q", "-F", "-e", decl, head, "--", root_path]
+            )
+            if on_main.returncode == 0 and on_head.returncode == 1:
+                from_main.append(addr)
+        return {"commits": count, "addresses": from_main}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
 
 
 def _init(root, ts, b, log):
@@ -1138,6 +1204,15 @@ def _pr_refusal(it):
     """Why a PR prerequisite plan may not be applied, or None. It only adds or changes, never destroys."""
     c = it.get("counts") or {}
     n = (c.get("destroy") or 0) + (c.get("replace") or 0)
+    behind = it.get("behind_main") or {}
+    if n and behind.get("addresses"):
+        k = len(behind["addresses"])
+        return (
+            f"This plan from the PR head would destroy {n} resource(s), and {k} of them "
+            f"({behind['addresses'][0]}{' and others' if k > 1 else ''}) are declared on main and missing from the PR "
+            f"branch, which is {behind['commits']} commit(s) behind main. The state holds what main applied, so they "
+            "are not the PR's changes. Update the PR branch from main, then plan again. Nothing was applied."
+        )
     if n:
         return (
             f"This plan from the PR head would destroy or replace {n} resource(s). A PR prerequisite apply only "
@@ -1337,6 +1412,60 @@ def pr_prereqs():
     return out
 
 
+def _bring_main_in(key, name, tier, pr, head):
+    """PUT update-branch (through the provider) for the owner's own PR whose head is behind origin/main, once per head, before
+    it is planned. True when the update was sent (the plan waits for the new head, which the next read detects).
+
+    Skips, and plans as before, when anything is unclear: no update_branch hook, a head that moved since the card was
+    detected, a head that already contains main or that git cannot compare, an update already sent for this head, or any
+    read or write failure. The provider answers None for what it owns (draft, held, a live session, not the owner's)."""
+    if (
+        not callable(getattr(provider(), "update_branch", None))
+        or os.environ.get("OWNER_ROOTS_NO_BRANCH_UPDATE") == "1"
+    ):
+        return False
+    if (_load_status().get("items", {}).get(key) or {}).get("branch_update_sent") == head:
+        return False
+    try:
+        ref = _hook("pr_ref", int(pr), default=None) or f"refs/pull/{int(pr)}/head"
+        if _run(
+            [GIT, "-C", str(SRC_REPO), "fetch", "-q", "origin", "main", str(ref)], timeout=180
+        ).returncode:
+            return False
+        if _run([GIT, "-C", str(SRC_REPO), "rev-parse", "FETCH_HEAD"]).stdout.strip() != head:
+            return False
+        # 0 = already contains main, 1 = behind, anything else = cannot tell
+        if (
+            _run(
+                [GIT, "-C", str(SRC_REPO), "merge-base", "--is-ancestor", "origin/main", head]
+            ).returncode
+            != 1
+        ):
+            return False
+        got = _hook("update_branch", int(pr), head, default=None)
+        if not got:
+            return False
+        sent, detail = got
+        # Marked before it counts, so a crash or a retry can never send two updates for one head.
+        _update(key, branch_update_sent=head)
+        _log(
+            {
+                "decision": "owner_prereq_update_branch"
+                if sent
+                else "owner_prereq_update_branch_failed",
+                "pr": int(pr),
+                "head": head,
+                "detail": "brought main into the branch before the prerequisite plan"
+                if sent
+                else " ".join(str(detail or "").split())[:200],
+            }
+        )
+        return bool(sent)
+    except Exception as e:  # noqa: BLE001 - advisory: a failure here only means the plan runs as before
+        print(f"branch update skipped for {key}: {e}", file=sys.stderr)
+        return False
+
+
 def plan_prereqs():
     """Plan each open PR that changes an owner root from its head. Only a PR by own_author is planned (and so applied);
     another author's PR gets a card that says so and is never planned. A PR that merged, closed or moved to a new
@@ -1367,7 +1496,9 @@ def plan_prereqs():
         )
         if not own:
             _update(key, state="foreign", finished=_now(), error=None)
-        elif prev.get("state") not in ("pending", "clean", "applying"):
+        elif prev.get("state") not in ("pending", "clean", "applying") and (
+            draft or not _bring_main_in(key, n, t, pr, head)
+        ):
             plan(n, t, pr=pr, head=head)
     for k, it in list(_load_status().get("items", {}).items()):
         if it.get("kind") == KIND_PR and k not in live and it.get("state") != "gone":
