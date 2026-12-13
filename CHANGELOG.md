@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-13 (v2.170.0, changelog: the fold never writes an entry twice)
+
+- Fixed: a stacked pull request carries its parent's change fragment, and when it merges after the parent's fold it puts that fragment back on main, so the next fold would publish the parent's entry a second time. The fold now skips a changelog fragment whose date and title are already a `CHANGELOG.md` heading, and a design fragment whose title is already a numbered 12.N section, deletes it and says so in the fold log.
+- Added: one test that folds a log holding both an already folded fragment and a new one.
+- Adoption risk: low. Only a fragment that duplicates an existing entry changes behaviour.
+## 2026-12-11 (v2.169.0, owner apply: lift the guard of a parent the plan writes under)
+
+- Added: guarded parent locks in `server/modules/owner_protections.py` and `owner_roots.py`. A provider with `guarded_writes(show)` and `guard_parent(rec)` lets a plan that adds or changes something under a guarded parent (a credential on a locked identity) have that one guard lifted for the apply and put back after, which a delete-only lift could not do. The plan card lists each lift before the click (`lock_lifts` and `lock_lift_lines`, shown on the owner card), and Apply lifts only a guard of a parent the card listed. A guard the plan manages itself is left to the plan, a guard above or beside the parent is never touched, and a delete and a write under one guard lift it once.
+- Changed: a failed lock read while planning fails the plan, so a card never hides a lift. The lock list is read again after the restore, as before.
+- Added: 17 tests in `server/modules/owner_roots_guarded_locks_test.py`.
+- Docs: DESIGN 12.34 gains the guarded parent locks paragraph.
+- Found on a real consumer: an identity credential could not be added because a read-only lock sat on the identity, and the apply failed with a scope locked error until the lock was lifted by hand.
+- Adoption risk: low. Opt-in by the two provider hooks, and a provider without them behaves exactly as before. Stacked on the auth heal change.
 ## 2026-12-11 (v2.168.0, owner apply: protections model and pull request prerequisites)
 
 - Added: `server/modules/owner_protections.py`, the protection model of the owner apply flow without any cloud in it. A provider that has `list_protections`, `lift_protection`, `restore_protection` (and optionally `protection_group`, `liftable_kinds`, `separator`, `restore_tries`, `settle_tries`, `gone_pattern`) now gets the whole lift and restore routine from `owner_roots.py` instead of writing `before_apply` and `after_apply` itself. Only a protection whose scope is a planned delete or a parent of one is lifted. A protection of a kind that is never lifted and covers a delete blocks the apply before any lift. What is about to be lifted is written to a file before the first lift. After the apply, whatever happened, each one is restored with its name, level and notes (retried, and a scope that is gone is reported not retried) and the list is read again to prove nothing differs. A provider with its own `before_apply` and `after_apply` is used as before.

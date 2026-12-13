@@ -13,13 +13,23 @@ Purpose: The protection model of the owner apply flow: a protection (a lock, a p
            restore_tries / restore_wait_s     how often and how long to wait when a restore fails (defaults 6 and 5)
            settle_tries / settle_wait_s       how long to wait for a lifted protection to leave the list (6 and 5)
            gone_pattern -> regex              a restore error that means the protected thing no longer exists
+           guarded_writes(show) -> (touched, managed)   guarded parents (a locked identity, say) the plan writes under.
+                                              touched maps a lowercase parent id to {id, addresses} for every add,
+                                              change, replace or delete under it, managed is the set of parents whose
+                                              guard the plan itself creates, changes or deletes (nothing is lifted
+                                              for those, the plan owns them)
+           guard_parent(rec) -> str|None      for a protection record, the lowercase id of the parent it guards, or
+                                              None when it is not a guard. The provider owns what a guard is (a lock
+                                              name, a level, a place), this module only lifts what it names
          With none of these the model does nothing: no read, no lift, no file.
 
          The rules, all enforced here and tested with a fake provider:
            1. Only a protection whose scope is a deleted id, or a parent of one, is lifted.
            2. A protection of a kind that is not liftable and covers a delete blocks the apply before anything is lifted.
            3. What is about to be lifted is recorded in a file before the first lift, so a partial lift is still restored.
-           4. After the apply, whatever happened, every lifted protection is restored and the list is read again to prove
+           4. A guard of a parent the plan writes under (not deletes) is lifted only when the plan card listed that parent,
+              the guard is named by guard_parent, and the plan does not manage it. Nothing else is lifted for a write.
+           5. After the apply, whatever happened, every lifted protection is restored and the list is read again to prove
               nothing from before is missing or changed. A failed restore wins over an apply result and is reported loud.
 Date:    2026-12-11
 """
@@ -72,6 +82,75 @@ def plan_lifts(deletes, protections, liftable=("resource",), sep="/"):
     return sorted(lift.values(), key=lambda x: str(x["id"]).lower())
 
 
+def plan_guard_lifts(touched, managed, protections, guard_parent, shown=None):
+    """The guards to lift for the parents a plan writes under. A protection counts only when guard_parent names the
+    parent it guards, that parent is touched and not managed by the plan, and (with shown set) the card listed it.
+    Returns records sorted by id with the touched addresses as covers and reason guarded_parent."""
+    allow = None if shown is None else {str(x).lower() for x in shown}
+    lift = {}
+    for pr in protections:
+        parent = guard_parent(pr)
+        key = str(parent or "").lower()
+        if (
+            not key
+            or key not in touched
+            or key in managed
+            or (allow is not None and key not in allow)
+        ):
+            continue
+        lift[str(pr["id"]).lower()] = dict(
+            pr,
+            covers=list(touched[key]["addresses"]),
+            reason="guarded_parent",
+            parent=touched[key]["id"],
+        )
+    return sorted(lift.values(), key=lambda x: str(x["id"]).lower())
+
+
+def guard_preview(provider, show, log=None):
+    """What the plan card shows before the click: one record per guarded parent whose guard Apply will lift. Reads the
+    live protections, and a failed read raises (the plan then fails, it never shows a card that hides a lift). With no
+    guarded_writes or guard_parent hook there is nothing to show and nothing is read."""
+    if not (
+        configured(provider)
+        and callable(getattr(provider, "guarded_writes", None))
+        and callable(getattr(provider, "guard_parent", None))
+    ):
+        return []
+    touched, managed = provider.guarded_writes(show)
+    want = {k: v for k, v in touched.items() if k not in managed}
+    if not want:
+        return []
+    groups = _groups(provider, [v["id"] for v in want.values()])
+    lifts = plan_guard_lifts(
+        touched, managed, provider.list_protections(groups, log), provider.guard_parent
+    )
+    sep = _attr(provider, "separator", "/")
+    return [
+        {
+            "parent": x["parent"],
+            "name": str(x["parent"]).rstrip(sep).rsplit(sep, 1)[-1],
+            "guard": x.get("name"),
+            "covers": x["covers"][:10],
+            "covers_total": len(x["covers"]),
+        }
+        for x in lifts
+    ]
+
+
+def guard_lines(lifts):
+    """The plain words the card shows, one line per guarded parent."""
+    out = []
+    for x in lifts or []:
+        covers = x.get("covers") or []
+        total = max(int(x.get("covers_total") or 0), len(covers))
+        more = (
+            f" for {covers[0]}" + (f" and {total - 1} more" if total > 1 else "") if covers else ""
+        )
+        out.append(f"Apply lifts the {x['guard']} lock on {x['name']}{more} and puts it back.")
+    return out
+
+
 def _key(p):
     return (str(p["id"]).lower(), p.get("level"), p.get("notes") or "")
 
@@ -94,15 +173,34 @@ class Hooks:
         self.log_event = log_event
         self.sleep = sleep
 
-    def before_apply(self, deletes, log, state_dir):
+    def before_apply(self, deletes, log, state_dir, guarded=None, shown=None):
+        """guarded is guarded_writes of the saved plan and shown the parent ids the plan card listed. Without both, no
+        guard is lifted for a write."""
         p = self.p
         state = {"before": [], "lifted": [], "groups": []}
-        if not deletes:
+        touched, managed = guarded or ({}, set())
+        allow = {str(x).lower() for x in shown or ()}
+        can_guard = callable(getattr(p, "guard_parent", None))
+        want = (
+            {k: v for k, v in touched.items() if k in allow and k not in managed}
+            if can_guard
+            else {}
+        )
+        if not deletes and not want:
             return state
         liftable = list(_attr(p, "liftable_kinds", ["resource"]))
-        groups = _groups(p, deletes)
+        groups = _groups(p, list(deletes) + [v["id"] for v in want.values()])
         before = list(p.list_protections(groups, log))
-        lifted = plan_lifts(deletes, before, liftable, _attr(p, "separator", "/"))
+        merged = {
+            str(x["id"]).lower(): x
+            for x in (
+                plan_lifts(deletes, before, liftable, _attr(p, "separator", "/")) if deletes else []
+            )
+        }
+        if want:
+            for x in plan_guard_lifts(touched, managed, before, p.guard_parent, allow):
+                merged.setdefault(str(x["id"]).lower(), x)
+        lifted = sorted(merged.values(), key=lambda x: str(x["id"]).lower())
         state.update(before=before, groups=groups)
         if not lifted:
             return state

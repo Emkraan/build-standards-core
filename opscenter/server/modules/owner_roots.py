@@ -35,6 +35,11 @@ Purpose: Owner-applied Terraform roots (a root whose spec says applied_by owner:
                                                             An exception carrying a `state` attribute (what was already
                                                             lifted) still reaches after_apply
            after_apply(state, log) -> (restored, [errors])  restore them and verify; any error fails the apply loudly
+           guarded_writes(show) -> (touched, managed), guard_parent(rec) -> parent id|None
+                                                            a guard (a lock on an identity, say) that sits above what the plan
+                                                            writes under, not deletes. The plan card lists the lift ahead of
+                                                            the click (lock_lifts), and apply lifts only a guard of a parent
+                                                            the card listed, then puts it back. See owner_protections.py
            is_protection(id) -> bool                        an id the plan deletes that is itself a protection (a lock):
                                                             left out of `deletes`, so it is never lifted or restored
            error_kinds() -> [(kind, regex, next step)]      extra failure classes, checked before the built-in ones
@@ -45,12 +50,22 @@ Purpose: Owner-applied Terraform roots (a root whose spec says applied_by owner:
                                                             that covers a planned delete, record it before the first lift,
                                                             put it back and read the list again to prove it. Used when the
                                                             provider has no before_apply of its own
+           session(fresh) -> {state, user, error}           is the sign-in good right now. state is open (a token request
+                                                            succeeds), closed (the account is right but a token request
+                                                            fails), other (another account), none or unknown. Without it
+                                                            a card that failed on a sign-in waits for a click, as before.
+                                                            With it a card in state auth re-plans by itself once the
+                                                            session is open (see auth heal below)
            open_prs() -> [{number, headRefOid, title, url, author, isDraft}], pr_files(number) -> [paths],
            own_author (str), pr_ref(number) -> refspec, ci_rerun(pr, head) -> text
                                                             pull request prerequisites: an open PR that changes an owner
                                                             root is planned from its head in its own worktree and, when
                                                             its author is own_author, applied from there. Without open_prs
                                                             there is no prerequisite, no worktree and no card
+         Auth heal: a card whose plan failed on a sign-in is re-planned by itself once the provider's session says open, at most
+         once per OWNER_ROOTS_AUTH_RETRY_GAP_S (default 600) per card, so a failure that is not the sign-in cannot loop. Only the
+         owner's own non-draft pull requests plan by themselves, another author's PR runs unmerged code and waits for review.
+           owner_roots.py heal     (re-plan every card a sign-in failure left, when the session is open)
          With no provider there is no identity check, no sign-in, no backend arguments, no lock handling and no prerequisite.
 Date:    2026-10-12
 """
@@ -98,6 +113,8 @@ DECISIONS = Path(
 )
 TF = os.environ.get("OWNER_ROOTS_TF") or paths.which("terraform")
 GIT = os.environ.get("OWNER_ROOTS_GIT") or paths.which("git")
+SESSION_TTL_S = int(os.environ.get("OWNER_ROOTS_SESSION_TTL_S", "45"))
+AUTH_RETRY_GAP_S = int(os.environ.get("OWNER_ROOTS_AUTH_RETRY_GAP_S", "600"))
 REFRESH_S = 2 * 3600
 STALE_S = 24 * 3600
 MAIN_TTL_S = 30
@@ -160,6 +177,40 @@ def _own_author():
 
 def _identity():
     return str(_hook("identity", default="") or "")
+
+
+_SESSION = {"at": 0.0, "v": None}
+
+
+def session_state(fresh=False):
+    """Is the sign-in good right now. The provider's session(fresh) answer ({state, user, error, checked}), cached
+    SESSION_TTL_S while open and four times longer otherwise, or None when the provider has no session hook (nothing
+    is concluded and no heal runs). A check that raises is state unknown, never a guess."""
+    if not callable(getattr(provider(), "session", None)):
+        return None
+    cached = _SESSION["v"]
+    ttl = SESSION_TTL_S if cached and cached.get("state") == "open" else 4 * SESSION_TTL_S
+    if not fresh and cached is not None and time.time() - _SESSION["at"] < ttl:
+        return cached
+    try:
+        got = _hook("session", fresh, default=None) or {}
+        v = {
+            "state": str(got.get("state") or "unknown"),
+            "user": got.get("user"),
+            "error": got.get("error"),
+            "checked": _now(),
+        }
+    except Exception as e:  # noqa: BLE001 - a failed check concludes nothing
+        v = {"state": "unknown", "user": None, "error": type(e).__name__, "checked": _now()}
+    _SESSION.update(at=time.time(), v=v)
+    return v
+
+
+def session_cached():
+    """The last session answer when it is recent, else None. The page GET reads this and never runs the provider, the
+    server tick (maybe_refresh) is what refreshes it."""
+    v = _SESSION["v"]
+    return v if v is not None and time.time() - _SESSION["at"] < 3 * SESSION_TTL_S else None
 
 
 # Failed plan or apply -> (kind, the next step the card shows). First match wins, so the worst
@@ -437,6 +488,7 @@ def plan(name, tier, sha=None, pr=None, head=None):
                 key,
                 state="clean",
                 finished=_now(),
+                lock_lifts=None,
                 counts=None,
                 resources=[],
                 plan_sha256=None,
@@ -451,7 +503,11 @@ def plan(name, tier, sha=None, pr=None, head=None):
         if p.returncode != 2:
             raise RuntimeError("terraform plan failed: " + _tail(p))
         show = _run([TF, "show", "-json", str(planfile)], cwd=root)
-        counts, resources = _summarize(json.loads(show.stdout))
+        show_json = json.loads(show.stdout)
+        counts, resources = _summarize(show_json)
+        # A guard the apply will lift for a write is listed on the card before the click. A failed read raises, so the
+        # plan fails and never shows a card that hides a lift.
+        lock_lifts = owner_protections.guard_preview(provider(), show_json, log)
         digest = hashlib.sha256(planfile.read_bytes()).hexdigest()
         os.chmod(planfile, 0o600)
         it = _update(
@@ -462,6 +518,7 @@ def plan(name, tier, sha=None, pr=None, head=None):
             resources=resources,
             plan_sha256=digest,
             planned_at=_now(),
+            lock_lifts=lock_lifts,
             error=None,
             **shaf(sha),
             **({} if pr else {"ahead_of_main": _hold_check(name, tier, resources, sha)}),
@@ -884,13 +941,15 @@ def refresh_holds(force=False):
             _set_hold(key, dict(rec, pr_state=state, merge_commit=oid, checked=_now()))
 
 
-def _before_apply(deletes, log, lock_state):
+def _before_apply(deletes, log, lock_state, guarded=None, shown=None):
     """The provider's before_apply; one that takes a third parameter gets a private directory to record its lift in
     before the first lift."""
     p = provider()
     fn = getattr(p, "before_apply", None) if p is not None else None
     if not callable(fn) and owner_protections.configured(p):
-        return owner_protections.Hooks(p, _log).before_apply(deletes, log, Path(lock_state))
+        return owner_protections.Hooks(p, _log).before_apply(
+            deletes, log, Path(lock_state), guarded=guarded, shown=shown
+        )
     if not callable(fn):
         return None
     try:
@@ -916,14 +975,14 @@ def _lift_lag(output):
     return "retry" in (output or "").lower()
 
 
-def _apply_with_hooks(key, root, planfile, deletes, lock_state, log):
+def _apply_with_hooks(key, root, planfile, deletes, lock_state, log, guarded=None, shown=None):
     """Run the provider's before_apply, apply the saved plan, then the provider's after_apply whatever happened. Returns
     (apply summary, restored). Raises when the apply fails, and also when after_apply reports an error (that one wins,
     it is worse)."""
     state, apply_err, summary = None, None, None
     try:
         try:
-            state = _before_apply(deletes, log, lock_state)
+            state = _before_apply(deletes, log, lock_state, guarded=guarded, shown=shown)
         except Exception as e:  # noqa: BLE001 - a partial lift the provider reports is still restored
             state = getattr(e, "state", None)
             raise
@@ -1146,11 +1205,18 @@ def apply(name, tier, digest, pr=None, head=None):
         show = _run([TF, "show", "-json", str(planfile)], cwd=root)
         if show.returncode:
             raise RuntimeError("terraform show failed: " + _tail(show))
-        deletes = _plan_deletes(json.loads(show.stdout))
+        show_json = json.loads(show.stdout)
+        deletes = _plan_deletes(show_json)
+        guarded, shown = None, [x.get("parent") for x in it.get("lock_lifts") or []]
+        gw = _hook("guarded_writes", show_json, default=None)
+        if gw is not None:
+            guarded = gw
         lock_state = CACHE / "locks" / f"{stem}-{int(time.time())}"
         with open(log, "a") as fh:
             fh.write(f"\napply {key} at {_now()} plan {digest}\n")
-        summary, locks = _apply_with_hooks(key, root, planfile, deletes, lock_state, log)
+        summary, locks = _apply_with_hooks(
+            key, root, planfile, deletes, lock_state, log, guarded=guarded, shown=shown
+        )
         _log(
             {
                 "decision": dec + "done",
@@ -1239,7 +1305,7 @@ def _touches(files, name, spec, ts):
 
 
 def pr_prereqs():
-    """The open pull requests that change an owner root: [(name, tier, pr, head, own, title, url)]. Needs the provider's
+    """The open pull requests that change an owner root: [(name, tier, pr, head, own, title, url, draft)]. Needs the provider's
     open_prs; without it, or when the read fails, there is none (the cards of earlier reads stay as they were)."""
     prs = _hook("open_prs", default=None)
     if prs is None:
@@ -1265,6 +1331,7 @@ def pr_prereqs():
                         bool(me) and str(x.get("author") or "").lower() == me,
                         x.get("title"),
                         x.get("url"),
+                        bool(x.get("isDraft")),
                     )
                 )
     return out
@@ -1282,11 +1349,22 @@ def plan_prereqs():
     if found is None:
         return
     live = set()
-    for n, t, pr, head, own, title, url in found:
+    for n, t, pr, head, own, title, url, draft in found:
         key = _pr_key(n, t, pr, head)
         live.add(key)
         prev = _load_status().get("items", {}).get(key) or {}
-        _update(key, kind=KIND_PR, name=n, tier=t, pr=pr, head=head, own=own, title=title, url=url)
+        _update(
+            key,
+            kind=KIND_PR,
+            name=n,
+            tier=t,
+            pr=pr,
+            head=head,
+            own=own,
+            title=title,
+            url=url,
+            draft=draft,
+        )
         if not own:
             _update(key, state="foreign", finished=_now(), error=None)
         elif prev.get("state") not in ("pending", "clean", "applying"):
@@ -1310,6 +1388,75 @@ def plan_all():
     for k, it in list(st.get("items", {}).items()):
         if k not in seen and it.get("kind") != KIND_PR:
             _update(k, state="gone")
+
+
+# ---- auth heal ----
+# A card whose plan failed on a sign-in used to stay "sign-in needed" until a click, and the sign-in worker only
+# re-planned main's roots. A card in state auth is now re-planned by itself as soon as the provider's session says open,
+# at most once per AUTH_RETRY_GAP_S per card so a failure that is not the sign-in cannot loop. Only the owner's own
+# non-draft PRs plan by themselves: another author's PR runs unmerged code and waits for review. Without a provider
+# session hook none of this runs.
+
+
+def _heal_eligible(it):
+    if it.get("state") != "auth":
+        return False
+    if it.get("kind") == KIND_PR:
+        return bool(it.get("own")) and not it.get("draft")
+    return True
+
+
+def _heal_due(it, now=None):
+    """True when this card has not been re-planned in the last AUTH_RETRY_GAP_S."""
+    now = time.time() if now is None else now
+    return now - _epoch(it.get("healed_at")) >= AUTH_RETRY_GAP_S
+
+
+def _clear_heal_marks():
+    """A sign-in that just landed makes every waiting card due at once."""
+    with open(STATUS_LOCK, "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        st = _load_status()
+        for it in st.get("items", {}).values():
+            it.pop("healed_at", None)
+        tmp = STATUS.with_suffix(".tmp")
+        tmp.write_text(json.dumps(st, indent=1))
+        os.replace(tmp, STATUS)
+
+
+def heal_candidates(st=None):
+    """Keys of the cards a sign-in failure left that may be re-planned now, main roots before PR cards."""
+    st = st or _load_status()
+    keys = [k for k, it in st.get("items", {}).items() if _heal_eligible(it) and _heal_due(it)]
+    keys.sort(key=lambda k: (st["items"][k].get("kind") == KIND_PR, k))
+    return keys
+
+
+def heal_items(main=True):
+    """Re-plan every healable card. Runs under the operation lock (spawn heal, or the sign-in worker)."""
+    keys = heal_candidates(_load_status())
+    sha = None
+    for k in keys:
+        it = _load_status().get("items", {}).get(k) or {}
+        if it.get("kind") == KIND_PR:
+            _update(k, healed_at=_now())
+            plan(it["name"], it["tier"], pr=int(it["pr"]), head=it["head"])
+        elif main:
+            _update(k, healed_at=_now())
+            sha = sha or _checkout_main()
+            plan(it["name"], it["tier"], sha=sha)
+
+
+def heal_tick(sess=None):
+    """Server tick: when the sign-in is good and a card waits on it, start the heal worker. True when started.
+    Without a provider session hook, or with no waiting card, nothing runs and the provider is never asked."""
+    st = _load_status()
+    if not any(_heal_eligible(it) for it in st.get("items", {}).values()):
+        return False
+    sess = sess or session_state()
+    if not sess or sess["state"] != "open" or not heal_candidates(st):
+        return False
+    return spawn("heal")
 
 
 # ---- sign-in ----
@@ -1441,7 +1588,11 @@ def signin_worker():
                 error="Signed in, but another plan or apply held the lock for 30 minutes. Press Re-plan.",
             )
             return 1
+        _clear_heal_marks()
         plan_all()
+        heal_items(
+            main=False
+        )  # the owner's PR cards that failed on the sign-in, plan_all only covers main's roots
     _signin_set(state="done", finished=_now())
     return 0
 
@@ -1459,6 +1610,17 @@ def signin_view():
 def start_signin():
     """End our previous waiting sign-in worker (its whole process group, so its sign-in prompt too), then
     start one fresh prompt. A worker that already signed in and is re-planning is left alone."""
+    sess = session_state(fresh=True)
+    if sess and sess["state"] == "open" and heal_candidates():
+        if spawn("heal"):
+            return False, (
+                "You are signed in and the sign-in is still open, so I did not open a prompt. "
+                "I am re-planning the cards that asked for a sign-in."
+            )
+        return (
+            False,
+            "You are already signed in, and an Owner root operation is running. The cards re-plan right after it.",
+        )
     prev = _signin_load()
     pid = prev.get("pid")
     if prev.get("state") == "replanning" and _is_signin_worker(pid):
@@ -1565,10 +1727,13 @@ def get():
     live = live_main()
     items = []
     now = time.time()
+    sess = session_cached()
+    sess_open = bool(sess and sess["state"] == "open")
     for k, it in sorted(st.get("items", {}).items()):
         state = it.get("state")
         if state == "gone":
             continue
+        healing = sess_open and _heal_eligible(it) and _heal_due(it, now)
         planned = it.get("planned_at") or it.get("finished")
         age = now - _epoch(planned) if planned else None
         moved = bool(
@@ -1578,6 +1743,7 @@ def get():
             state in ("planning", "applying")
             or (state == "pending" and moved)
             or (running and state in ("pending", "error", "auth"))
+            or healing
         ):
             phase = "in_flight"
         elif state in ("pending", "error", "auth"):
@@ -1589,6 +1755,17 @@ def get():
         items.append(
             dict(
                 it,
+                healing=healing,
+                lock_lift_lines=(
+                    owner_protections.guard_lines(it.get("lock_lifts"))
+                    if state == "pending" and it.get("plan_sha256")
+                    else []
+                ),
+                working_text=(
+                    "The sign-in is good again, so I am re-planning this by myself."
+                    if healing and state == "auth"
+                    else None
+                ),
                 ahead_of_main=ahead,
                 ahead_text=_ahead_text(ahead) if ahead else None,
                 key=k,
@@ -1606,6 +1783,9 @@ def get():
         "live_main": live,
         "updated": st.get("updated"),
         "signin": signin_view(),
+        "session": sess
+        if sess is not None or callable(getattr(provider(), "session", None))
+        else None,
     }
 
 
@@ -1626,6 +1806,11 @@ def maybe_refresh():
         return
     refresh_holds()
     st = _load_status()
+    try:
+        if heal_tick():
+            return
+    except Exception as e:  # noqa: BLE001 - the heal check never stops the main refresh
+        print(f"owner auth heal failed: {e}", file=sys.stderr)
     items = [
         i
         for i in st.get("items", {}).values()
@@ -1864,6 +2049,8 @@ def main(argv):
             return 3
         if argv[:1] == ["plan-all"]:
             plan_all()
+        elif argv[:1] == ["heal"]:
+            heal_items()
         elif argv[:1] == ["plan"] and len(argv) == 3:
             plan(argv[1], argv[2])
         elif argv[:1] == ["apply"] and len(argv) == 4:

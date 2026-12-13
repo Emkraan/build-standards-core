@@ -226,7 +226,11 @@ export function OwnerRootItem({
       ) : (
         details
       )}
-      {it.error && !signinOpen && !signinReplan && <ErrorLine>{it.error}</ErrorLine>}
+      {it.working_text && <Line>{it.working_text}</Line>}
+      {(it.lock_lift_lines ?? []).map((l) => (
+        <Line key={l}>{l}</Line>
+      ))}
+      {it.error && !signinOpen && !signinReplan && !it.healing && <ErrorLine>{it.error}</ErrorLine>}
       {showApplyErr && applyErr && it.error !== applyErr.message && (
         <ErrorLine>
           The last apply of this root failed {relTime(applyErr.at)}: {applyErr.message}

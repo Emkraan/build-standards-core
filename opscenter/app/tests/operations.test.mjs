@@ -85,6 +85,20 @@ test('without a builds feed there is no builds section and the others stay', () 
   assert.deepEqual(sections.operationsSections(null, null).map((s) => s.key), ['automation', 'host', 'cost'])
 })
 
+test('the Disk item exists in Host and access only when the disk slot answers', () => {
+  const host = (disk) => sections.operationsSections(null, null, false, false, disk).find((s) => s.key === 'host').items.map((i) => i.key)
+  assert.equal(host(false).includes('disk'), false)
+  assert.equal(host(true).includes('disk'), true)
+  assert.equal(sections.operationsSections(null, null).find((s) => s.key === 'host').items.some((i) => i.key === 'disk'), false)
+})
+
+test('the Worktrees item exists in Host and access only when the worktree slot answers, and sits beside Disk', () => {
+  const host = (worktrees, disk) => sections.operationsSections(null, null, false, worktrees, disk).find((s) => s.key === 'host').items.map((i) => i.key)
+  assert.equal(host(false, false).includes('worktrees'), false)
+  assert.equal(host(true, false).includes('worktrees'), true)
+  assert.deepEqual(host(true, true).slice(-2), ['worktrees', 'disk'])
+})
+
 test('every old route redirects and keeps its tab, query string and hash', () => {
   const r = routes.redirectOld
   assert.equal(r('/builds', '?run=7', '#x'), '/platform/builds?run=7#x')

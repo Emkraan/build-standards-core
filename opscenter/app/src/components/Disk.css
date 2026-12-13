@@ -1,0 +1,62 @@
+/* Disk cleanup (DESIGN.md 12.134): stacked cards, one row per category, tokens only. */
+.dk-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.dk-lede {
+  margin: 0;
+  max-width: 90ch;
+  color: var(--text-secondary);
+  font-size: var(--fs-body);
+}
+.dk-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dk-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+}
+.dk-row:first-child {
+  border-top: 0;
+}
+.dk-main {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.dk-name {
+  display: block;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.dk-meta {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+.dk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.dk-items {
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-3) var(--space-5);
+  color: var(--text-secondary);
+  font-size: var(--fs-small);
+}
+.dk-plan {
+  margin: 0;
+  padding-left: var(--space-5);
+  color: var(--text-primary);
+}
