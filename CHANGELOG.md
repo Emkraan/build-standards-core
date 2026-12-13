@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-11 (v2.121.0, reviews: a privileged card says its plan is stale when main moved past it)
+
+- Added: `superseded(s)` in `server/modules/card_brief.py`. For a privileged run on main it lists the commits main took after the run's commit that change a file declaring a resource the plan touches. It is empty for any other card, when main has not moved, and when git cannot answer.
+- Changed: a stale card carries `superseded` and a warning that says to reject it, because approving applies the older code and undoes that change. It skips the open PR check, and the auto-approve rule never clears it.
+- Changed: the privileged review card shows a `superseded by <sha>` tag, hides Approve and offers Reject, and the brief header reads "Superseded, reject this run".
+- Added: 1 test in `server/modules/card_brief_test.py` covering the stale state, the auto rule, a run off main, another lane, an empty sha, main not moved and git failing.
+- Depends on the terraform card facts change (`main_changes_since`, `files_defining` at a ref).
+- Adoption risk: low. With no later commit on the touched files, nothing changes.
+
 ## 2026-12-11 (v2.120.0, opscenter: the automation approve route)
 
 - Added: `POST /api/automation/approve`. The app already posted the buttons and the Approve step of an automation card to it (`apiAutomationApprove`), and the core had no route behind it, so every click answered 404. `server/modules/automation_approve.py` reads the stored card, so the client only names it: a closed card or a button the card does not carry answers 409 with no write, and run ids come from the stored button. The two image build buttons run through `image_watch.act`, which re-reads the live run first. Any other kind goes to the optional provider `OPSCENTER_AUTOMATION_PROVIDER` (`handle(kind, card, button, payload)`). With no provider a kind nobody handles answers 400 and never a 5xx. A 200 with `resolve` marks the board item handled.
