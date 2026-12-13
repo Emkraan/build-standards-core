@@ -1,12 +1,22 @@
 # Changelog
 
-## 2026-12-11 (v2.92.0, opscenter: a shared read through cache for code host reads)
+## 2026-12-11 (v2.107.0, opscenter: a shared read through cache for code host reads)
 
 - Added: `server/modules/gh_cache.py`, one place a module reads code host REST data through so every cron, gate and the server on a host stay under one hourly budget. `conditional_get` and `paginated_get` send `If-None-Match` and replay the kept body on a 304, which is not charged. `immutable_get` keeps data that cannot change (the jobs of a completed run). A rate limit starts a hold that no gh process breaks and that a restart honours. Errors fail closed and never read as an empty list, and `fresh=True` skips the validator for the read that proves a write. Reads of one path from several threads share one gh call.
 - Added: `server/modules/gh_cache_testkit.py`, a fake `gh api -i` for tests of this module and of any module that reads through it, and 79 tests in `server/modules/gh_cache_test.py`. 5 of them are new for the core and cover the defaults: no binary path baked in, the folder under the ops center root, nothing written while no folder is configured, the folder variable and `off`.
 - Added: settings `GH_CACHE_DIR`, `GH_CACHE_GH_BIN` (SETTINGS.md regenerated). DESIGN 12.116 and the modules README describe the module.
 - Found on a real consumer: one server refresh re-read the same pull request comments, files and commits every time and spent the hourly budget. With the cache, an unchanged refresh costs no charged call.
 - Adoption risk: low. Nothing in the core calls the module yet and it writes nothing until a folder is configured. A consumer opts in per module.
+## 2026-12-12 (v2.104.0, changelog versions: a stacked pull request is held only to the tags its branch can reach)
+
+- Changed: `checks/check-changelog-versions.py` listed every release tag for every pull request. A pull request into a branch other than `main` (a stacked one) was then failed with "is a tag with no heading" for each tag cut on `main` after the stack was built, and with "has a heading but no tag" for its own number once `main` moved past it, although its `CHANGELOG.md` could not hold those tags. A pull request into a branch other than `main` is now held only to the tags that branch can reach (`git tag --merged HEAD`). A pull request into `main` and the merge queue see every tag, as before, so a number another change took is still caught before the merge, and a stacked pull request is checked against every tag when it is retargeted to `main`.
+- Added: 2 tests in `tests/test_changelog_versions.py` for the tag scope.
+- Adoption risk: low. Nothing changes for a pull request into `main`; the check is only more permissive for a stacked pull request, and the merge queue still enforces the numbers.
+## 2026-12-11 (v2.103.0, lan login: a trusted device is written back at most hourly)
+
+- Changed: `LanLogin._valid` rewrote the whole state file on every request from a trusted device, to slide its 180 days. It now writes only when the last recorded use is an hour old or more, so a page of requests is not a page of file writes. The device still slides and the signed in answer is the same.
+- Added: 1 test in `server/modules/lan_login_test.py` (twenty requests in a minute change no byte of the state file, one after an hour does).
+- Adoption risk: low. The recorded last use and expiry can lag by up to an hour, which no screen needs more exactly than that.
 ## 2026-12-11 (v2.91.0, workflow-lint: a global npm tool at an exact version is allowed)
 
 - Changed: `core-ci.py workflow-lint` flagged every `npm install`, including `npm install -g <tool>@<exact version>`, which installs a pinned command line tool and not a project's dependencies, so there is no lockfile for `npm ci` to use. A global install at an exact `X.Y.Z` version now passes; a global install without one, a range, or a local `npm install` still fails.
