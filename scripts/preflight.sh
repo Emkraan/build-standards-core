@@ -6,6 +6,8 @@
 #   scripts/preflight.sh --body-file FILE     also lint the PR body issue declaration
 #   scripts/preflight.sh --pre-push           hook mode (quiet when nothing relevant changed)
 #
+# After the lint it runs the tests CI runs (scripts/test-local.sh --pre-push), each half only when the diff touches it.
+#
 # Runs EXACTLY the CI ruff commands (`ruff check .` then `ruff format --check .`) at the ruff
 # version CI pins: the pin is read from the CI workflow below, so it can never drift from CI.
 # Ruff comes from `uvx ruff@<pin>` (no global install); a PATH ruff is used only if it is that
@@ -17,7 +19,14 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 # ---- per-repo configuration -------------------------------------------------------------
 RUFF_SRC=".github/workflows/checks.yml" # the CI file that carries the literal ruff==X.Y.Z
 RUFF_DIRS=(.)                             # directories CI runs ruff in (relative to repo root)
-extra_checks() { :; }                     # repo-specific CI steps; call run_step "name" cmd...
+# Repo-specific CI steps (8c "Tests are mandatory"): the tests CI runs, through the repo's own runner. It scopes itself to what the
+# diff touches (Python suite, ops center app), runs the Python modules in parallel, and ignores this machine's git settings.
+# git exports its repository variables to a hook, and the tests build scratch repositories, so they are removed here.
+extra_checks() {
+  run_step "tests (scripts/test-local.sh --pre-push)" env \
+    -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR -u GIT_PREFIX -u GIT_OBJECT_DIRECTORY \
+    -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_QUARANTINE_PATH scripts/test-local.sh --pre-push
+}
 # ------------------------------------------------------------------------------------------
 
 MODE=manual
