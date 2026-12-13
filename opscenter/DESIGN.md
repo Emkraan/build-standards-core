@@ -2999,3 +2999,12 @@ what the kit cannot know.
   (`tests/dsLayer.test.mjs`).
 - **One word added to the kit.** `StatusPill` maps `needs you` to the warning tone, the one reference word the kit lacked.
 - **Not changed.** Tokens (`tokens/`) are the core's. No server, route or setting changes.
+
+### 12.133 The optional worktree cleanup slot
+
+Git worktrees pile up under a repo as branches merge. The core owns the engine, `server/modules/worktree_cleanup.py`, and the consumer owns what it looks at.
+
+- **Data, not code.** `repos` (key, path, `owner/name` slug, `min_prs` floor), `protected_paths`, `protected_branches` (main, master, develop and trunk are always on the list), `backup_dir`, `idle_days`, `auto_min_age_s`, `max_changes`, `pr_limit`, `regen_names`. A bad config is a 500 with the reason, never a partial one. A request reaches a repo by its key and a worktree by a path git itself lists for that repo.
+- **Four states.** remove, review, idle, keep, as the module header lists them. Proof that work landed is tip equality with the merged PR head, because a squash merge leaves the branch commits off the default branch. One `gh pr list --state all` per repo per scan, and a read that may be short fails the scan.
+- **Acting rules.** A removal is a dry run by default. The dry run returns an approval hash of the live rows, the real call repeats it with the typed folder names, a stale approval is 409, a row with work needs a backup and the counts, one such row per request. Loopback only, `worktrees.clean` through the provider's `authorize` (a write with no authorizer is closed), an unreadable or empty process table refuses, the result is read back, one audit line per attempt names the actor. Remote branches are never touched. Strip deletes only the named regenerable folders of quiet worktrees, with its own dry run and approval.
+- **Slot.** `OPSCENTER_WORKTREE_CONFIG` (a JSON file) or `OPSCENTER_WORKTREE_PROVIDER` (a class with `config()` and an optional `authorize`) turns it on. State is `worktree-cleanup.json`, and `worktree-cleanup-KEY.json` for the other repos, in the dashboard folder.
