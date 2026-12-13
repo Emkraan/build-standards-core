@@ -109,7 +109,13 @@ def reads_in_source(source: str) -> list[tuple[str, str]]:
             func = node.func
             attr = func.attr if isinstance(func, ast.Attribute) else None
             plain = func.id if isinstance(func, ast.Name) else None
-            if (
+            if plain == "Slot":
+                # A slot descriptor (server/slots): every setting it names, whether given as a string or in the any_env tuple.
+                for sub in ast.walk(node):
+                    name = _const(sub)
+                    if name:
+                        found.append((name, "(none)"))
+            elif (
                 isinstance(func, ast.Attribute)
                 and _is_environ(func.value)
                 and attr in ("get", "setdefault")

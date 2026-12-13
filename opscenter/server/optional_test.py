@@ -107,6 +107,19 @@ class Off(Base):
         self.assertEqual(optional.register(probe), [])
         self.assertEqual((probe.routes, probe.background), ([], []))
 
+    def test_every_slot_is_one_file_with_a_unique_name_and_an_importable_module(self):
+        import importlib.util
+
+        import optional
+
+        found = optional.slots()
+        names = [s.name for s in found]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertIn("disk_cleanup", names)
+        for s in found:
+            self.assertTrue(s.flag or s.any_env, s.name)
+            self.assertTrue(importlib.util.find_spec(s.module.split(".")[0]), s.name)
+
     def test_nothing_is_imported_either(self):
         code = (
             f"import sys; sys.path.insert(0, {str(HERE)!r}); import routes; routes.build(); "
