@@ -1,21 +1,55 @@
 # Changelog
 
-## 2026-12-11 (v2.146.0, opscenter: Plans review pills, a wrap up strip, a document cap and a clamped summary)
+## 2026-12-11 (v2.125.0, backlog: a tackle session gets the scope rule for its kind)
 
-- Added: the Plans page shows a `Stuck`, `Waiting`, `All tickets closed` or `Quiet N days` pill from the `review` flags of the engine change, so an active tracker the Behind check cannot catch is visible.
-- Added: a project whose only open steps are documentation or a ticket close moves out of the active grid into a `Built, waiting on docs and ticket close` strip that lists those steps.
-- Added: a project card lists three documents and opens the rest from `N more`. A tracker summary over 420 characters clamps to five lines with `Show more`.
-- Added: one browser test in `tests/plansDelete.test.mjs` for the pills, the strip, the cap and the summary.
-- Adoption risk: low. A server without the review flags shows none of the new pills and keeps every project in the grid. Needs the engine change (#469) for the flags.
+- Changed: the tackle item for a Debt and improvements entry now carries a scope rule before the entry body. An improvement is built exactly as written and asks before the scope grows. A debt entry fixes the root cause where safe and needs an explicit yes before anything destructive, any risk acceptance or any change to another team's component.
+- Changed: the item also tells the session to update the entry's Status line in the source file when the work is done.
+- Added: 1 test in `server/modules/eng_backlog_test.py` for each kind, an unknown kind, and the rule coming before the entry body that is cut at 6000 characters.
+- Adoption risk: low. Only the text a session starts with grows. The slot, the routes and the item keys are unchanged.
+## 2026-12-11 (v2.124.0, action center: the Routing tab pages its long lists)
 
-## 2026-12-11 (v2.145.0, opscenter: plan review flags, wrap up steps and the stuck plans badge)
+- Changed: the Routing tab shows 25 rows of the considered and routed away lists, and a "Show n more (m left)" button adds 25 per click. The first page returns when the view changes.
+- Changed: the "what happened" cell shows a short outcome pill and the reason as wrapping text, so a long reason no longer squeezes the Input column.
+- Added: `lib/routingPage.ts` with `capRows`, `moreLabel` and `splitFate`, and 4 node tests in `tests/routingPage.test.mjs`. `tsc` passes.
+- Adoption risk: low. A list of 25 rows or fewer looks the same as before.
+## 2026-12-11 (v2.123.0, action center: the Completed log shows a week of days at a time)
 
-- Added: each live active tracker in `GET /api/plans` carries `review` (`closed_out`, `open_steps`, `quiet_days`, `wrap_up`, `stuck`, `waiting`) and a tracker with only documentation and ticket close steps left carries `wrap_steps`. The ticket close pattern follows the configured project keys.
-- Added: `PLANS_GATE_STATE`, an optional state file where a consumer's reconcile job records how many times it handed a tracker to an agent. A tracker handed over twice and still flagged is Stuck when also stale (behind, a placeholder, or not written for 2 days) and Waiting when written recently, because its open steps wait on an outside event. With no file, or a missing or unreadable one, both are null.
-- Added: `plans.stuck_slugs()` and `plans_stuck` on `GET /api/badges`. With no state file it answers an empty list without reading the plans folder, so the badge call costs nothing for a consumer with no reconcile job.
-- Added: 15 tests in `server/modules/plans_test.py` (the flags, the null state, a missing and an unreadable file, Stuck, Waiting and the turn between them, Behind, a placeholder, wrap up with and without a real step, another project key) and 2 assertions in `server/modules/badges_test.py`.
-- Docs: DESIGN 12 plans paragraph, `plans/plan-page.md` and `SETTINGS.md`.
-- Adoption risk: low. Two new keys on an existing payload and one optional setting. A consumer that reads neither sees no change.
+- Changed: the Completed tab shows the newest 7 day groups, and a "Show older days, n more" button adds 7 more per click. Months of history no longer render at once.
+- Changed: switching between Completed and Dismissed resets the cap, and a filter shows every match so a hit on an older day is never hidden.
+- Added: `lib/dayCap.ts` with `visibleDays` and `olderDays`, and 4 node tests in `tests/dayCap.test.mjs` (the first week, adding weeks, the filter state, a short log and a bad cap). `tsc` passes.
+- Adoption risk: low. A log of 7 days or fewer looks the same as before.
+## 2026-12-11 (v2.122.0, opscenter: board build hardening)
+
+- Added: `OPSCENTER_SCHEDULE` (the zone, weekdays, hours, slot and grace of the collectors, and how old the analysis may be). With it set, each monitor row carries `lapsed` and the board carries `synth_stale`, both decided on the server so a page only shows a verdict, and a quiet weekend or night is never a lapse. A missing or unreadable stamp fails closed. Unset, neither key is written.
+- Added: `freeze.json` carries `sync` (`ok`, `last_ok`, `error`, `stale`) when a freeze sync status file exists, so a stopped job or a lapsed sign-in shows instead of a quiet old calendar. Settings `OPSCENTER_FREEZE_SYNC_STATUS` and `OPSCENTER_FREEZE_SYNC_STALE_H` (default 36).
+- Added: one bundler at a time. A second run exits and writes nothing, or waits with `--wait`. Settings `OPSCENTER_BUNDLE_LOCK` and `OPSCENTER_BUNDLE_WAIT_S`.
+- Changed: the bundle writes each file atomically and not at all when the content is unchanged, so a reader never sees half a file and a watcher sees no change for an unchanged dataset. `board_build.main` takes `argv`.
+- Added: 18 tests in `engine/board_build_test.py` (null state, bad schedule, the weekday rules, a schedule that is not New York, the freeze sync cases, the lock and the quiet write). The 9 existing tests pass unchanged.
+- Found on a real consumer: a collector that stopped overnight read as a failure every morning, and a stopped freeze sync left a stale calendar on the header with no sign.
+- Adoption risk: low. With none of the new settings the bundle writes the same data as before, apart from the atomic write.
+## 2026-12-11 (v2.121.0, reviews: a privileged card says its plan is stale when main moved past it)
+
+- Added: `superseded(s)` in `server/modules/card_brief.py`. For a privileged run on main it lists the commits main took after the run's commit that change a file declaring a resource the plan touches. It is empty for any other card, when main has not moved, and when git cannot answer.
+- Changed: a stale card carries `superseded` and a warning that says to reject it, because approving applies the older code and undoes that change. It skips the open PR check, and the auto-approve rule never clears it.
+- Changed: the privileged review card shows a `superseded by <sha>` tag, hides Approve and offers Reject, and the brief header reads "Superseded, reject this run".
+- Added: 1 test in `server/modules/card_brief_test.py` covering the stale state, the auto rule, a run off main, another lane, an empty sha, main not moved and git failing.
+- Depends on the terraform card facts change (`main_changes_since`, `files_defining` at a ref).
+- Adoption risk: low. With no later commit on the touched files, nothing changes.
+
+## 2026-12-11 (v2.120.0, opscenter: the automation approve route)
+
+- Added: `POST /api/automation/approve`. The app already posted the buttons and the Approve step of an automation card to it (`apiAutomationApprove`), and the core had no route behind it, so every click answered 404. `server/modules/automation_approve.py` reads the stored card, so the client only names it: a closed card or a button the card does not carry answers 409 with no write, and run ids come from the stored button. The two image build buttons run through `image_watch.act`, which re-reads the live run first. Any other kind goes to the optional provider `OPSCENTER_AUTOMATION_PROVIDER` (`handle(kind, card, button, payload)`). With no provider a kind nobody handles answers 400 and never a 5xx. A 200 with `resolve` marks the board item handled.
+- Added: 10 tests in `server/modules/automation_approve_test.py` (null state, bad body, closed card, a button the card lacks, provider on, provider failure, provider declines, bad provider file, built-in rerun with fake binaries) and 1 in `server/server_test.py` (the route is registered and answers over HTTP with no provider).
+- Docs: DESIGN 12.115, the two notes in 12.67 that kept the route out, `modules/README.md`, `SETTINGS.md`.
+- Adoption risk: low. The route is new and a consumer that serves its own handler for this path keeps it. No page route changed, so `routes.lock.json` is untouched.
+
+## 2026-12-11 (v2.119.0, lan login: the lockout counts strikes inside a window and its numbers are parameters)
+
+- Changed: `server/modules/lan_login.py` kept one counter per address that only a good sign in cleared, so four slips spread over a week left the address one slip from a five minute lock. It now keeps the time of each wrong password and counts only those inside the window. A lock ends when the oldest strike of the last five is five minutes old. A locked address is still refused without checking the password and its refusals add no strike.
+- Added: `LanLogin(lock_after=5, lock_seconds=300)` and the settings `OPSCENTER_LAN_LOCK_AFTER` and `OPSCENTER_LAN_LOCK_SECONDS`. Unset, zero, negative or not a number keeps the default, so the gate never opens on a typo. `Retry-After` follows the setting.
+- Changed: the table of tracked addresses is capped at 1024 entries, expired ones go first and then the least recent, so a scan from many addresses cannot grow it without end.
+- Added: 6 tests, 4 in `server/modules/lan_login_test.py` (slips far apart, the lock end, the parameters, the cap) and 2 in `server/lan_access_test.py` (defaults on bad values, the environment). 43 pass in the two files.
+- Adoption risk: low. Defaults are the old numbers. Only the slow slip case changes, in the safer direction for the person at the keyboard and with no change for a burst of five.
 ## 2026-12-11 (v2.105.0, reviews: terraform card facts for a stale plan and a role shown by id)
 
 - Added: `main_changes_since(sha, files)` in `server/modules/tf_context.py`, the commits main took after a run's commit that change given files, newest first. It returns an empty list for a short or missing sha or no files and raises `CtxError` when git cannot answer.
