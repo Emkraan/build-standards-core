@@ -29,6 +29,9 @@ TMP = Path(tempfile.mkdtemp(prefix="pr-landing-"))
             },
             "destroy_gate": "destroy approval",
             "destroy_appliers": ["tfapply", "runbooks"],
+            "identity_appliers": ["consent"],
+            "identity_prefix": "infra/consent",
+            "app_infra_pattern": "^apps/([^/]+)/infra/",
         }
     )
 )
@@ -313,6 +316,60 @@ class Card(unittest.TestCase):
             "could not read the PR file list",
             " ".join(pl.structure(subject("need"), land)["risks"]),
         )
+
+
+class Ready(unittest.TestCase):
+    def test_no_config_reads_no_app_root_and_no_identity_root(self):
+        os.environ["OPSCENTER_LANDING_CONFIG"] = str(TMP / "none.json")
+        try:
+            r = pl.ready_reach(["apps/hub/infra/main.tf", "infra/consent/x.tf"], SPEC)
+            self.assertEqual(r["roots"], [{"root": "consent", "applier": "consent"}])
+            self.assertFalse(r["identity"])
+            self.assertFalse(r["shared"])
+        finally:
+            os.environ["OPSCENTER_LANDING_CONFIG"] = str(TMP / "landing.json")
+
+    def test_reach_names_the_roots_the_apply_tier_lands(self):
+        r = pl.ready_reach(
+            ["infra/core/prod/main.tf", "infra/core/dev/main.tf", "apps/hub/infra/a.tf"], SPEC
+        )
+        self.assertEqual({x["root"] for x in r["roots"]}, {"core", "hub"})
+        self.assertFalse(r["identity"])
+
+    def test_the_owner_applied_root_and_a_shared_module(self):
+        r = pl.ready_reach(["infra/identities/a.tf", "infra/modules/m/main.tf"], SPEC)
+        self.assertEqual(r["roots"], [])
+        self.assertTrue(r["shared"])
+
+    def test_unknown_file_list_says_so(self):
+        says = pl.ready_says(pl.ready_reach(None, SPEC))
+        self.assertIn("could not be read", says)
+        self.assertIn("does not merge anything", says)
+
+    def test_says_names_roots_identity_and_shared(self):
+        says = pl.ready_says(pl.ready_reach(["infra/consent/a.tf", "infra/modules/m/a.tf"], SPEC))
+        self.assertIn("consent", says)
+        self.assertIn("identity", says)
+        self.assertIn("shared Terraform module", says)
+
+
+class PlanOnly(unittest.TestCase):
+    def test_only_the_plan_gate_means_no_pr_approval(self):
+        s = subject("need")
+        s["sources"] = ["tfplan"]
+        self.assertTrue(pl.plan_only(s))
+        card = pl.structure(s, landing([]))
+        self.assertTrue(card["plan_only"])
+        self.assertIn("not a PR approval", card["ask"])
+        self.assertIn("Let the plan run approves only", card["click"])
+        self.assertTrue(card["risks"][0].startswith("Letting the plan run"))
+
+    def test_a_review_escalation_is_not_plan_only(self):
+        s = subject("need")
+        s["sources"] = ["review", "tfplan"]
+        self.assertFalse(pl.plan_only(s))
+        self.assertNotIn("plan_only", pl.structure(s, landing([])))
+        self.assertFalse(pl.plan_only(subject("mine")))
 
 
 class Prose(unittest.TestCase):
