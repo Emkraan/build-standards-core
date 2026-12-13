@@ -11,6 +11,11 @@ Front door (sessions and crons):
     dated Update line. Otherwise a new entry is written with the next free id (ids are reserved under a
     lock, so two sessions never hand out the same id). --new forces a new entry.
   backlog.py similar --title "..." --text "..."   prints the closest open entries, writes nothing.
+  backlog.py workstream --kind IMP --title "..." --why "..." --members IMP-1,IMP-2   group a new theme.
+  backlog.py group --into IMP-314 --members IMP-1,IMP-2   fold siblings into an existing workstream.
+  backlog.py pending [--brief]   open single entries with workstream and sibling match hints, a duplicate pair
+                                 shortlist, workstreams over 15 members and a wake verdict. Writes nothing.
+  backlog.py mark                records that the grouping session has looked at every current single entry.
   backlog.py run [--dry-run]                       the scheduled curation pass.
 
 Scheduled pass (auto actions are logged and undoable from the page, nothing is deleted):
@@ -51,6 +56,10 @@ SUGGEST_FOLD = 0.30  # a clear winner at this score folds on its own, a tie stay
 UPDATE_MATCH = 0.22  # add: append to the matched entry instead of writing a new one
 MARGIN = 1.8  # add: best must be this multiple of the runner-up (a wrong update is hard to spot)
 FOLD_MARGIN = 1.4  # scheduled pass, same kind and lane only, undoable from the strip (10/30 calibration)  # best score must be at least this multiple of the runner-up
+WS_FLOOR = 0.19  # a workstream as a whole must score this to take a new entry
+WS_MARGIN = 1.25
+WS_CHILD_BODY = 500  # characters of each member that count toward its workstream
+WS_BONUS_CAP = 0.05  # a workstream holds every member's references, so shared ones prove little
 STALE_DAYS = 60
 PR_CHECKS_PER_RUN = 40
 
@@ -159,6 +168,7 @@ STOP = set(
         "approved",
     ]
 )
+FILE_REF_RE = re.compile(r"[\w.-]+\.(?:py|tsx?|ps1|json|ya?ml|sh|mjs)")
 TERMINAL_RE = re.compile(r"(?<![a-z] )\b(SHIPPED|RESOLVED|DONE|Done)\b[ .,:]")
 PARTIAL_RE = re.compile(
     r"\b(part|half|leg|wave|phase|step)\s+(\d+\s+)?(resolved|shipped|done)\b|still open|open:|residual|remaining|"
@@ -269,8 +279,16 @@ def hard_refs(text):
 class Index:
     """TF-IDF over title (weighted 3x) plus body for the rows given."""
 
-    def __init__(self, rows):
+    def _refs(self, text):
+        refs = hard_refs(text)
+        if not self.files_count:  # a bare filename is shared by unrelated work
+            refs = {x for x in refs if not FILE_REF_RE.fullmatch(x)}
+        return refs
+
+    def __init__(self, rows, bonus_cap=0.25, files_count=True):
         self.rows = rows
+        self.bonus_cap = bonus_cap
+        self.files_count = files_count
         self.docs = [self._doc(r["title"], r["body"]) for r in rows]
         df = Counter()
         for d in self.docs:
@@ -278,7 +296,7 @@ class Index:
         self.n = max(len(self.docs), 1)
         self.idf = {w: math.log((1 + self.n) / (1 + c)) + 1 for w, c in df.items()}
         self.vecs = [self._vec(d) for d in self.docs]
-        self.refs = [hard_refs(r["title"] + "\n" + r["body"]) - {r["id"].lower()} for r in rows]
+        self.refs = [self._refs(r["title"] + "\n" + r["body"]) - {r["id"].lower()} for r in rows]
 
     @staticmethod
     def _doc(title, body):
@@ -296,8 +314,8 @@ class Index:
     def score(self, title, body, i):
         q = self._vec(self._doc(title, body))
         cos = sum(x * self.vecs[i].get(w, 0.0) for w, x in q.items())
-        shared = (hard_refs(title + "\n" + body) & self.refs[i]) - {"pr #"}
-        bonus = min(0.25, 0.1 * len(shared))
+        shared = (self._refs(title + "\n" + body) & self.refs[i]) - {"pr #"}
+        bonus = min(self.bonus_cap, 0.1 * len(shared))
         return round(min(1.0, cos + bonus), 3), sorted(shared)
 
     def clear_winner(self, title, body, floor, skip_uid=None, only=None, margin=None):
@@ -328,6 +346,55 @@ def _lane(r):
 def open_rows(rows=None):
     rows = rows if rows is not None else eb.all_rows()
     return [r for r in rows if r["bucket"] in ("decide", "todo", "parked") and not r.get("parent")]
+
+
+_STATUS_LINE = re.compile(r"^\s*-?\s*\*{0,2}Status\*{0,2}\s*(?:\([^)]*\))?\s*:.*$", re.M)
+
+
+def _no_status(body):
+    """A member's status line repeats its parent's title, so it is left out of the workstream document."""
+    return _STATUS_LINE.sub("", body or "")
+
+
+def workstream_index(rows, opened):
+    """Index of the open workstreams, each one document: its text plus its members' titles and body starts."""
+    by_uid = {r["uid"]: r for r in rows}
+    cents = []
+    for p in opened:
+        kids = [by_uid[u] for u in p.get("children", []) if u in by_uid]
+        if not kids:
+            continue
+        cents.append(
+            {
+                "uid": p["uid"],
+                "id": p["id"],
+                "kind": p["kind"],
+                "bucket": p["bucket"],
+                "title": " . ".join([p["title"]] + [k["title"] for k in kids]),
+                "body": " ".join(
+                    [_no_status(p["body"])] + [_no_status(k["body"])[:WS_CHILD_BODY] for k in kids]
+                ),
+                "row": p,
+            }
+        )
+    return Index(cents, bonus_cap=WS_BONUS_CAP, files_count=False)
+
+
+def workstream_match(idx, title, body, kind, bucket, skip_uid=None):
+    """(score, shared, workstream row) when one open workstream of this kind and bucket clearly matches."""
+    if not idx.rows:
+        return None
+    win = idx.clear_winner(
+        title,
+        body,
+        WS_FLOOR,
+        skip_uid=skip_uid,
+        only=lambda c: c["kind"] == kind and c["bucket"] == bucket,
+        margin=WS_MARGIN,
+    )
+    if not win:
+        return None
+    return win[0], win[1], win[2]["row"]
 
 
 # ---------------------------------------------------------------- writes
@@ -404,6 +471,80 @@ def new_entry(kind, title, text, status, goal="", effort="", severity=""):
     return eid
 
 
+def _open_member(rows, key, kind):
+    row = eb.resolve_id(key, rows)
+    if (
+        row["kind"] != kind
+        or row["bucket"] not in ("decide", "todo", "parked")
+        or row.get("parent")
+    ):
+        raise ValueError(f"{row['id']} is not an open {kind} entry that can be folded")
+    return row
+
+
+def group(into, members):
+    """Fold open entries into an existing workstream. Returns the member ids folded."""
+    rows = eb.all_rows()
+    parent = eb.resolve_id(into, rows)
+    if parent.get("parent") or parent["bucket"] not in ("decide", "todo", "parked"):
+        raise ValueError(f"{parent['id']} is not an open entry")
+    rows_m = [_open_member(rows, m, parent["kind"]) for m in members]
+    if any(r["uid"] == parent["uid"] for r in rows_m):
+        raise ValueError("an entry cannot fold into itself")
+    done = []
+    for m in rows_m:
+        cur = next(r for r in eb.all_rows() if r["uid"] == m["uid"])
+        _write_status(
+            cur,
+            f"folded into {parent['id']} ({parent['title'][:70]}) {_today()} (grouped by curation, same theme).",
+            "group",
+        )
+        done.append(m["id"])
+    cur_parent = next(r for r in eb.all_rows() if r["uid"] == parent["uid"])
+    append_update(
+        cur_parent,
+        f"folded {len(done)} more entries into this workstream",
+        "Members: " + ", ".join(done) + ".",
+    )
+    return done
+
+
+def workstream(kind, title, why, members, goal="", effort="M overall, each member S"):
+    """Write a new workstream entry that lists its members, then fold each member into it."""
+    rows = eb.all_rows()
+    rows_m = [_open_member(rows, m, kind) for m in members]
+    if len(rows_m) < 2:
+        raise ValueError("a workstream needs at least two members")
+    eid = reserve_id(kind)
+    path = eb.TD_FILE if kind == "TD" else eb.IMP_FILE
+    head = f"### {eid}: {title}" if kind == "IMP" else f"## {eid}: {title} (NEW {_today()})"
+    status = f"suggested {_today()}" if kind == "IMP" else f"OPEN {_today()}"
+    block = [
+        head,
+        f"- **Status**: {status} (workstream from curation, folds {len(rows_m)} entries)",
+    ]
+    if goal:
+        block.append(f"- **Goal**: {goal}")
+    block.append(f"- **Effort**: {effort}")
+    block.append(f"- **Why together**: {why.strip()}")
+    block.append("- **Members** (each keeps its own text, status reads folded into this entry):")
+    block += [f"  - {r['id']}: {r['title']} (was {r['outcome'] or 'open'})" for r in rows_m]
+    block += ["", ""] if kind == "IMP" else ["", "---", "", ""]
+    with eb.file_lock(path):
+        lines = path.read_text(encoding="utf-8").splitlines(True)
+        first = next((i for i, ln in enumerate(lines) if eb.HEAD_RE.match(ln)), len(lines))
+        lines.insert(first, "\n".join(block))
+        eb.atomic_write(path, "".join(lines))
+    for m in rows_m:
+        cur = next(r for r in eb.all_rows() if r["uid"] == m["uid"])
+        _write_status(
+            cur,
+            f"folded into {eid} ({title[:70]}) {_today()} (grouped by curation, same theme).",
+            "group",
+        )
+    return {"id": eid, "members": [r["id"] for r in rows_m]}
+
+
 def add(kind, title, text="", status="", goal="", effort="", severity="", into="", force_new=False):
     """Front door. Returns a dict describing what was written."""
     rows = eb.all_rows()
@@ -425,6 +566,20 @@ def add(kind, title, text="", status="", goal="", effort="", severity="", into="
             "score": s,
             "shared": shared,
         }
+    if not force_new:
+        bucket = "decide" if kind == "IMP" else "todo"
+        ws = workstream_match(workstream_index(rows, cands), title, text, kind, bucket)
+        if ws:
+            sc, shared, target = ws
+            append_update(target, title, text)
+            return {
+                "action": "update",
+                "into": target["id"],
+                "uid": target["uid"],
+                "score": sc,
+                "shared": shared,
+                "workstream": True,
+            }
     eid = new_entry(kind, title, text, status, goal, effort, severity)
     return {
         "action": "new",
@@ -518,6 +673,7 @@ def run(dry=False, gh=True):
 
     closing = {a[1]["uid"] for a in actions}
     idx = Index([r for r in opened if r["uid"] not in closing])
+    ws_idx = workstream_index(rows, [r for r in opened if r["uid"] not in closing])
     folding, targets = set(), set()
     for r in opened:
         if r["uid"] in closing:
@@ -554,6 +710,26 @@ def run(dry=False, gh=True):
                             "fold",
                             r,
                             f"folded into {p['id']} ({p['title'][:70]}) {_today()} (auto-curated, match {sc}, {why}).",
+                        )
+                    )
+                    continue
+            # 2b. no single entry matches, but one workstream as a whole clearly does (same kind and bucket)
+            wm = workstream_match(
+                ws_idx, r["title"], r["body"], kind, r["bucket"], skip_uid=r["uid"]
+            )
+            if wm:
+                sc, _shared, p = wm
+                if (
+                    f"fold:{p['id']}" not in s["dismissed"].get(r["uid"], [])
+                    and p["uid"] not in folding
+                ):
+                    folding.add(r["uid"])
+                    targets.add(p["uid"])
+                    actions.append(
+                        (
+                            "fold",
+                            r,
+                            f"folded into {p['id']} ({p['title'][:70]}) {_today()} (auto-curated, workstream match {sc}).",
                         )
                     )
                     continue
@@ -630,16 +806,202 @@ def run(dry=False, gh=True):
         s["hints"] = hints
         s["generated_utc"] = _now().strftime("%Y-%m-%dT%H:%M:%SZ")
         s["last_actions"] = len(actions)
+        gone = closing | folding
+        s["counts"] = dict(Counter(r["bucket"] for r in opened if r["uid"] not in gone))
         s.pop("reserved_stale", None)
         _locked(
             lambda cur: cur.update(
-                {k: s[k] for k in ("hints", "log", "prs", "generated_utc", "last_actions")}
+                {
+                    k: s[k]
+                    for k in ("hints", "log", "prs", "generated_utc", "last_actions", "counts")
+                }
             )
         )
     return {
         "actions": [(a, r["id"], st[:140]) for a, r, st in actions],
         "hints": sum(len(v) for v in hints.values()),
     }
+
+
+HELD_STATUS = (
+    "approved",
+    "accepted",
+    "built",
+    "active",
+    "in progress",
+    "in review",
+    "building",
+    "tackling",
+)
+GROUP_WAKE_NEW = 3  # new ungrouped entries that wake the grouping session on their own
+GROUP_WAKE_HOURS = 48  # one or two new entries wake it once the last pass is this old
+WS_MAX_MEMBERS = 15  # a workstream larger than this is split by theme
+DUP_FLOOR = 0.30  # closest-pair shortlist for duplicate review, never applied
+DUP_PAIRS_MAX = 25
+
+
+def duplicate_candidates(rows, new_uids):
+    """Closest pairs of live entries (open singles and workstream members) where at least one has not been
+    reviewed yet. A shortlist for the grouping session to judge, never applied: text similarity ranked 4 of the 7
+    real duplicates found in the first calibration inside its top 29 pairs, next to many related but distinct pairs. new_uids are the
+    entries the grouping session has not seen, a pair needs at least one of them."""
+    live = []
+    for r in rows:
+        member = r.get("parent") and (r["status"] or "").lower().startswith("folded")
+        single = (
+            r["bucket"] in ("decide", "todo", "parked")
+            and not r.get("children")
+            and not r.get("parent")
+        )
+        if member or single:
+            live.append(dict(r, body=_no_status(r["body"])))
+    if len(live) < 2:
+        return []
+    idx = Index(live, bonus_cap=0.05, files_count=False)
+    where = {r["uid"]: r.get("parent") or "" for r in live}
+    out = {}
+    for i, r in enumerate(live):
+        if r["uid"] not in new_uids:
+            continue
+        for j, o in enumerate(live):
+            if i == j:
+                continue
+            a, b = idx.vecs[i], idx.vecs[j]
+            if len(a) > len(b):
+                a, b = b, a
+            cos = sum(x * b.get(w, 0.0) for w, x in a.items())
+            if cos >= DUP_FLOOR:
+                key = tuple(sorted((r["uid"], o["uid"])))
+                out[key] = max(out.get(key, 0), round(cos, 3))
+    by_uid = {r["uid"]: r for r in live}
+    pairs = []
+    for (u1, u2), sc in sorted(out.items(), key=lambda kv: -kv[1])[:DUP_PAIRS_MAX]:
+        x, y = by_uid[u1], by_uid[u2]
+        pairs.append(
+            {
+                "score": sc,
+                "a": x["id"],
+                "a_title": x["title"][:90],
+                "a_in": where[u1],
+                "b": y["id"],
+                "b_title": y["title"][:90],
+                "b_in": where[u2],
+            }
+        )
+    return pairs
+
+
+def grouping_pending(rows=None, state=None):
+    """What the grouping session needs: the open single entries (Needs decision and To do, not approved or in
+    progress), which of them it has not yet seen, and for each the closest workstream and closest siblings.
+    The match scores are hints for a judgment pass, they are never applied here(calibration: top
+    workstream match was right for about half the members that belonged in one, so grouping is judgment)."""
+    rows = rows if rows is not None else eb.all_rows()
+    state = state if state is not None else load_state()
+    opened = open_rows(rows)
+    singles = [
+        r
+        for r in opened
+        if not r.get("children")
+        and r["bucket"] in ("decide", "todo")
+        and not (r["status"] or "").lower().startswith(HELD_STATUS)
+    ]
+    seen = set((state.get("grouping") or {}).get("seen", []))
+    ws_idx = workstream_index(rows, opened)
+    sib_idx = Index(singles)
+    entries = []
+    for r in singles:
+        ws = (
+            ws_idx.best(r["title"], r["body"], limit=2, only=lambda c, r=r: c["kind"] == r["kind"])
+            if ws_idx.rows
+            else []
+        )
+        sib = sib_idx.best(
+            r["title"],
+            r["body"],
+            skip_uid=r["uid"],
+            limit=3,
+            only=lambda c, r=r: c["kind"] == r["kind"],
+        )
+        entries.append(
+            {
+                "id": r["id"],
+                "uid": r["uid"],
+                "kind": r["kind"],
+                "bucket": r["bucket"],
+                "date": r["date"],
+                "title": r["title"],
+                "new": r["uid"] not in seen,
+                "workstream_hints": [
+                    {"id": c["id"], "score": sc} for sc, _sh, c in ws if sc >= 0.08
+                ],
+                "sibling_hints": [{"id": c["id"], "score": sc} for sc, _sh, c in sib if sc >= 0.12],
+            }
+        )
+    last = (state.get("grouping") or {}).get("at")
+    hours = None
+    if last:
+        hours = round(
+            (
+                _now()
+                - dt.datetime.strptime(last, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+            ).total_seconds()
+            / 3600,
+            1,
+        )
+    new = sum(1 for x in entries if x["new"])
+    sizes = (state.get("grouping") or {}).get("sizes", {})
+    oversized = []
+    for c in ws_idx.rows:
+        n = len(c["row"].get("children", []))
+        if n > WS_MAX_MEMBERS:
+            oversized.append(
+                {
+                    "id": c["id"],
+                    "title": c["row"]["title"],
+                    "members": n,
+                    "grew": n > sizes.get(c["uid"], 0),
+                }
+            )
+    wake = (
+        new >= GROUP_WAKE_NEW
+        or (new >= 1 and (hours is None or hours >= GROUP_WAKE_HOURS))
+        or any(x["grew"] for x in oversized)
+    )
+    return {
+        "eligible": len(entries),
+        "new": new,
+        "last_pass": last,
+        "hours_since_pass": hours,
+        "wake": wake,
+        "oversized": oversized,
+        "duplicate_candidates": duplicate_candidates(rows, {x["uid"] for x in entries if x["new"]}),
+        "workstreams": [
+            {
+                "id": c["id"],
+                "kind": c["kind"],
+                "bucket": c["bucket"],
+                "title": c["row"]["title"],
+                "members": len(c["row"].get("children", [])),
+            }
+            for c in ws_idx.rows
+        ],
+        "entries": entries,
+    }
+
+
+def grouping_mark(rows=None):
+    """Record the entries the grouping session has now looked at, so only later arrivals wake it again."""
+    rows = rows if rows is not None else eb.all_rows()
+    pend = grouping_pending(rows, load_state())
+    seen = [x["uid"] for x in pend["entries"]]
+    sizes = {
+        c["uid"]: len(c["row"].get("children", []))
+        for c in workstream_index(rows, open_rows(rows)).rows
+    }
+    at = _now().strftime("%Y-%m-%dT%H:%M:%SZ")
+    _locked(lambda cur: cur.update({"grouping": {"at": at, "seen": seen, "sizes": sizes}}))
+    return {"marked": len(seen), "at": at}
 
 
 def dismiss(uid, key):
@@ -662,6 +1024,7 @@ def summary():
         # The whole count of the week, not the 30 shown, for the page's Auto-curated line.
         "auto_week_count": sum(1 for e in s["log"] if e.get("at", "") >= week),
         "hints": s["hints"],
+        "counts": s.get("counts", {}),
     }
 
 
@@ -686,8 +1049,35 @@ def main(argv=None):
     r = sub.add_parser("run", help="scheduled curation pass")
     r.add_argument("--dry-run", action="store_true")
     r.add_argument("--no-gh", action="store_true")
+    g = sub.add_parser("group", help="fold open entries into an existing workstream")
+    g.add_argument("--into", required=True)
+    g.add_argument("--members", required=True, help="comma separated ids")
+    w = sub.add_parser("workstream", help="write a new workstream and fold its members into it")
+    w.add_argument("--kind", choices=("IMP", "TD"), required=True)
+    w.add_argument("--title", required=True)
+    w.add_argument("--why", required=True, help="why these belong together, one or two sentences")
+    w.add_argument("--members", required=True, help="comma separated ids, at least two")
+    w.add_argument("--goal", default="")
+    w.add_argument("--effort", default="M overall, each member S")
+    gp = sub.add_parser(
+        "pending",
+        help="entries the grouping session should look at, with match hints, writes nothing",
+    )
+    gp.add_argument("--brief", action="store_true", help="counts and the wake verdict only")
+    sub.add_parser(
+        "mark",
+        help="record that the grouping session has looked at every current open single entry",
+    )
     sub.add_parser("next-id").add_argument("kind", choices=("IMP", "TD"))
     ns = ap.parse_args(argv)
+    try:
+        return _dispatch(ns)
+    except (KeyError, ValueError) as e:
+        print(json.dumps({"error": str(e).strip("'")}), file=sys.stderr)
+        return 2
+
+
+def _dispatch(ns):
     if ns.cmd == "add":
         out = add(
             ns.kind, ns.title, ns.text, ns.status, ns.goal, ns.effort, ns.severity, ns.into, ns.new
@@ -698,8 +1088,39 @@ def main(argv=None):
             {"id": r["id"], "title": r["title"], "score": sc, "shared": sh}
             for sc, sh, r in idx.best(ns.title, ns.text, limit=5)
         ]
+        allrows = eb.all_rows()
+        wsm = workstream_match(
+            workstream_index(allrows, open_rows(allrows)), ns.title, ns.text, "IMP", "decide"
+        )
+        if wsm:
+            out.insert(
+                0,
+                {"id": wsm[2]["id"], "title": wsm[2]["title"], "score": wsm[0], "workstream": True},
+            )
+    elif ns.cmd == "group":
+        out = {"folded": group(ns.into, [x.strip() for x in ns.members.split(",") if x.strip()])}
+    elif ns.cmd == "workstream":
+        out = workstream(
+            ns.kind,
+            ns.title,
+            ns.why,
+            [x.strip() for x in ns.members.split(",") if x.strip()],
+            ns.goal,
+            ns.effort,
+        )
     elif ns.cmd == "run":
         out = run(dry=ns.dry_run, gh=not ns.no_gh)
+    elif ns.cmd == "pending":
+        out = grouping_pending()
+        if ns.brief:
+            out = {
+                k: out[k] for k in ("eligible", "new", "last_pass", "hours_since_pass", "wake")
+            } | {
+                "oversized": len(out["oversized"]),
+                "duplicate_candidates": len(out["duplicate_candidates"]),
+            }
+    elif ns.cmd == "mark":
+        out = grouping_mark()
     else:
         out = {"id": reserve_id(ns.kind)}
     print(json.dumps(out, indent=1))
