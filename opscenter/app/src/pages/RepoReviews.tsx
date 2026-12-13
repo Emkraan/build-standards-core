@@ -11,7 +11,7 @@ import AlertBanner from '../components/AlertBanner'
 import { DiscussPr } from '../components/DiscussPr'
 import { Tabs } from '../components/Tabs'
 import { postRepoRerun, type RepoIssue, type RepoPr, type RepoShipped, relTime, useRepoReviews } from '../lib/data'
-import { ErrorCard, JustActed, Line, LinkButton, LoadingCard, Locked, PrRef, ResultNote, ReviewItem, Tag, type Tone } from './reviews/parts'
+import { ErrorCard, JustActed, Line, LinkButton, LoadingCard, Locked, PrRef, QuietLine, ResultNote, ReviewItem, Tag, type Tone } from './reviews/parts'
 
 const KIND: Record<string, [Tone, string]> = {
   checks: ['alert', 'checks failing'],
@@ -179,7 +179,7 @@ function NeedsMe({ slug }: { slug: string }) {
         subtitle="PRs no lane can move (lane hold, auto-fix gave up, red checks, review requested) and issues with a reply waiting or gone quiet"
       />
       {n === 0 ? (
-        <EmptyState compact pose="celebrate" title={`Nothing in ${repo.label || slug} waits on me.`} />
+        <QuietLine>{`Nothing in ${repo.label || slug} waits on me.`}</QuietLine>
       ) : (
         <div className="rh-list">
           {repo.needs_me.map((p) => (
