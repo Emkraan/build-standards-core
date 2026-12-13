@@ -1,9 +1,12 @@
 import type { TableColumn } from '@kit'
-import { Badge, Input, Skeleton, Table, Toolbar } from '@kit'
+import { Badge, Button, Skeleton, Table, Toolbar } from '@kit'
 import { useMemo, useState } from 'react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import type { FilterConfig } from '../components/FilterBar'
+import { FilterBar, useTableFilters } from '../components/FilterBar'
 import type { HistoryMaster } from '../lib/data'
 import { useData } from '../lib/data'
+import { activeCount } from '../lib/tableFilters'
 import { EmptyState } from '../components/ds/EmptyState'
 import { Panel } from '../components/ds/Panel'
 import { Section } from '../components/ds/Section'
@@ -64,11 +67,28 @@ const LEDGER_COLS: TableColumn<LedgerRow>[] = [
   { key: 'intake', header: 'Intake', width: '110px', numeric: true },
 ]
 
+// The ledger holds a row per engineer per run, so it grows each cycle. The filter bar narrows it and the newest
+// rows show until the reader opens the rest.
+const LEDGER_FILTERS: FilterConfig<LedgerRow> = {
+  facets: [
+    { key: 'engineer', label: 'Engineer', values: (r) => [r.name] },
+    { key: 'sprint', label: 'Sprint', values: (r) => r.sprints.split(', ') },
+  ],
+  chips: [
+    { key: 'low', label: 'Completion below 75%', test: (r) => r.completion < 75 },
+    { key: 'carry', label: 'Carryover over 5', test: (r) => r.carryover > 5 },
+  ],
+  textOf: (r) => `${r.name} ${r.sprints} ${r.period}`,
+  noun: 'rows',
+  placeholder: 'Search engineer, sprint or date',
+}
+const LATEST_ROWS = 20
+
 export default function TeamHistory() {
   const { data, error } = useData<HistoryMaster>('history-master.json')
   const [metric, setMetric] = useState('completion_pct')
   const [year, setYear] = useState<string>('all')
-  const [q, setQ] = useState('')
+  const [showAll, setShowAll] = useState(false)
   const chart = usePeopleChart()
 
   const { runs, years, engineers, chartData } = useMemo(() => {
@@ -92,8 +112,9 @@ export default function TeamHistory() {
 
   const ledger = useMemo<LedgerRow[]>(
     () =>
-      runs.flatMap((r) =>
-        r.engineers.map((e) => ({
+      runs
+        .flatMap((r) =>
+          r.engineers.map((e) => ({
           id: `${r.run_key}-${e.name}`,
           period: r.period_end,
           month: r.month,
@@ -107,14 +128,20 @@ export default function TeamHistory() {
           carryover: e.carryover,
           intake: e.mid_cycle_intake,
         })),
-      ),
+        )
+        .sort((a, b) => b.period.localeCompare(a.period)),
     [runs],
   )
+
+  const tf = useTableFilters(ledger, LEDGER_FILTERS)
 
   if (error) return <EmptyState title="Could not load review history." />
   if (!data) return <Skeleton variant="card" count={2} label="Loading review history" />
 
   const single = runs.length < 2
+  const filtering = activeCount(tf.state) > 0
+  const capped = !showAll && !filtering && tf.filtered.length > LATEST_ROWS
+  const shown = capped ? tf.filtered.slice(0, LATEST_ROWS) : tf.filtered
   const label = SERIES.find((s) => s.value === metric)?.label
   const color = (i: number) => chart.t.series[i % chart.t.series.length]
 
@@ -159,29 +186,24 @@ export default function TeamHistory() {
       <Section
         title="Every assessment run"
         description="One row per engineer per run, newest first"
-        actions={
-          <Input
-            type="search"
-            className="tp-filter"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Filter runs"
-            aria-label="Filter runs"
-          />
-        }
       >
         <Panel flush>
+        <FilterBar tf={tf} />
         <Table
           caption="Run ledger"
           columns={LEDGER_COLS}
-          rows={ledger}
+          rows={shown}
           rowKey={(r) => r.id}
-          filter={q}
           defaultSort={{ key: 'period', dir: 'desc' }}
           empty={<EmptyState title="No runs recorded for this year" />}
           noMatch={<EmptyState title="No matching runs" body="Try a shorter or different filter." />}
           mobile="cards"
         />
+        {(capped || (showAll && !filtering && ledger.length > LATEST_ROWS)) && (
+          <Button size="sm" variant="ghost" className="th-more" onClick={() => setShowAll((v) => !v)}>
+            {showAll ? `Show the latest ${LATEST_ROWS} rows` : `Show all ${tf.filtered.length} rows`}
+          </Button>
+        )}
         </Panel>
       </Section>
     </div>
