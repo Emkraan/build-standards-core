@@ -1,5 +1,5 @@
-import type { SegmentedOption, TableColumn } from '@kit'
-import { Badge, Button, Card, CardHead, EmptyState, Segmented, Skeleton, Table, Toolbar } from '@kit'
+import type { TableColumn } from '@kit'
+import { Badge, Button, Skeleton, Table, Toolbar } from '@kit'
 import { useMemo, useState } from 'react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { FilterConfig } from '../components/FilterBar'
@@ -7,10 +7,15 @@ import { FilterBar, useTableFilters } from '../components/FilterBar'
 import type { HistoryMaster } from '../lib/data'
 import { useData } from '../lib/data'
 import { activeCount } from '../lib/tableFilters'
+import { EmptyState } from '../components/ds/EmptyState'
+import { Panel } from '../components/ds/Panel'
+import { Section } from '../components/ds/Section'
+import type { SegOption } from '../components/ds/Segmented'
+import { Segmented } from '../components/ds/Segmented'
 import { ChartLegend, ChartTip, usePeopleChart } from './people/chart'
 import './Team.css'
 
-const SERIES: SegmentedOption<string>[] = [
+const SERIES: SegOption<string>[] = [
   { value: 'completion_pct', label: 'Completion %' },
   { value: 'points_delivered', label: 'Points delivered' },
   { value: 'done', label: 'Tickets done' },
@@ -110,19 +115,19 @@ export default function TeamHistory() {
       runs
         .flatMap((r) =>
           r.engineers.map((e) => ({
-            id: `${r.run_key}-${e.name}`,
-            period: r.period_end,
-            month: r.month,
-            sprints: r.sprints.join(', '),
-            name: e.name,
-            completion: e.completion_pct,
-            delivered: e.points_delivered,
-            committed: e.points_committed,
-            done: e.done,
-            assigned: e.assigned,
-            carryover: e.carryover,
-            intake: e.mid_cycle_intake,
-          })),
+          id: `${r.run_key}-${e.name}`,
+          period: r.period_end,
+          month: r.month,
+          sprints: r.sprints.join(', '),
+          name: e.name,
+          completion: e.completion_pct,
+          delivered: e.points_delivered,
+          committed: e.points_committed,
+          done: e.done,
+          assigned: e.assigned,
+          carryover: e.carryover,
+          intake: e.mid_cycle_intake,
+        })),
         )
         .sort((a, b) => b.period.localeCompare(a.period)),
     [runs],
@@ -143,7 +148,7 @@ export default function TeamHistory() {
   return (
     <div className="th pp-table">
       <p className="pp-lede">
-        Month-over-month and year-over-year record for performance reviews &middot; {data.run_count} assessment run(s) on file
+        {data.run_count} assessment run(s) on file, month over month and year over year.
       </p>
 
       <Toolbar label="Trend filters">
@@ -156,15 +161,13 @@ export default function TeamHistory() {
         />
       </Toolbar>
 
-      <Card>
-        <CardHead
-          title={`Trend: ${label}`}
-          subtitle={
-            single
-              ? 'One run recorded so far. The trend line fills in as each sprint closes.'
-              : `${runs.length} runs, one line per engineer`
-          }
-        />
+      <Section
+        title={`Trend: ${label}`}
+        description={
+          single ? 'One run recorded so far. The trend line fills in as each sprint closes.' : `${runs.length} runs, one line per engineer`
+        }
+      >
+        <Panel>
         <ResponsiveContainer width="100%" height={320}>
           <LineChart data={chartData} margin={{ top: 12, right: 20, left: -10, bottom: 0 }}>
             <CartesianGrid stroke={chart.t.grid} strokeDasharray="3 3" vertical={false} />
@@ -177,14 +180,14 @@ export default function TeamHistory() {
           </LineChart>
         </ResponsiveContainer>
         <ChartLegend items={engineers.map((e, i) => ({ label: e, color: color(i) }))} />
-      </Card>
+        </Panel>
+      </Section>
 
-      <div className="pp-label">Run ledger</div>
-      <Card>
-        <CardHead
-          title="Every assessment run"
-          subtitle="One row per engineer per run, newest first"
-        />
+      <Section
+        title="Every assessment run"
+        description="One row per engineer per run, newest first"
+      >
+        <Panel flush>
         <FilterBar tf={tf} />
         <Table
           caption="Run ledger"
@@ -192,15 +195,17 @@ export default function TeamHistory() {
           rows={shown}
           rowKey={(r) => r.id}
           defaultSort={{ key: 'period', dir: 'desc' }}
-          empty={<EmptyState compact title="No runs recorded for this year" />}
-          noMatch={<EmptyState compact title="No matching runs" body="Try a shorter or different filter." />}
+          empty={<EmptyState title="No runs recorded for this year" />}
+          noMatch={<EmptyState title="No matching runs" body="Try a shorter or different filter." />}
+          mobile="cards"
         />
         {(capped || (showAll && !filtering && ledger.length > LATEST_ROWS)) && (
           <Button size="sm" variant="ghost" className="th-more" onClick={() => setShowAll((v) => !v)}>
             {showAll ? `Show the latest ${LATEST_ROWS} rows` : `Show all ${tf.filtered.length} rows`}
           </Button>
         )}
-      </Card>
+        </Panel>
+      </Section>
     </div>
   )
 }

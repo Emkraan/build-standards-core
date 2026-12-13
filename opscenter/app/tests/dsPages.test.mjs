@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8')
-const MIGRATED = ['Alerts', 'NeedsMe', 'Links', 'links/LinkHealth', 'TeamHub']
+const MIGRATED = ['Alerts', 'NeedsMe', 'Links', 'links/LinkHealth', 'TeamHub', 'TeamPerformance', 'TeamHistory', 'MemberReviews', 'YearlyReview']
 
 test('a migrated page imports its surfaces from the ds layer and no longer uses Card or CardHead', () => {
   for (const page of MIGRATED) {
@@ -61,4 +61,31 @@ test('Link health is a Section over a Panel that takes the danger tone while a l
   const src = read('../src/pages/links/LinkHealth.tsx')
   assert.match(src, /<Section\b[\s\S]*countTone="danger"/)
   assert.match(src, /<Panel tone=\{open \? 'danger' : undefined\}>/)
+})
+
+test('the Team pages draw a stat row as StatTile children, a section as Section over Panel, and an empty page as the page empty state', () => {
+  for (const page of ['TeamPerformance', 'MemberReviews', 'YearlyReview']) {
+    const src = read(`../src/pages/${page}.tsx`)
+    assert.match(src, /<StatRow>\s*<StatTile\b/, page)
+    assert.match(src, /<Section\b/, page)
+    assert.match(src, /<Panel\b/, page)
+    assert.doesNotMatch(src, /components\/StatRow'/, page)
+  }
+  assert.match(read('../src/pages/MemberReviews.tsx'), /<EmptyState page title=/)
+  assert.match(read('../src/pages/YearlyReview.tsx'), /<EmptyState page title=/)
+})
+
+test('the strengths, watch and blocked lists of a review take a state tone and not a hue name', () => {
+  for (const page of ['TeamPerformance', 'MemberReviews']) {
+    const src = read(`../src/pages/${page}.tsx`)
+    assert.doesNotMatch(src, /hue=\"(green|amber|blue|teal|red)\"/, page)
+    assert.match(src, /tone=\"success\"/, page)
+    assert.match(src, /tone=\"warning\"/, page)
+  }
+})
+
+test('a member year is an interactive Panel that navigates, so the whole tile is the control', () => {
+  const src = read('../src/pages/MemberReviews.tsx')
+  assert.match(src, /<Panel key=\{y\} as="button" interactive\b/)
+  assert.match(src, /navigate\(`\/team\/yearly\?year=/)
 })
