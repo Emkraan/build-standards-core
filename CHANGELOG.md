@@ -1,12 +1,22 @@
 # Changelog
 
-## 2026-12-11 (v2.107.0, repo reviews: owner approval of the owner's own PR, and a no refresh peek)
+## 2026-12-11 (v2.124.0, repo reviews: owner approval of the owner's own PR, and a no refresh peek)
 
 - Added: `POST /api/repo-reviews/approve` (also in `server/routes.py`). On the lane repo, an open non draft PR of the owner whose only red check is the configured review check gets an `approval` offer on its Needs me row, and the new `Approve this head` button submits the owner approval as a second account, pinned to the head the owner saw. The account lives in its own gh config dir, so the owner's own sign in is never used or changed. The route refuses a moved head, a draft, a conflict, a PR that is not the owner's, another repo, a missing or wrong sign in. It reads the review back by id, hides the PR as acted on, writes one local time line to an approvals log, and treats a second click on the same head as done.
 - Added: `approver` in `review_config.py` (`login`, `check`, `gh_config`, `log`, `kick_workflow`, `kick_ref`, `kick_wait_s`, `kick_step_s`). No `login` is the null default: no offer, no `approval` key on any row, and the route answers 501 without running anything. `kick_workflow` is optional and only asks a merge sweep to look again once the review check passes on that head.
 - Added: `repo_reviews.peek()`, the cached view with no refresh and no host call, for a caller that must never trigger a read.
 - Added: `repo_reviews_approve_test.py` (30 tests, the configured state and the null state, all on a fake `gh` that logs the config dir of each call).
 - Adoption risk: low. Nothing changes until `approver.login` is set, and the new route is a POST behind the same origin and loopback guard as `rerun`.
+## 2026-12-12 (v2.104.0, changelog versions: a stacked pull request is held only to the tags its branch can reach)
+
+- Changed: `checks/check-changelog-versions.py` listed every release tag for every pull request. A pull request into a branch other than `main` (a stacked one) was then failed with "is a tag with no heading" for each tag cut on `main` after the stack was built, and with "has a heading but no tag" for its own number once `main` moved past it, although its `CHANGELOG.md` could not hold those tags. A pull request into a branch other than `main` is now held only to the tags that branch can reach (`git tag --merged HEAD`). A pull request into `main` and the merge queue see every tag, as before, so a number another change took is still caught before the merge, and a stacked pull request is checked against every tag when it is retargeted to `main`.
+- Added: 2 tests in `tests/test_changelog_versions.py` for the tag scope.
+- Adoption risk: low. Nothing changes for a pull request into `main`; the check is only more permissive for a stacked pull request, and the merge queue still enforces the numbers.
+## 2026-12-11 (v2.103.0, lan login: a trusted device is written back at most hourly)
+
+- Changed: `LanLogin._valid` rewrote the whole state file on every request from a trusted device, to slide its 180 days. It now writes only when the last recorded use is an hour old or more, so a page of requests is not a page of file writes. The device still slides and the signed in answer is the same.
+- Added: 1 test in `server/modules/lan_login_test.py` (twenty requests in a minute change no byte of the state file, one after an hour does).
+- Adoption risk: low. The recorded last use and expiry can lag by up to an hour, which no screen needs more exactly than that.
 ## 2026-12-11 (v2.91.0, workflow-lint: a global npm tool at an exact version is allowed)
 
 - Changed: `core-ci.py workflow-lint` flagged every `npm install`, including `npm install -g <tool>@<exact version>`, which installs a pinned command line tool and not a project's dependencies, so there is no lockfile for `npm ci` to use. A global install at an exact `X.Y.Z` version now passes; a global install without one, a range, or a local `npm install` still fails.
