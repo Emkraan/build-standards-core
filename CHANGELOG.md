@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-11 (v2.112.0, app: the Worktrees page for the cleanup slot)
+## 2026-12-11 (v2.149.0, app: the Worktrees page for the cleanup slot)
 
 - Added: the Worktrees item in Platform, Host and access (`/platform/host/worktrees`). It lists the last scan as the server sorted it (merged and safe, has work, idle), with Scan now and a Remove button per row, and Remove N merged for the safe rows.
 - Safety: Remove sends the dry run first, shows what would be lost, asks for the folder names typed back and repeats the server's approval and counts. A refusal keeps the dialog open with the server's words. The page says Removed only after every row of the answer says ok. One row with work in it per request.
@@ -9,7 +9,7 @@
 - Docs: DESIGN 12.117.
 - Adoption risk: low. App only, no route, no setting. Stacks on the worktree engine PR and the ds layer PR.
 
-## 2026-12-11 (v2.92.0, opscenter: an optional worktree cleanup slot with a dry run, typed confirm and a read back)
+## 2026-12-11 (v2.148.0, opscenter: an optional worktree cleanup slot with a dry run, typed confirm and a read back)
 
 - Added: `server/modules/worktree_cleanup.py`, the engine that finds the git worktrees that piled up under a repo and removes the ones whose work has landed. The engine is the core's, what to look at is data: every repo (key, path, slug), protected folder, protected branch, backup folder and limit sits in a JSON config (`OPSCENTER_WORKTREE_CONFIG`) or a provider's `config()` (`OPSCENTER_WORKTREE_PROVIDER`). With neither set there is no route, no state file and nothing imported.
 - Added: each worktree is sorted as remove (clean, no process in it, its newest PR merged and the local tip equal to the merged head), review (merged but with uncommitted files or commits past the merged head, saved to a patch bundle first), idle (no PR, clean, quiet for `idle_days`, same backup) or keep (open PR, closed unmerged, a process in it, locked, a protected branch or path). A PR list that hit `pr_limit` or came back under the repo's `min_prs` floor fails the scan, so a short read is never read as "no PR".
@@ -20,7 +20,7 @@
 - Not here: the Worktrees page. It is a separate change that stacks on the Action Center work.
 - Adoption risk: low. Nothing changes without a setting, and a removal never touches a remote branch.
 
-## 2026-12-11 (v2.100.0, app: the ds layer binds the kit hub page parts to the app)
+## 2026-12-11 (v2.147.0, app: the ds layer binds the kit hub page parts to the app)
 
 - Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
 - Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
@@ -28,6 +28,34 @@
 - Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
 - Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
 - Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
+
+## 2026-12-11 (v2.142.0, opscenter: an optional worktree cleanup slot with a dry run, typed confirm and a read back)
+
+- Added: `server/modules/worktree_cleanup.py`, the engine that finds the git worktrees that piled up under a repo and removes the ones whose work has landed. The engine is the core's, what to look at is data: every repo (key, path, slug), protected folder, protected branch, backup folder and limit sits in a JSON config (`OPSCENTER_WORKTREE_CONFIG`) or a provider's `config()` (`OPSCENTER_WORKTREE_PROVIDER`). With neither set there is no route, no state file and nothing imported.
+- Added: each worktree is sorted as remove (clean, no process in it, its newest PR merged and the local tip equal to the merged head), review (merged but with uncommitted files or commits past the merged head, saved to a patch bundle first), idle (no PR, clean, quiet for `idle_days`, same backup) or keep (open PR, closed unmerged, a process in it, locked, a protected branch or path). A PR list that hit `pr_limit` or came back under the repo's `min_prs` floor fails the scan, so a short read is never read as "no PR".
+- Added: `GET /api/worktrees`, `POST /api/worktrees/scan`, `/remove` and `/strip`, and a command line (`worktree_cleanup.py --config FILE scan [--auto-remove] [--strip]`) for a cron. A removal is a dry run unless `dry_run` is false. The dry run gives an `approval` hash of the live rows. The real request must repeat it, type the folder names sorted and joined with commas, and for a row with work in it name the counts that would be lost and ask for the backup, one such row per request. A row that moved since the plan is a 409 and nothing is touched.
+- Safety: every write is loopback only (a forwarding header is 403), asks the provider's `authorize` for `worktrees.clean` and is closed when no authorizer exists, an unreadable or empty process table refuses instead of showing every worktree idle, removal is read back (git must no longer list the path and the folder must be gone, otherwise the answer is "not confirmed"), the audit goes to `worktree-actions.jsonl` with the actor, and a protected branch is never deleted or removed.
+- Added: 117 tests: `worktree_cleanup_test.py` (102: classification, the PR read guard, backup, caps, strip, idle, CLI, config refusals) and `worktree_routes_test.py` (15: the routes, authorizer, loopback, dry run, approval, stale approval, read back, process table, protected branch, strip approval, both states of the slot).
+- Docs: DESIGN 12.116 and `SETTINGS.md` name the two settings.
+- Not here: the Worktrees page. It is a separate change that stacks on the Action Center work.
+- Adoption risk: low. Nothing changes without a setting, and a removal never touches a remote branch.
+
+## 2026-12-12 (v2.104.0, changelog versions: a stacked pull request is held only to the tags its branch can reach)
+
+- Changed: `checks/check-changelog-versions.py` listed every release tag for every pull request. A pull request into a branch other than `main` (a stacked one) was then failed with "is a tag with no heading" for each tag cut on `main` after the stack was built, and with "has a heading but no tag" for its own number once `main` moved past it, although its `CHANGELOG.md` could not hold those tags. A pull request into a branch other than `main` is now held only to the tags that branch can reach (`git tag --merged HEAD`). A pull request into `main` and the merge queue see every tag, as before, so a number another change took is still caught before the merge, and a stacked pull request is checked against every tag when it is retargeted to `main`.
+- Added: 2 tests in `tests/test_changelog_versions.py` for the tag scope.
+- Adoption risk: low. Nothing changes for a pull request into `main`; the check is only more permissive for a stacked pull request, and the merge queue still enforces the numbers.
+## 2026-12-11 (v2.103.0, lan login: a trusted device is written back at most hourly)
+
+- Changed: `LanLogin._valid` rewrote the whole state file on every request from a trusted device, to slide its 180 days. It now writes only when the last recorded use is an hour old or more, so a page of requests is not a page of file writes. The device still slides and the signed in answer is the same.
+- Added: 1 test in `server/modules/lan_login_test.py` (twenty requests in a minute change no byte of the state file, one after an hour does).
+- Adoption risk: low. The recorded last use and expiry can lag by up to an hour, which no screen needs more exactly than that.
+## 2026-12-11 (v2.91.0, workflow-lint: a global npm tool at an exact version is allowed)
+
+- Changed: `core-ci.py workflow-lint` flagged every `npm install`, including `npm install -g <tool>@<exact version>`, which installs a pinned command line tool and not a project's dependencies, so there is no lockfile for `npm ci` to use. A global install at an exact `X.Y.Z` version now passes; a global install without one, a range, or a local `npm install` still fails.
+- Added: one test in `tests/test_core_ci.py` for the allowed and the refused forms.
+- Found on a real consumer: a stacks repository installs `windmill-cli@1.795.0` and corepack in its sync workflows, which kept it from passing the lint while every other rule was met.
+- Adoption risk: low. The rule only gets narrower in what it refuses; no consumer that passed before fails now.
 
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 

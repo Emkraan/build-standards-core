@@ -670,7 +670,7 @@ def classify(wt: dict, prs: dict[str, list[dict]], cwds: list[str], ctx: Ctx | N
 
 def _lock(block: bool, repo: Path | str | None = None):
     """Exclusive lock for one repo's scans and removals. Another repo has its own lock file, so a long
-    olympus scan never holds up the maximus page."""
+    scan of one repo never holds up another repo."""
     path = state_dir() / ".worktree-cleanup.lock"
     if repo is not None and REPOS and Path(repo) != Path(REPOS[0]["path"]):
         path = path.with_name(f"{path.name}.{Path(repo).name}")
