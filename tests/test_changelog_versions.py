@@ -92,5 +92,16 @@ class Problems(unittest.TestCase):
         self.assertEqual(out, ["v1.168.0 has more than one heading"])
 
 
+class TagScope(unittest.TestCase):
+    def test_a_pull_request_into_main_sees_every_tag(self):
+        self.assertEqual(cv.tag_args("main"), ["git", "tag", "--list", "v*"])
+        self.assertEqual(cv.tag_args(""), ["git", "tag", "--list", "v*"])
+
+    def test_a_stacked_pull_request_sees_only_the_tags_its_branch_can_reach(self):
+        self.assertEqual(
+            cv.tag_args("hub-page-ds-layer"), ["git", "tag", "--merged", "HEAD", "--list", "v*"]
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
