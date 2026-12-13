@@ -321,6 +321,22 @@ class WorkflowLint(Overlay):
         ):
             self.assertIn(kind, out)
 
+    def test_global_npm_install_needs_an_exact_version(self):
+        wf = self.repo / ".github" / "workflows" / "g.yml"
+        wf.parent.mkdir(parents=True)
+        head = "permissions:\n  contents: read\non: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n"
+        wf.write_text(head + "      - run: npm install -g windmill-cli@1.795.0\n")
+        self.assertEqual(self.ci("workflow-lint")[0], 0)
+        for bad in (
+            "npm install -g corepack",
+            "npm install windmill-cli@1.795.0",
+            "npm i -g tool@^1.2.3",
+        ):
+            wf.write_text(head + f"      - run: {bad}\n")
+            rc, out = self.ci("workflow-lint")
+            self.assertEqual(rc, 1, bad)
+            self.assertIn("npm install", out)
+
     def test_every_core_workflow_is_valid_yaml_plain_scalars(self):
         mod = load("core_ci_yaml", "templates/overlay/scripts/core-ci.py")
         for path in sorted((ROOT / ".github/workflows").glob("*.yml")) + sorted(

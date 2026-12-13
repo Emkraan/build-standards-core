@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-11 (v2.94.0, owner apply: bring main into a PR branch that is behind it)
+## 2026-12-11 (v2.141.0, owner apply: bring main into a PR branch that is behind it)
 
 - Added: behind main handling in `server/modules/owner_roots.py`. A PR head behind origin/main used to plan main's own applies as deletes and the apply refused them with no cure. A provider with `update_branch(pr, head)` returning `(sent, detail)` or None lets the owner's own non-draft PR get main brought in before its first plan, once per head and only when git says the head is behind. A head that moved, a failed fetch, a head that cannot be compared or a provider answer of None plans as before, and a failure is logged and never stops the plan. `OWNER_ROOTS_NO_BRANCH_UPDATE=1` turns it off.
 - Changed: a plan from a PR head records `behind_main` (`commits` and the `addresses` main declares and the head lacks). When the destroys are those objects the refusal says so and names the cure, update the branch and plan again. A destroy that is the PR's own keeps the plain refusal.
@@ -9,7 +9,7 @@
 - Found on a real consumer: a prerequisite PR that was a few commits behind main showed main's own applies as deletes, and the owner had to update the branch by hand before the card could be applied.
 - Adoption risk: low. Opt-in by the provider's `update_branch` hook, and a provider without it behaves exactly as before. Stacked on the guarded parent locks change.
 
-## 2026-12-11 (v2.93.0, owner apply: lift the guard of a parent the plan writes under)
+## 2026-12-11 (v2.140.0, owner apply: lift the guard of a parent the plan writes under)
 
 - Added: guarded parent locks in `server/modules/owner_protections.py` and `owner_roots.py`. A provider with `guarded_writes(show)` and `guard_parent(rec)` lets a plan that adds or changes something under a guarded parent (a credential on a locked identity) have that one guard lifted for the apply and put back after, which a delete-only lift could not do. The plan card lists each lift before the click (`lock_lifts` and `lock_lift_lines`, shown on the owner card), and Apply lifts only a guard of a parent the card listed. A guard the plan manages itself is left to the plan, a guard above or beside the parent is never touched, and a delete and a write under one guard lift it once.
 - Changed: a failed lock read while planning fails the plan, so a card never hides a lift. The lock list is read again after the restore, as before.
@@ -18,7 +18,7 @@
 - Found on a real consumer: an identity credential could not be added because a read-only lock sat on the identity, and the apply failed with a scope locked error until the lock was lifted by hand.
 - Adoption risk: low. Opt-in by the two provider hooks, and a provider without them behaves exactly as before. Stacked on the auth heal change.
 
-## 2026-12-11 (v2.92.0, owner apply: a card that failed on a sign-in re-plans by itself)
+## 2026-12-11 (v2.139.0, owner apply: a card that failed on a sign-in re-plans by itself)
 
 - Added: auth heal in `server/modules/owner_roots.py`. A provider with `session(fresh)` returning `{state, user, error}` (open, closed, other, none or unknown) lets a card in state auth re-plan by itself once the session is open. The answer is cached while open and for four times as long otherwise, and a check that raises is unknown. The server tick starts the new `heal` worker only when a card waits on a sign-in, which plans main's cards first and then the owner's own non-draft pull requests, each at most once per `OWNER_ROOTS_AUTH_RETRY_GAP_S` (600) so a failure that is not the sign-in cannot loop. Another author's PR and a draft never heal.
 - Changed: a Sign in click while the session is open opens no prompt and starts the heal, unless every waiting card was already retried. A landed sign-in clears the retry marks, runs `plan-all` and then heals the PR cards that `plan-all` does not cover. The payload carries `session` (the cached answer, never a provider call from a GET) and each card carries `healing` and `working_text`, so the card shows Working instead of a sign-in button.
@@ -28,7 +28,7 @@
 - Found on a real consumer: a sign-in window closed overnight, the owner signed in, and the cards waited for a second click or the next two hour refresh, and a PR card was never re-planned at all.
 - Adoption risk: low. Everything is opt-in by the provider's `session` hook, and a provider without it behaves exactly as before. Stacked on the protections and prerequisites change, which adds the PR cards that heal.
 
-## 2026-12-11 (v2.91.0, owner apply: protections model and pull request prerequisites)
+## 2026-12-11 (v2.138.0, owner apply: protections model and pull request prerequisites)
 
 - Added: `server/modules/owner_protections.py`, the protection model of the owner apply flow without any cloud in it. A provider that has `list_protections`, `lift_protection`, `restore_protection` (and optionally `protection_group`, `liftable_kinds`, `separator`, `restore_tries`, `settle_tries`, `gone_pattern`) now gets the whole lift and restore routine from `owner_roots.py` instead of writing `before_apply` and `after_apply` itself. Only a protection whose scope is a planned delete or a parent of one is lifted. A protection of a kind that is never lifted and covers a delete blocks the apply before any lift. What is about to be lifted is written to a file before the first lift. After the apply, whatever happened, each one is restored with its name, level and notes (retried, and a scope that is gone is reported not retried) and the list is read again to prove nothing differs. A provider with its own `before_apply` and `after_apply` is used as before.
 - Added: pull request prerequisites in `owner_roots.py`. With the provider hooks `open_prs()`, `pr_files(number)` and the attribute `own_author`, `plan-all` also plans, from the PR head in its own worktree and under its own plan file, each open PR that changes an owner root. The card is keyed by root, PR number and head, so a new head is a new card. Another author's PR gets a card that says so and is never planned. Apply (`apply-pr`, or `POST /api/owner-roots/apply` with `pr` and `head`) adds or changes only, and refuses a plan that destroys or replaces, so a PR can never delete from its branch. It records the hold on main's plan of the root, re-plans main so the card shows ahead of main, asks the provider's `ci_rerun(pr, head)` to re-run the PR's failed check, and verifies with a fresh plan of the same head. The head fetched must equal the head planned. A PR that merged, closed or moved on leaves its card gone and its plan file deleted. Without `open_prs` nothing here runs.
@@ -37,6 +37,33 @@
 - Docs: DESIGN 12.34 and the ahead-of-main paragraph name the hooks, the routes and the refusal.
 - Found on a real consumer: a PR's resources applied by hand made main's plan want to delete them, and the lock handling lived in each consumer's provider. Both are now the module's job and the consumer keeps only the cloud calls.
 - Adoption risk: low. Both are opt-in by provider hooks, and a provider that has neither set of hooks behaves exactly as before. A consumer that keeps its own `before_apply` and `after_apply` is unaffected.
+
+## 2026-12-11 (v2.133.0, owner apply: protections model and pull request prerequisites)
+
+- Added: `server/modules/owner_protections.py`, the protection model of the owner apply flow without any cloud in it. A provider that has `list_protections`, `lift_protection`, `restore_protection` (and optionally `protection_group`, `liftable_kinds`, `separator`, `restore_tries`, `settle_tries`, `gone_pattern`) now gets the whole lift and restore routine from `owner_roots.py` instead of writing `before_apply` and `after_apply` itself. Only a protection whose scope is a planned delete or a parent of one is lifted. A protection of a kind that is never lifted and covers a delete blocks the apply before any lift. What is about to be lifted is written to a file before the first lift. After the apply, whatever happened, each one is restored with its name, level and notes (retried, and a scope that is gone is reported not retried) and the list is read again to prove nothing differs. A provider with its own `before_apply` and `after_apply` is used as before.
+- Added: pull request prerequisites in `owner_roots.py`. With the provider hooks `open_prs()`, `pr_files(number)` and the attribute `own_author`, `plan-all` also plans, from the PR head in its own worktree and under its own plan file, each open PR that changes an owner root. The card is keyed by root, PR number and head, so a new head is a new card. Another author's PR gets a card that says so and is never planned. Apply (`apply-pr`, or `POST /api/owner-roots/apply` with `pr` and `head`) adds or changes only, and refuses a plan that destroys or replaces, so a PR can never delete from its branch. It records the hold on main's plan of the root, re-plans main so the card shows ahead of main, asks the provider's `ci_rerun(pr, head)` to re-run the PR's failed check, and verifies with a fresh plan of the same head. The head fetched must equal the head planned. A PR that merged, closed or moved on leaves its card gone and its plan file deleted. Without `open_prs` nothing here runs.
+- Changed: `plan`, `apply` and `owner_roots()` take an optional PR and worktree. The main path, its card keys and its decision log records are unchanged. PR records use `owner_apply_pr_started`, `_done`, `_failed`, `_planned`, `_verified`.
+- Added: 10 tests in `server/modules/owner_protections_test.py` and 7 in `owner_roots_test.py` (PR plan from its head, another author's PR, a destroy refused, an add-only apply leaves the hold and re-runs the check, a closed PR leaves its card gone, a moved head refused, no hook no prerequisite).
+- Docs: DESIGN 12.34 and the ahead-of-main paragraph name the hooks, the routes and the refusal.
+- Found on a real consumer: a PR's resources applied by hand made main's plan want to delete them, and the lock handling lived in each consumer's provider. Both are now the module's job and the consumer keeps only the cloud calls.
+- Adoption risk: low. Both are opt-in by provider hooks, and a provider that has neither set of hooks behaves exactly as before. A consumer that keeps its own `before_apply` and `after_apply` is unaffected.
+
+## 2026-12-12 (v2.104.0, changelog versions: a stacked pull request is held only to the tags its branch can reach)
+
+- Changed: `checks/check-changelog-versions.py` listed every release tag for every pull request. A pull request into a branch other than `main` (a stacked one) was then failed with "is a tag with no heading" for each tag cut on `main` after the stack was built, and with "has a heading but no tag" for its own number once `main` moved past it, although its `CHANGELOG.md` could not hold those tags. A pull request into a branch other than `main` is now held only to the tags that branch can reach (`git tag --merged HEAD`). A pull request into `main` and the merge queue see every tag, as before, so a number another change took is still caught before the merge, and a stacked pull request is checked against every tag when it is retargeted to `main`.
+- Added: 2 tests in `tests/test_changelog_versions.py` for the tag scope.
+- Adoption risk: low. Nothing changes for a pull request into `main`; the check is only more permissive for a stacked pull request, and the merge queue still enforces the numbers.
+## 2026-12-11 (v2.103.0, lan login: a trusted device is written back at most hourly)
+
+- Changed: `LanLogin._valid` rewrote the whole state file on every request from a trusted device, to slide its 180 days. It now writes only when the last recorded use is an hour old or more, so a page of requests is not a page of file writes. The device still slides and the signed in answer is the same.
+- Added: 1 test in `server/modules/lan_login_test.py` (twenty requests in a minute change no byte of the state file, one after an hour does).
+- Adoption risk: low. The recorded last use and expiry can lag by up to an hour, which no screen needs more exactly than that.
+## 2026-12-11 (v2.91.0, workflow-lint: a global npm tool at an exact version is allowed)
+
+- Changed: `core-ci.py workflow-lint` flagged every `npm install`, including `npm install -g <tool>@<exact version>`, which installs a pinned command line tool and not a project's dependencies, so there is no lockfile for `npm ci` to use. A global install at an exact `X.Y.Z` version now passes; a global install without one, a range, or a local `npm install` still fails.
+- Added: one test in `tests/test_core_ci.py` for the allowed and the refused forms.
+- Found on a real consumer: a stacks repository installs `windmill-cli@1.795.0` and corepack in its sync workflows, which kept it from passing the lint while every other rule was met.
+- Adoption risk: low. The rule only gets narrower in what it refuses; no consumer that passed before fails now.
 
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
