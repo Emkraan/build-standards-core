@@ -14,6 +14,9 @@ from 1.0.0 (the 0.x headings predate tagging and are left alone):
   5. every heading is one the release step can read: checks/auto-release.py skips a heading whose
      description holds parentheses, and the entry then never gets a tag (v2.11.1 once merged that way).
 
+A pull request into a branch other than main (GITHUB_BASE_REF) is held only to the tags that branch
+can reach, see tag_args.
+
 Usage: python3 checks/check-changelog-versions.py
 In CI (CI or GITHUB_ACTIONS set) a clone with no release tags fails: a check that cannot see the tags
 proves nothing (fetch with fetch-depth 0). Run locally, that case prints "skipped" and passes.
@@ -24,6 +27,7 @@ import re
 import subprocess
 import sys
 
+DEFAULT_BRANCH = "main"
 HEADING = re.compile(r"^## \d{4}-\d{2}-\d{2} \(v(\d+)\.(\d+)\.(\d+)")
 TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
@@ -86,8 +90,23 @@ def problems(versions, tags):
     return out
 
 
+def tag_args(base_ref):
+    """The git arguments that list the tags this change can be held to. A pull request into the
+    default branch sees every tag, so a number another change took is caught before the merge. A
+    pull request into any other branch (a stacked one) can only be held to the tags that branch can
+    reach: a tag cut on the default branch after the stack was built is not in its CHANGELOG.md, and
+    holding it to that tag fails every stacked pull request on a number it could not have known.
+    The number is checked against every tag when the pull request is retargeted to the default
+    branch and again in the merge queue, which runs on the default branch."""
+    if base_ref and base_ref != DEFAULT_BRANCH:
+        return ["git", "tag", "--merged", "HEAD", "--list", "v*"]
+    return ["git", "tag", "--list", "v*"]
+
+
 def read_tags():
-    r = subprocess.run(["git", "tag", "--list", "v*"], capture_output=True, text=True)
+    r = subprocess.run(
+        tag_args(os.environ.get("GITHUB_BASE_REF", "")), capture_output=True, text=True
+    )
     if r.returncode != 0:
         return None
     tags = set()

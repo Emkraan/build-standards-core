@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-11 (v2.114.0, app: the Disk page for the cleanup slot)
+## 2026-12-11 (v2.153.0, app: the Disk page for the cleanup slot)
 
 - Added: the Disk item in Platform, Host and access (`/platform/host/disk`). It shows the volume (used, pressure against the limits the server sent, eligible total, last clean) and one row per category with its policy, what is eligible and a Clean button.
 - Safety: Clean sends the dry run first, shows what would go, asks for the category id typed back and shows the server's read back as the result. A refusal keeps the dialog open with the server's words. A category the config does not approve for cleaning, one whose scan failed and one with nothing eligible have no button and say why. The page says Cleaned only after every row of the answer says ok and warns when the read back scan still lists eligible items.
@@ -9,7 +9,7 @@
 - Docs: DESIGN 12.134.
 - Adoption risk: low. App only, no route, no setting. Stacks on the disk cleanup slot PR and the ds layer PR.
 
-## 2026-12-11 (v2.91.0, opscenter: an optional disk cleanup slot with a dry run and a typed confirm)
+## 2026-12-11 (v2.152.0, opscenter: an optional disk cleanup slot with a dry run and a typed confirm)
 
 - Added: `server/modules/disk_cleanup.py`, the cleanup that `hermes/disk-watch` has no part in. The watch only alerts on low free space and never deletes. This module measures regenerable waste and removes it, and what counts as waste is data: every root, name pattern, age, protected name, busy process, cache entry and threshold sits in a JSON config (`OPSCENTER_DISK_CONFIG`) or a provider's `config()` (`OPSCENTER_DISK_PROVIDER`). With neither set there is no route, no state file and nothing imported.
 - Added: `GET /api/disk`, `POST /api/disk/scan` and `POST /api/disk/clean`, plus a command line (`disk_cleanup.py --config FILE scan` or `clean --auto`) for a cron. A clean is a dry run unless `dry_run` is false and `confirm` is the sorted category ids joined with commas. A category the config does not mark `clean: true` is refused with 403. Each item is checked again against live state right before its delete, a path outside its category root is refused, symlinks are never followed, an unreadable process list refuses the run, a category over its `max_items` removes none and answers 409 with the rows, one run at a time holds a lock, and a real clean is read back (each removed path must be gone and the categories are scanned again). Clean answers only a request with no forwarding header. A provider that has `authorize` decides `disk.read` and `disk.clean`.
@@ -18,7 +18,7 @@
 - Not here: the Disk page is a separate change that stacks on the Action Center work. Host specific categories belong in the consumer's config.
 - Adoption risk: low. Nothing changes without a setting, and a config that names the filesystem root, the home folder or a parent of it is refused at load.
 
-## 2026-12-11 (v2.100.0, app: the ds layer binds the kit hub page parts to the app)
+## 2026-12-11 (v2.151.0, app: the ds layer binds the kit hub page parts to the app)
 
 - Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
 - Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
@@ -26,6 +26,32 @@
 - Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
 - Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
 - Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
+
+## 2026-12-11 (v2.131.0, opscenter: an optional disk cleanup slot with a dry run and a typed confirm)
+
+- Added: `server/modules/disk_cleanup.py`, the cleanup that `hermes/disk-watch` has no part in. The watch only alerts on low free space and never deletes. This module measures regenerable waste and removes it, and what counts as waste is data: every root, name pattern, age, protected name, busy process, cache entry and threshold sits in a JSON config (`OPSCENTER_DISK_CONFIG`) or a provider's `config()` (`OPSCENTER_DISK_PROVIDER`). With neither set there is no route, no state file and nothing imported.
+- Added: `GET /api/disk`, `POST /api/disk/scan` and `POST /api/disk/clean`, plus a command line (`disk_cleanup.py --config FILE scan` or `clean --auto`) for a cron. A clean is a dry run unless `dry_run` is false and `confirm` is the sorted category ids joined with commas. A category the config does not mark `clean: true` is refused with 403. Each item is checked again against live state right before its delete, a path outside its category root is refused, symlinks are never followed, an unreadable process list refuses the run, a category over its `max_items` removes none and answers 409 with the rows, one run at a time holds a lock, and a real clean is read back (each removed path must be gone and the categories are scanned again). Clean answers only a request with no forwarding header. A provider that has `authorize` decides `disk.read` and `disk.clean`.
+- Added: 32 tests in `server/modules/disk_cleanup_test.py` covering the config refusals, age and busy rules, the emergency line, the dry run, the read back, the cap, the lock, symlinks, both states of the slot and the routes. `optional_test.py` proves the slot is absent by default and present when a config is set.
+- Docs: DESIGN 12.115 and `SETTINGS.md` name the two settings.
+- Not here: the Disk page is a separate change that stacks on the Action Center work. Host specific categories belong in the consumer's config.
+- Adoption risk: low. Nothing changes without a setting, and a config that names the filesystem root, the home folder or a parent of it is refused at load.
+
+## 2026-12-12 (v2.104.0, changelog versions: a stacked pull request is held only to the tags its branch can reach)
+
+- Changed: `checks/check-changelog-versions.py` listed every release tag for every pull request. A pull request into a branch other than `main` (a stacked one) was then failed with "is a tag with no heading" for each tag cut on `main` after the stack was built, and with "has a heading but no tag" for its own number once `main` moved past it, although its `CHANGELOG.md` could not hold those tags. A pull request into a branch other than `main` is now held only to the tags that branch can reach (`git tag --merged HEAD`). A pull request into `main` and the merge queue see every tag, as before, so a number another change took is still caught before the merge, and a stacked pull request is checked against every tag when it is retargeted to `main`.
+- Added: 2 tests in `tests/test_changelog_versions.py` for the tag scope.
+- Adoption risk: low. Nothing changes for a pull request into `main`; the check is only more permissive for a stacked pull request, and the merge queue still enforces the numbers.
+## 2026-12-11 (v2.103.0, lan login: a trusted device is written back at most hourly)
+
+- Changed: `LanLogin._valid` rewrote the whole state file on every request from a trusted device, to slide its 180 days. It now writes only when the last recorded use is an hour old or more, so a page of requests is not a page of file writes. The device still slides and the signed in answer is the same.
+- Added: 1 test in `server/modules/lan_login_test.py` (twenty requests in a minute change no byte of the state file, one after an hour does).
+- Adoption risk: low. The recorded last use and expiry can lag by up to an hour, which no screen needs more exactly than that.
+## 2026-12-11 (v2.91.0, workflow-lint: a global npm tool at an exact version is allowed)
+
+- Changed: `core-ci.py workflow-lint` flagged every `npm install`, including `npm install -g <tool>@<exact version>`, which installs a pinned command line tool and not a project's dependencies, so there is no lockfile for `npm ci` to use. A global install at an exact `X.Y.Z` version now passes; a global install without one, a range, or a local `npm install` still fails.
+- Added: one test in `tests/test_core_ci.py` for the allowed and the refused forms.
+- Found on a real consumer: a stacks repository installs `windmill-cli@1.795.0` and corepack in its sync workflows, which kept it from passing the lint while every other rule was met.
+- Adoption risk: low. The rule only gets narrower in what it refuses; no consumer that passed before fails now.
 
 ## 2026-12-10 (v2.90.0, plans: delete to a 30 day trash, Replace or Keep both on a taken name, duplicate flags)
 
