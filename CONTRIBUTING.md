@@ -22,6 +22,10 @@
   `--no-verify` is caught there; a hit already in a historical file (a changelog entry) is not the
   change's to fix. Run with no argument they check the whole tree, which is what the weekly sweep
   (`sweep.yml`) does.
+- Run the tests CI runs with `scripts/test-local.sh` (`--python` or `--app` for one half; the app's packages install from
+  `package-lock.json` on the first run). The pre-push hook runs the lint (`scripts/preflight.sh`), not these tests: the Python
+  suite takes several minutes. The tests ignore this machine's global git settings (`tests/support.py`), so a hooks directory or
+  a signing key of yours cannot fail them.
 - Every change to a standard needs a change fragment, `changelog.d/YYYY-MM-DD-<slug>.md` dated that day
   (format in `changelog.d/README.md`); `check-changelog.py` fails a pull request that touches shipped
   content without one. Never edit `CHANGELOG.md`, `opscenter/SETTINGS.md` or add a numbered `### 12.N`
