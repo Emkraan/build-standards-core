@@ -92,6 +92,11 @@ jobs:
       - run: python3 checks/check-hermes-tools.py
       - run: python3 checks/check-changelog.py "origin/${GITHUB_BASE_REF:-main}"
       - run: python3 checks/check-changelog-versions.py
+      - run: python3 checks/fold-fragments.py --check
+      # The generated settings table is written only by the fold (fold.yml): a pull request never edits it, so
+      # it may lag the code between folds. The fold's own pull request must leave it exactly what the code says.
+      - if: github.head_ref == 'bot/fold'
+        run: python3 opscenter/tools/settings_inventory.py --check
       - name: Consumer neutral (added lines)
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
