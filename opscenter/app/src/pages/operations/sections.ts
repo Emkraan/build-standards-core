@@ -5,12 +5,9 @@
 import type { HubSection } from '@kit'
 import { hubPath } from '@kit'
 import type { Builds, Problems } from '../../lib/data'
+import type { SlotItem } from './slots/types'
 
 export const OPERATIONS_BASE = '/platform'
-/** The Worktrees item (DESIGN.md 12.35): the worktree cleanup slot. It sits in Host and access and exists only when the server answers. */
-export const WORKTREES = { key: 'worktrees', label: 'Worktrees' }
-/** The Disk item (DESIGN.md 12.134): the disk cleanup slot. It sits in Host and access and exists only when the server answers. */
-export const DISK = { key: 'disk', label: 'Disk' }
 /** The Live automation item (OC-20): enabled dark launches. It sits in Automation and exists only when a dark launch is registered. */
 export const LIVE_AUTOMATION = { key: 'live-automation', label: 'Live automation' }
 
@@ -48,8 +45,7 @@ export function operationsSections(
   builds: Builds | null | undefined,
   problems: Problems | null | undefined,
   liveAutomation = false,
-  worktrees = false,
-  disk = false,
+  slots: readonly SlotItem[] = [],
 ): HubSection[] {
   const by = problems?.counts.by_item ?? {}
   const running = (section: string, key: string) => !!problems?.items.some((i) => i.section === section && i.item === key && i.running)
@@ -59,10 +55,12 @@ export function operationsSections(
     items: items.map((i) => ({ key: i.key, label: i.label, count: by[`${section}/${i.key}`] || undefined, live: running(section, i.key) || undefined })),
   })
   const builds_ = buildItems(builds, problems)
+  // The optional pages that are on (operations/slots): each sits in the section its file names.
+  const added = (section: string) => slots.filter((s) => s.section === section)
   return [
     ...(builds_.length ? [make('builds', 'Releases', builds_)] : []),
     make('automation', 'Automation', liveAutomation ? [...AUTOMATION, LIVE_AUTOMATION] : AUTOMATION),
-    make('host', 'Host and access', [...HOST, ...(worktrees ? [WORKTREES] : []), ...(disk ? [DISK] : [])]),
+    make('host', 'Host and access', [...HOST, ...added('host')]),
     make('cost', 'Cost and standards', COST),
   ]
 }

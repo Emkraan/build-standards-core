@@ -27,6 +27,12 @@ class ReadsInSource(unittest.TestCase):
         self.assertEqual(got["OPSCENTER_CCCC"], "(none)")
         self.assertEqual(got["OPSCENTER_DDDD"], "(none)")
 
+    def test_a_slot_descriptor_names_its_settings(self):
+        got = self.reads(
+            "SLOT = Slot(name='x', module='x', provider='OPSCENTER_X_PROVIDER', any_env=('OPSCENTER_X_CONFIG', 'OPSCENTER_X_PROVIDER'))\n"
+        )
+        self.assertEqual(sorted(got), ["OPSCENTER_X_CONFIG", "OPSCENTER_X_PROVIDER"])
+
     def test_helpers_that_take_a_name(self):
         got = self.reads(
             "x = op.load('OPSCENTER_PROV_PROVIDER')\n"

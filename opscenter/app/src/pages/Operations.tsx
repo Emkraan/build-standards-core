@@ -11,13 +11,7 @@ import HermesEngineCard from '../components/HermesEngineCard'
 import PhoneAccess from '../components/PhoneAccess'
 import StatusFilesView from '../components/StatusFilesView'
 import LiveAutomation from '../components/LiveAutomation'
-import Worktrees from '../components/Worktrees'
-import Disk from '../components/Disk'
-import { useDisk } from '../lib/diskData'
-import { diskSlot } from '../lib/diskSlot'
 import { useBadges, useBuilds, useDarkLaunches } from '../lib/data'
-import { useWorktrees } from '../lib/worktreesData'
-import { worktreeSlot } from '../lib/worktreesSlot'
 import { splitLaunches } from '../lib/darkLaunches'
 import { areaRows } from '../lib/platformAreas'
 import type { ProblemItem, ProblemTone } from '../lib/data'
@@ -31,9 +25,15 @@ import { StatRow } from '../components/StatRow'
 import { navFor } from '../shell/nav'
 import BuildTab from './operations/Builds'
 import { renamedItem } from './operations/routes'
-import { DISK, LIVE_AUTOMATION, OPERATIONS_BASE, operationsSections, WORKTREES } from './operations/sections'
+import { LIVE_AUTOMATION, OPERATIONS_BASE, operationsSections } from './operations/sections'
+import type { OperationsSlot } from './operations/slots/types'
 import './Infrastructure.css'
 import { pageTitle } from '../lib/config'
+
+// Every optional page is one file in operations/slots; none is named here, so adding one edits no shared list.
+const SLOTS: OperationsSlot[] = Object.values(import.meta.glob<{ SLOT: OperationsSlot }>('./operations/slots/*.tsx', { eager: true }))
+  .map((m) => m.SLOT)
+  .sort((a, b) => a.key.localeCompare(b.key))
 
 const PlatformAreas = lazy(() => import('../components/PlatformAreas'))
 const ActiveBuilds = lazy(() => import('../components/ActiveBuilds'))
@@ -54,8 +54,6 @@ const BODY: Record<string, ComponentType> = {
   spend: Spend,
   core: CoreConsumption,
   'live-automation': LiveAutomation,
-  worktrees: Worktrees,
-  disk: Disk,
   hermes: HermesEngineCard,
   devices: PhoneAccess,
   'status-files': StatusFilesView,
@@ -74,25 +72,27 @@ export default function Operations() {
   const { data: badges } = useBadges()
   const { data: builds } = useBuilds()
   const { data: launches, error: launchesErr } = useDarkLaunches()
-  const { data: wt, error: wtErr } = useWorktrees()
-  const { data: dk, error: dkErr } = useDisk()
+  // An optional page exists only when its slot answers (a 404 is off, the route is then absent). The list is fixed for the build,
+  // so the hooks run in the same order on every render.
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const states = SLOTS.map((slot) => ({ slot, ...slot.useState() }))
   const problems = badges?.problems
-  // Worktrees and Disk exist only when their cleanup slot answers (a 404 is off, the route is then absent).
-  const wtOn = worktreeSlot(wt) === 'on'
-  const dkOn = diskSlot(dk) === 'on'
   // Live automation exists only when a dark launch registry has entries (a null provider hides the tab).
   const liveOn = !!launches && launches.launches.length > 0
-  const sections = operationsSections(builds, problems, liveOn, wtOn, dkOn)
+  const sections = operationsSections(
+    builds,
+    problems,
+    liveOn,
+    states.filter((s) => s.on).map((s) => s.slot),
+  )
   const moved = renamedItem(section, item, search, hash)
   const route = resolveHubRoute(OPERATIONS_BASE, sections, section, item)
   // The build items exist once the pipelines feed has loaded: wait for it before sending a deep link to the Overview.
   if (route.kind === 'redirect' && section === 'builds' && !builds) return <Skeleton />
   // The same wait for the Live automation deep link, until the registry has answered.
   if (route.kind === 'redirect' && item === LIVE_AUTOMATION.key && !launches && !launchesErr) return <Skeleton />
-  // The same wait for the Worktrees deep link, until the slot has answered.
-  if (route.kind === 'redirect' && item === WORKTREES.key && !wt && !wtErr) return <Skeleton />
-  // The same wait for the Disk deep link, until the slot has answered.
-  if (route.kind === 'redirect' && item === DISK.key && !dk && !dkErr) return <Skeleton />
+  // The same wait for an optional page's deep link, until its slot has answered.
+  if (route.kind === 'redirect' && states.some((s) => s.slot.key === item && !s.settled)) return <Skeleton />
   if (moved) return <Navigate to={moved} replace />
   if (route.kind === 'redirect') return <Navigate to={`${route.to}${search}${hash}`} replace />
   const needs = problems?.counts.needs_me ?? 0
@@ -150,7 +150,7 @@ export default function Operations() {
   } else if (route.section.key === 'builds') {
     body = <BuildTab product={route.item.key} />
   } else {
-    const Body = BODY[route.item.key]
+    const Body = BODY[route.item.key] ?? SLOTS.find((s) => s.key === route.item.key)?.Body
     body = Body ? <Body /> : null
   }
   return (
