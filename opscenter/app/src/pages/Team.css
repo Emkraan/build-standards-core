@@ -4,9 +4,6 @@
 .tp-read {
   margin-bottom: var(--space-2);
 }
-.tp-read .card-head {
-  margin-bottom: var(--space-3);
-}
 .tp-read-text {
   margin: 0;
   max-width: 120ch;
@@ -58,9 +55,6 @@
 .tp-bullets {
   margin-bottom: var(--space-2);
 }
-.tp-bullets .card-head {
-  margin-bottom: var(--space-3);
-}
 .tp-act-top {
   display: flex;
   align-items: center;
@@ -78,6 +72,9 @@
 }
 .tp-filter {
   width: 220px;
+}
+.th-more.btn {
+  margin-top: var(--space-3);
 }
 
 /* ---- Trends ---- */

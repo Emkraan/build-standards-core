@@ -1,5 +1,350 @@
 # Changelog
 
+## 2026-12-13 (v2.170.0, changelog: the fold never writes an entry twice)
+
+- Fixed: a stacked pull request carries its parent's change fragment, and when it merges after the parent's fold it puts that fragment back on main, so the next fold would publish the parent's entry a second time. The fold now skips a changelog fragment whose date and title are already a `CHANGELOG.md` heading, and a design fragment whose title is already a numbered 12.N section, deletes it and says so in the fold log.
+- Added: one test that folds a log holding both an already folded fragment and a new one.
+- Adoption risk: low. Only a fragment that duplicates an existing entry changes behaviour.
+## 2026-12-11 (v2.169.0, owner apply: lift the guard of a parent the plan writes under)
+
+- Added: guarded parent locks in `server/modules/owner_protections.py` and `owner_roots.py`. A provider with `guarded_writes(show)` and `guard_parent(rec)` lets a plan that adds or changes something under a guarded parent (a credential on a locked identity) have that one guard lifted for the apply and put back after, which a delete-only lift could not do. The plan card lists each lift before the click (`lock_lifts` and `lock_lift_lines`, shown on the owner card), and Apply lifts only a guard of a parent the card listed. A guard the plan manages itself is left to the plan, a guard above or beside the parent is never touched, and a delete and a write under one guard lift it once.
+- Changed: a failed lock read while planning fails the plan, so a card never hides a lift. The lock list is read again after the restore, as before.
+- Added: 17 tests in `server/modules/owner_roots_guarded_locks_test.py`.
+- Docs: DESIGN 12.34 gains the guarded parent locks paragraph.
+- Found on a real consumer: an identity credential could not be added because a read-only lock sat on the identity, and the apply failed with a scope locked error until the lock was lifted by hand.
+- Adoption risk: low. Opt-in by the two provider hooks, and a provider without them behaves exactly as before. Stacked on the auth heal change.
+## 2026-12-11 (v2.168.0, owner apply: protections model and pull request prerequisites)
+
+- Added: `server/modules/owner_protections.py`, the protection model of the owner apply flow without any cloud in it. A provider that has `list_protections`, `lift_protection`, `restore_protection` (and optionally `protection_group`, `liftable_kinds`, `separator`, `restore_tries`, `settle_tries`, `gone_pattern`) now gets the whole lift and restore routine from `owner_roots.py` instead of writing `before_apply` and `after_apply` itself. Only a protection whose scope is a planned delete or a parent of one is lifted. A protection of a kind that is never lifted and covers a delete blocks the apply before any lift. What is about to be lifted is written to a file before the first lift. After the apply, whatever happened, each one is restored with its name, level and notes (retried, and a scope that is gone is reported not retried) and the list is read again to prove nothing differs. A provider with its own `before_apply` and `after_apply` is used as before.
+- Added: pull request prerequisites in `owner_roots.py`. With the provider hooks `open_prs()`, `pr_files(number)` and the attribute `own_author`, `plan-all` also plans, from the PR head in its own worktree and under its own plan file, each open PR that changes an owner root. The card is keyed by root, PR number and head, so a new head is a new card. Another author's PR gets a card that says so and is never planned. Apply (`apply-pr`, or `POST /api/owner-roots/apply` with `pr` and `head`) adds or changes only, and refuses a plan that destroys or replaces, so a PR can never delete from its branch. It records the hold on main's plan of the root, re-plans main so the card shows ahead of main, asks the provider's `ci_rerun(pr, head)` to re-run the PR's failed check, and verifies with a fresh plan of the same head. The head fetched must equal the head planned. A PR that merged, closed or moved on leaves its card gone and its plan file deleted. Without `open_prs` nothing here runs.
+- Changed: `plan`, `apply` and `owner_roots()` take an optional PR and worktree. The main path, its card keys and its decision log records are unchanged. PR records use `owner_apply_pr_started`, `_done`, `_failed`, `_planned`, `_verified`.
+- Added: 10 tests in `server/modules/owner_protections_test.py` and 7 in `owner_roots_test.py` (PR plan from its head, another author's PR, a destroy refused, an add-only apply leaves the hold and re-runs the check, a closed PR leaves its card gone, a moved head refused, no hook no prerequisite).
+- Docs: DESIGN 12.34 and the ahead-of-main paragraph name the hooks, the routes and the refusal.
+- Found on a real consumer: a PR's resources applied by hand made main's plan want to delete them, and the lock handling lived in each consumer's provider. Both are now the module's job and the consumer keeps only the cloud calls.
+- Adoption risk: low. Both are opt-in by provider hooks, and a provider that has neither set of hooks behaves exactly as before. A consumer that keeps its own `before_apply` and `after_apply` is unaffected.
+## 2026-12-11 (v2.167.0, owner apply: a card that failed on a sign-in re-plans by itself)
+
+- Added: auth heal in `server/modules/owner_roots.py`. A provider with `session(fresh)` returning `{state, user, error}` (open, closed, other, none or unknown) lets a card in state auth re-plan by itself once the session is open. The answer is cached while open and for four times as long otherwise, and a check that raises is unknown. The server tick starts the new `heal` worker only when a card waits on a sign-in, which plans main's cards first and then the owner's own non-draft pull requests, each at most once per `OWNER_ROOTS_AUTH_RETRY_GAP_S` (600) so a failure that is not the sign-in cannot loop. Another author's PR and a draft never heal.
+- Changed: a Sign in click while the session is open opens no prompt and starts the heal, unless every waiting card was already retried. A landed sign-in clears the retry marks, runs `plan-all` and then heals the PR cards that `plan-all` does not cover. The payload carries `session` (the cached answer, never a provider call from a GET) and each card carries `healing` and `working_text`, so the card shows Working instead of a sign-in button.
+- Changed: `pr_prereqs()` also reads `isDraft` from the provider's `open_prs()`.
+- Added: 18 tests in `server/modules/owner_roots_auth_heal_test.py` and 1 in `owner_roots_signin_test.py`. New settings `OWNER_ROOTS_SESSION_TTL_S` and `OWNER_ROOTS_AUTH_RETRY_GAP_S` in `SETTINGS.md`.
+- Docs: DESIGN 12.34 gains the auth heal paragraph.
+- Found on a real consumer: a sign-in window closed overnight, the owner signed in, and the cards waited for a second click or the next two hour refresh, and a PR card was never re-planned at all.
+- Adoption risk: low. Everything is opt-in by the provider's `session` hook, and a provider without it behaves exactly as before. Stacked on the protections and prerequisites change, which adds the PR cards that heal.
+## 2026-12-11 (v2.166.0, opscenter: an optional worktree cleanup slot with a dry run, typed confirm and a read back)
+
+- Added: `server/modules/worktree_cleanup.py`, the engine that finds the git worktrees that piled up under a repo and removes the ones whose work has landed. The engine is the core's, what to look at is data: every repo (key, path, slug), protected folder, protected branch, backup folder and limit sits in a JSON config (`OPSCENTER_WORKTREE_CONFIG`) or a provider's `config()` (`OPSCENTER_WORKTREE_PROVIDER`). With neither set there is no route, no state file and nothing imported.
+- Added: each worktree is sorted as remove (clean, no process in it, its newest PR merged and the local tip equal to the merged head), review (merged but with uncommitted files or commits past the merged head, saved to a patch bundle first), idle (no PR, clean, quiet for `idle_days`, same backup) or keep (open PR, closed unmerged, a process in it, locked, a protected branch or path). A PR list that hit `pr_limit` or came back under the repo's `min_prs` floor fails the scan, so a short read is never read as "no PR".
+- Added: `GET /api/worktrees`, `POST /api/worktrees/scan`, `/remove` and `/strip`, and a command line (`worktree_cleanup.py --config FILE scan [--auto-remove] [--strip]`) for a cron. A removal is a dry run unless `dry_run` is false. The dry run gives an `approval` hash of the live rows. The real request must repeat it, type the folder names sorted and joined with commas, and for a row with work in it name the counts that would be lost and ask for the backup, one such row per request. A row that moved since the plan is a 409 and nothing is touched.
+- Safety: every write is loopback only (a forwarding header is 403), asks the provider's `authorize` for `worktrees.clean` and is closed when no authorizer exists, an unreadable or empty process table refuses instead of showing every worktree idle, removal is read back (git must no longer list the path and the folder must be gone, otherwise the answer is "not confirmed"), the audit goes to `worktree-actions.jsonl` with the actor, and a protected branch is never deleted or removed.
+- Added: 117 tests: `worktree_cleanup_test.py` (102: classification, the PR read guard, backup, caps, strip, idle, CLI, config refusals) and `worktree_routes_test.py` (15: the routes, authorizer, loopback, dry run, approval, stale approval, read back, process table, protected branch, strip approval, both states of the slot).
+- Docs: DESIGN 12.116 and `SETTINGS.md` name the two settings.
+- Not here: the Worktrees page. It is a separate change that stacks on the Action Center work.
+- Adoption risk: low. Nothing changes without a setting, and a removal never touches a remote branch.
+## 2026-12-11 (v2.165.0, app: the ds layer binds the kit hub page parts to the app)
+
+- Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
+- Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
+- Added: `needs you` in the kit `StatusPill` words, mapped to the warning tone.
+- Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
+- Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
+- Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
+## 2026-12-11 (v2.164.0, app: the Disk page for the cleanup slot)
+
+- Added: the Disk item in Platform, Host and access (`/platform/host/disk`). It shows the volume (used, pressure against the limits the server sent, eligible total, last clean) and one row per category with its policy, what is eligible and a Clean button.
+- Safety: Clean sends the dry run first, shows what would go, asks for the category id typed back and shows the server's read back as the result. A refusal keeps the dialog open with the server's words. A category the config does not approve for cleaning, one whose scan failed and one with nothing eligible have no button and say why. The page says Cleaned only after every row of the answer says ok and warns when the read back scan still lists eligible items.
+- Changed: with the slot off (a 404 from `GET /api/disk`) the item and the route are absent, and nothing else changes.
+- Added: `tests/diskSlot.test.mjs` (9 tests) and a both states case in `tests/operations.test.mjs`, part of `npm test`.
+- Docs: DESIGN 12.134.
+- Adoption risk: low. App only, no route, no setting. Stacks on the disk cleanup slot PR and the ds layer PR.
+## 2026-12-11 (v2.163.0, owner apply: protections model and pull request prerequisites)
+
+- Added: `server/modules/owner_protections.py`, the protection model of the owner apply flow without any cloud in it. A provider that has `list_protections`, `lift_protection`, `restore_protection` (and optionally `protection_group`, `liftable_kinds`, `separator`, `restore_tries`, `settle_tries`, `gone_pattern`) now gets the whole lift and restore routine from `owner_roots.py` instead of writing `before_apply` and `after_apply` itself. Only a protection whose scope is a planned delete or a parent of one is lifted. A protection of a kind that is never lifted and covers a delete blocks the apply before any lift. What is about to be lifted is written to a file before the first lift. After the apply, whatever happened, each one is restored with its name, level and notes (retried, and a scope that is gone is reported not retried) and the list is read again to prove nothing differs. A provider with its own `before_apply` and `after_apply` is used as before.
+- Added: pull request prerequisites in `owner_roots.py`. With the provider hooks `open_prs()`, `pr_files(number)` and the attribute `own_author`, `plan-all` also plans, from the PR head in its own worktree and under its own plan file, each open PR that changes an owner root. The card is keyed by root, PR number and head, so a new head is a new card. Another author's PR gets a card that says so and is never planned. Apply (`apply-pr`, or `POST /api/owner-roots/apply` with `pr` and `head`) adds or changes only, and refuses a plan that destroys or replaces, so a PR can never delete from its branch. It records the hold on main's plan of the root, re-plans main so the card shows ahead of main, asks the provider's `ci_rerun(pr, head)` to re-run the PR's failed check, and verifies with a fresh plan of the same head. The head fetched must equal the head planned. A PR that merged, closed or moved on leaves its card gone and its plan file deleted. Without `open_prs` nothing here runs.
+- Changed: `plan`, `apply` and `owner_roots()` take an optional PR and worktree. The main path, its card keys and its decision log records are unchanged. PR records use `owner_apply_pr_started`, `_done`, `_failed`, `_planned`, `_verified`.
+- Added: 10 tests in `server/modules/owner_protections_test.py` and 7 in `owner_roots_test.py` (PR plan from its head, another author's PR, a destroy refused, an add-only apply leaves the hold and re-runs the check, a closed PR leaves its card gone, a moved head refused, no hook no prerequisite).
+- Docs: DESIGN 12.34 and the ahead-of-main paragraph name the hooks, the routes and the refusal.
+- Found on a real consumer: a PR's resources applied by hand made main's plan want to delete them, and the lock handling lived in each consumer's provider. Both are now the module's job and the consumer keeps only the cloud calls.
+- Adoption risk: low. Both are opt-in by provider hooks, and a provider that has neither set of hooks behaves exactly as before. A consumer that keeps its own `before_apply` and `after_apply` is unaffected.
+## 2026-12-11 (v2.162.0, opscenter: an optional disk cleanup slot with a dry run and a typed confirm)
+
+- Added: `server/modules/disk_cleanup.py`, the cleanup that `hermes/disk-watch` has no part in. The watch only alerts on low free space and never deletes. This module measures regenerable waste and removes it, and what counts as waste is data: every root, name pattern, age, protected name, busy process, cache entry and threshold sits in a JSON config (`OPSCENTER_DISK_CONFIG`) or a provider's `config()` (`OPSCENTER_DISK_PROVIDER`). With neither set there is no route, no state file and nothing imported.
+- Added: `GET /api/disk`, `POST /api/disk/scan` and `POST /api/disk/clean`, plus a command line (`disk_cleanup.py --config FILE scan` or `clean --auto`) for a cron. A clean is a dry run unless `dry_run` is false and `confirm` is the sorted category ids joined with commas. A category the config does not mark `clean: true` is refused with 403. Each item is checked again against live state right before its delete, a path outside its category root is refused, symlinks are never followed, an unreadable process list refuses the run, a category over its `max_items` removes none and answers 409 with the rows, one run at a time holds a lock, and a real clean is read back (each removed path must be gone and the categories are scanned again). Clean answers only a request with no forwarding header. A provider that has `authorize` decides `disk.read` and `disk.clean`.
+- Added: 32 tests in `server/modules/disk_cleanup_test.py` covering the config refusals, age and busy rules, the emergency line, the dry run, the read back, the cap, the lock, symlinks, both states of the slot and the routes. `optional_test.py` proves the slot is absent by default and present when a config is set.
+- Docs: DESIGN 12.115 and `SETTINGS.md` name the two settings.
+- Not here: the Disk page is a separate change that stacks on the Action Center work. Host specific categories belong in the consumer's config.
+- Adoption risk: low. Nothing changes without a setting, and a config that names the filesystem root, the home folder or a parent of it is refused at load.
+## 2026-12-11 (v2.161.0, debt page: suggestions, folded entries and the auto-curated list)
+
+- Added: the Debt and improvements page shows what the curation pass suggests for each entry (fold into another, looks finished, mentions a retired system, stale, status word not understood, duplicate id), each one click or dismissed for good. A row shows "N folded in", "in IMP-N" and a suggestion pill, and the entry card lists its folded entries and links to its parent.
+- Added: the card actions Mark shipped, Withdraw, Fold into... (asks for the entry) and Undo last change, and an "Auto-curated this week" list with Undo on each entry the pass closed or folded on its own. The server already had these acts and the dismiss route, only the page lacked them.
+- Changed: `GET /api/eng-backlog` is served by `eng_curate.items_with_hints`, the same rows plus each entry's `hints` and a `curation` block (`auto_week`, `generated_utc`). Existing fields are untouched.
+- Added: 1 test in `server/modules/eng_curate_test.py` (hints on every row, the week log, counts unchanged), 19 pass. Type check and the 229 app tests pass. Not checked: the page in a browser.
+- Adoption risk: low. With no hints and no folded entries the page looks as before apart from the new buttons.
+## 2026-12-11 (v2.160.0, builds: a guarded Stop for active builds, by process id only)
+
+- Added: `POST /api/active-builds/stop`, present only when the builds provider has `stop_build(id)`. It authorises `active-builds.stop` (read never grants it), re-reads the source live and fails closed on an unreadable one, answers a dry run by default, needs the typed build title and an approval bound to the row as read now, reads the result back before saying `stopped`, and writes one audit line per attempt.
+- Added: `server/modules/procstop.py`, the helper a provider uses to stop by recorded process id: it re-reads the process table, checks the command line with the provider's own test, signals the id and its direct children, and refuses on an empty table or a reused id. No name pattern kill.
+- Added: a row carries `stoppable`, true only when the provider says so.
+- Tests: 9 in `server/optional_test.py` (dry run, authorisation, typed title and approval, a restarted build, read back, a failed provider, unmarked and ended builds, an unreadable source, no route without the method) and 5 in `server/modules/procstop_test.py`.
+- Docs: DESIGN 12.94 describes the route in place of the held back note.
+- Adoption risk: none without `stop_build`. A consumer opts in by adding the method and marking rows `stoppable`.
+## 2026-12-11 (v2.159.0, app: the ds layer binds the kit hub page parts to the app)
+
+- Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
+- Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
+- Added: `needs you` in the kit `StatusPill` words, mapped to the warning tone.
+- Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
+- Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
+- Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
+## 2026-12-11 (v2.158.0, app: Stop on active builds and the run label on the Builds tab)
+
+- Added: a Stop button on an Active builds row, drawn only when the row is `stoppable` and running or stuck, so a consumer with no builds provider or no `stop_build` sees nothing new. It asks the server for a dry run, shows a confirm dialog that wants the build title typed, sends the approval from that plan, and reports the read back (stopped, not confirmed, or could not read the source) instead of trusting the signal.
+- Added: the Builds tab shows a run's `label` as a pill when it differs from the pipeline name, and nothing when it is absent or the same.
+- Added: `lib/runLabel.ts`, and `canStop`, `stopRequest` and `stopResultText` in `lib/activeBuilds.ts`.
+- Tests: 4 new in `tests/activeBuilds.test.mjs` (Stop drawn only for a stoppable running or stuck row, dry run then typed confirm body, read back wording, run label rule), and the old no-write-path guard now holds the panel to exactly one write function behind `canStop`. 21 pass.
+- Docs: DESIGN 12.94 describes the button and the label.
+- Stacked: on the guarded Stop route branch and on the ds layer branch. The run label needs the builds label change to show anything, and without it the Builds tab looks as before.
+- Adoption risk: none without `stop_build`.
+## 2026-12-11 (v2.157.0, opscenter: Plans review pills, a wrap up strip, a document cap and a clamped summary)
+
+- Added: the Plans page shows a `Stuck`, `Waiting`, `All tickets closed` or `Quiet N days` pill from the `review` flags of the engine change, so an active tracker the Behind check cannot catch is visible.
+- Added: a project whose only open steps are documentation or a ticket close moves out of the active grid into a `Built, waiting on docs and ticket close` strip that lists those steps.
+- Added: a project card lists three documents and opens the rest from `N more`. A tracker summary over 420 characters clamps to five lines with `Show more`.
+- Added: one browser test in `tests/plansDelete.test.mjs` for the pills, the strip, the cap and the summary.
+- Adoption risk: low. A server without the review flags shows none of the new pills and keeps every project in the grid. Needs the engine change (#469) for the flags.
+## 2026-12-11 (v2.156.0, opscenter: Plans Follow up through the runtime slot)
+
+- Added: `POST /api/plans/follow-up` `{slug, context?}` starts one runtime session for a live project tracker with fp `plan-<slug>`, through the runtime slot of `server/runtime_slot.py`. The prompt is built on the server from the index (tracker path, ticket status, review flags, events that landed after the last write and the open Next steps) and states one neutral set of rules: verify against live, ask at a decision, never archive or delete, send nothing. A second press returns the live session. With no runtime command the route answers 501 `no runtime configured` and nothing starts.
+- Added: a `Follow up` button on each active project card, which becomes `Open session` while the session is live, and a toast with the reason when the runtime is not configured.
+- Not ported: the existing session picker. It reads a consumer's own session database, which the runtime slot contract has no verb for. A consumer that wants it can add a `sessions` verb to its runtime command and a later change can list from it.
+- Added: tests for the prompt (flags, no tracker, unknown slug), the route against a fake runtime (start, second press, unknown slug, 501 by default) and one browser test for the button.
+- Adoption risk: low. One new POST route, no new setting. A consumer with no runtime command sees the button answer 501 with the reason.
+## 2026-12-11 (v2.155.0, opscenter: plan review flags, wrap up steps and the stuck plans badge)
+
+- Added: each live active tracker in `GET /api/plans` carries `review` (`closed_out`, `open_steps`, `quiet_days`, `wrap_up`, `stuck`, `waiting`) and a tracker with only documentation and ticket close steps left carries `wrap_steps`. The ticket close pattern follows the configured project keys.
+- Added: `PLANS_GATE_STATE`, an optional state file where a consumer's reconcile job records how many times it handed a tracker to an agent. A tracker handed over twice and still flagged is Stuck when also stale (behind, a placeholder, or not written for 2 days) and Waiting when written recently, because its open steps wait on an outside event. With no file, or a missing or unreadable one, both are null.
+- Added: `plans.stuck_slugs()` and `plans_stuck` on `GET /api/badges`. With no state file it answers an empty list without reading the plans folder, so the badge call costs nothing for a consumer with no reconcile job.
+- Added: 15 tests in `server/modules/plans_test.py` (the flags, the null state, a missing and an unreadable file, Stuck, Waiting and the turn between them, Behind, a placeholder, wrap up with and without a real step, another project key) and 2 assertions in `server/modules/badges_test.py`.
+- Docs: DESIGN 12 plans paragraph, `plans/plan-page.md` and `SETTINGS.md`.
+- Adoption risk: low. Two new keys on an existing payload and one optional setting. A consumer that reads neither sees no change.
+## 2026-12-11 (v2.154.0, app: Search and the Jira backlog move onto the ds layer)
+
+- Changed: Search takes the ds `PageHeader` (the title and chip come from the rail) and draws one `Section` over a `Panel` per source, with the count in the head. A search that has not started and a search with no match are the illustrated ds `EmptyState`.
+- Changed: the Backlog tab draws its summary as `StatRow` with `StatTile` children (the high priority count takes the danger tone while nonzero), its list as one `Section` over a `Panel`, and an empty backlog as the illustrated ds empty state. The backlog table falls to cards on a phone and its actions start at the left edge and wrap inside the card, where the move button used to spill out of it.
+- Fixed: a long file path in a Search hit wraps (`overflow-wrap: anywhere`) and no longer widens the page past a 390 px phone.
+- Added: two tests in `tests/dsPages.test.mjs`, and Search and Backlog join its migrated list.
+- Docs: DESIGN 12.133 records the batch.
+- Stacked on the Team pages change (v2.107.0). Adoption risk: low, no server, route or setting change and every label and route is the same. Verified: tsc, app tests 241 of 241, axe over Search (empty and with results) and Backlog in both themes with no critical or serious finding, 390 px screenshots of the three views in both themes with no horizontal overflow and no console errors. Bundle: entry chunk 65.3 KB gzip (budget 70), first load 154.6 KB (budget 160). Backlog was checked against a fixture tracker slot, a live tracker is `not checked: needs a tracker system`.
+## 2026-12-11 (v2.153.0, app: the Team pages move onto the ds layer)
+
+- Changed: This cycle, Member reviews, Yearly review and Trends draw with the ds parts. A card with a head becomes a `Section` over a `Panel`, the stat rows become `StatRow` with `StatTile` children, a list that was tinted by a hue name (strengths, watch, blocked, needs from me) takes the state tone instead, and an empty page is the illustrated ds `EmptyState` while an empty block is the compact one.
+- Changed: the sprint table, the open item list and the run ledger fall to cards on a phone (`mobile="cards"`). A year on Member reviews is an interactive `Panel` that opens the yearly review, so the whole tile is the control.
+- Changed: the section labels that sat above a block (Engineers, Action items, Run ledger, Yearly reviews) are the `Section` heading, with the count and the filter box in its head.
+- Added: three tests in `tests/dsPages.test.mjs` (stat tiles and section parts, state tones in place of hue names, the year tile), and the four Team pages join its migrated list.
+- Docs: DESIGN 12.132 records the batch.
+- Stacked on the first page batch (v2.101.0). Adoption risk: low, no server, route or setting change and every label and route is the same. Verified: tsc, app tests, axe over the four Team routes in both themes with no critical or serious finding, 390 px screenshots of the four routes in both themes with no horizontal overflow and no console errors. Bundle: entry chunk 65.3 KB gzip (budget 70), first load 154.7 KB (budget 160), unchanged. Yearly review with a saved review on file is `not checked: needs a yearly review record`, its empty state was captured.
+## 2026-12-11 (v2.152.0, app: the ds layer binds the kit hub page parts to the app)
+
+- Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
+- Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
+- Added: `needs you` in the kit `StatusPill` words, mapped to the warning tone.
+- Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
+- Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
+- Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
+## 2026-12-11 (v2.151.0, app: Alerts, Tickets that need my call, Links and Team move onto the ds layer)
+
+- Changed: the Links page (and its Link health block) and the Team hub header draw with the ds parts. Links is a `Section` over a `Panel` per block, with the ds empty state. Team takes the ds `PageHeader`: the hub title and chip come from the rail, the four tabs are keyed items and the yearly review count is a tab count. The scope and nav tests accept a ds header.
+- Changed: the Alerts and Tickets that need my call (`NeedsMe`) tabs draw with the ds parts. A card with a head becomes a `Section` over a `Panel`, the stat row is `StatRow` with `StatTile` children (a nonzero count takes its state tone, a zero stays muted), an alert kind is a `StatusPill` word (`failing`, `needs me`, `active`) so its colour comes from the one table, and a view switch count is a `Badge` instead of text in the label.
+- Changed: the open ticket list shows its table as cards on a phone (`mobile="cards"`).
+- Changed: a disabled action says why (`disabledReason`) instead of going grey. The ticket tab no longer repeats the header purpose line above its stat row.
+- Added: `tests/dsPages.test.mjs` (7 tests: a migrated page imports from the ds layer and uses no kit card, every table of a migrated page falls to cards, the alert kinds are status words, the tiles are children of one `StatRow`). `tests/pageChrome.test.mjs` accepts a tile label as a prop. Later batches add their pages to the list in `dsPages.test.mjs`.
+- Docs: DESIGN 12.131 records the batch, what the core kept and what it took.
+- The Routing tab is not in this batch, its paging and wrapped reason are in another open change and it moves after that merges. Stacked on the ds layer change (v2.100.0). Adoption risk: low, no server, route or setting change and every label and route is the same. Verified: tsc, app tests 236 of 236, axe over the shell and over the migrated pages in both themes with no critical or serious finding (the Links hue tiles read 3.76 against 4.5 in the light theme, as before this change, they are decorative and hidden from the reader), 390 px screenshots of every migrated page in both themes with no horizontal overflow. Bundle: entry chunk 62.8 to 65.3 KB gzip, first load 153.7 to 154.7 KB (budgets 70 and 160). The ticket tab on state is `not checked: needs the tracker slot on`, its off state was captured.
+## 2026-12-11 (v2.150.0, opscenter: the runners payload carries server decided queue and backup tones)
+
+- Added: `infra.runner_tones(fleet, now)` and a `tones` object on `GET /api/infra/runners` with `queue` and `backup`. The queue tone is `warning` above `INFRA_QUEUE_WARN_ABOVE` waiting runs (default 3). The backup tone is `danger` when the provider's backup status is not `ok`, `warning` when the latest snapshot is older than `INFRA_BACKUP_WARN_AFTER_H` hours (default 30) or its time cannot be read, `success` otherwise. A tone is `null` with nothing to judge (no runner repo, no provider `backup()`), so a client hides it. A bad limit keeps the default.
+- Added: 7 tests in `server/modules/infra_test.py` for the null state, the provider state, both limits, a naive time and a bad setting. `tones` is an optional field of `RunnerFleet` in `app/src/pages/infra/types.ts`.
+- Docs: DESIGN 12.33 and `SETTINGS.md` (two new settings).
+- Not here: the CI tab keeps its current tiles. Reading `tones` there is a follow up that stacks on the app layer work.
+- Adoption risk: low. The field is new and a client that ignores it behaves as before.
+## 2026-12-11 (v2.149.0, opscenter: Plans review pills, a wrap up strip, a document cap and a clamped summary)
+
+- Added: the Plans page shows a `Stuck`, `Waiting`, `All tickets closed` or `Quiet N days` pill from the `review` flags of the engine change, so an active tracker the Behind check cannot catch is visible.
+- Added: a project whose only open steps are documentation or a ticket close moves out of the active grid into a `Built, waiting on docs and ticket close` strip that lists those steps.
+- Added: a project card lists three documents and opens the rest from `N more`. A tracker summary over 420 characters clamps to five lines with `Show more`.
+- Added: one browser test in `tests/plansDelete.test.mjs` for the pills, the strip, the cap and the summary.
+- Adoption risk: low. A server without the review flags shows none of the new pills and keeps every project in the grid. Needs the engine change (#469) for the flags.
+## 2026-12-11 (v2.148.0, app: the ds layer binds the kit hub page parts to the app)
+
+- Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
+- Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
+- Added: `needs you` in the kit `StatusPill` words, mapped to the warning tone.
+- Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
+- Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
+- Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
+## 2026-12-11 (v2.147.0, app: the CI tab reads the server decided runner tones)
+
+- Added: `app/src/lib/runnerTones.ts` (`toneOf`, `toneHint`, `backupPill`). The `jobs queued` and `last state backup` tiles on the CI tab take their tone from `tones` of `GET /api/infra/runners`, with a word beside the number (`backing up`, `older than expected`, `reported a problem`) so a tone is never colour alone. The backup status pill follows `tones.backup`.
+- Added: `tests/runnerTones.test.mjs` (4 tests: null state, on state, the pill fallback and the page source). It is part of `npm test`.
+- Changed: with no `tones`, a null tone or an unknown word the tiles keep the neutral hue and the pill keeps its old rule, so an older server shows what it showed before.
+- Docs: DESIGN 12.33.
+- Adoption risk: low. App only, no route, no setting. Stacks on the runner tones PR and the ds layer PR.
+## 2026-12-11 (v2.146.0, opscenter: plan review flags, wrap up steps and the stuck plans badge)
+
+- Added: each live active tracker in `GET /api/plans` carries `review` (`closed_out`, `open_steps`, `quiet_days`, `wrap_up`, `stuck`, `waiting`) and a tracker with only documentation and ticket close steps left carries `wrap_steps`. The ticket close pattern follows the configured project keys.
+- Added: `PLANS_GATE_STATE`, an optional state file where a consumer's reconcile job records how many times it handed a tracker to an agent. A tracker handed over twice and still flagged is Stuck when also stale (behind, a placeholder, or not written for 2 days) and Waiting when written recently, because its open steps wait on an outside event. With no file, or a missing or unreadable one, both are null.
+- Added: `plans.stuck_slugs()` and `plans_stuck` on `GET /api/badges`. With no state file it answers an empty list without reading the plans folder, so the badge call costs nothing for a consumer with no reconcile job.
+- Added: 15 tests in `server/modules/plans_test.py` (the flags, the null state, a missing and an unreadable file, Stuck, Waiting and the turn between them, Behind, a placeholder, wrap up with and without a real step, another project key) and 2 assertions in `server/modules/badges_test.py`.
+- Docs: DESIGN 12 plans paragraph, `plans/plan-page.md` and `SETTINGS.md`.
+- Adoption risk: low. Two new keys on an existing payload and one optional setting. A consumer that reads neither sees no change.
+## 2026-12-11 (v2.145.0, opscenter: the runners payload carries server decided queue and backup tones)
+
+- Added: `infra.runner_tones(fleet, now)` and a `tones` object on `GET /api/infra/runners` with `queue` and `backup`. The queue tone is `warning` above `INFRA_QUEUE_WARN_ABOVE` waiting runs (default 3). The backup tone is `danger` when the provider's backup status is not `ok`, `warning` when the latest snapshot is older than `INFRA_BACKUP_WARN_AFTER_H` hours (default 30) or its time cannot be read, `success` otherwise. A tone is `null` with nothing to judge (no runner repo, no provider `backup()`), so a client hides it. A bad limit keeps the default.
+- Added: 7 tests in `server/modules/infra_test.py` for the null state, the provider state, both limits, a naive time and a bad setting. `tones` is an optional field of `RunnerFleet` in `app/src/pages/infra/types.ts`.
+- Docs: DESIGN 12.33 and `SETTINGS.md` (two new settings).
+- Not here: the CI tab keeps its current tiles. Reading `tones` there is a follow up that stacks on the app layer work.
+- Adoption risk: low. The field is new and a client that ignores it behaves as before.
+## 2026-12-11 (v2.144.0, repo reviews: owner approval of the owner's own PR, and a no refresh peek)
+
+- Added: `POST /api/repo-reviews/approve` (also in `server/routes.py`). On the lane repo, an open non draft PR of the owner whose only red check is the configured review check gets an `approval` offer on its Needs me row, and the new `Approve this head` button submits the owner approval as a second account, pinned to the head the owner saw. The account lives in its own gh config dir, so the owner's own sign in is never used or changed. The route refuses a moved head, a draft, a conflict, a PR that is not the owner's, another repo, a missing or wrong sign in. It reads the review back by id, hides the PR as acted on, writes one local time line to an approvals log, and treats a second click on the same head as done.
+- Added: `approver` in `review_config.py` (`login`, `check`, `gh_config`, `log`, `kick_workflow`, `kick_ref`, `kick_wait_s`, `kick_step_s`). No `login` is the null default: no offer, no `approval` key on any row, and the route answers 501 without running anything. `kick_workflow` is optional and only asks a merge sweep to look again once the review check passes on that head.
+- Added: `repo_reviews.peek()`, the cached view with no refresh and no host call, for a caller that must never trigger a read.
+- Added: `repo_reviews_approve_test.py` (30 tests, the configured state and the null state, all on a fake `gh` that logs the config dir of each call).
+- Adoption risk: low. Nothing changes until `approver.login` is set, and the new route is a POST behind the same origin and loopback guard as `rerun`.
+## 2026-12-11 (v2.143.0, pr landing: plan-only cards and the reach of marking a draft ready)
+
+- Added: `pr_landing.plan_only`, for an engineer PR held only by the plan gate. The card asks for Let the plan run, says it is not a PR approval and that nothing merges, names the one risk (the plan job runs from the PR's own branch), and carries `plan_only: true`. A PR the review lane escalated is unchanged.
+- Added: `pr_landing.ready_reach` and `ready_says`, the plain words a Mark ready for review confirm shows: which roots a merge would apply once a parked draft is ready, from the PR file list and the roots file alone. An unreadable file list is said plainly, never treated as nothing to warn about, and the text never says the click merges anything.
+- Added: `identity_appliers`, `identity_prefix` and `app_infra_pattern` in the landing config. None set is the null default: no root is read from an app folder and no change is called an identity change. `shared_modules` and `apply_tier` apply as before.
+- Added: 7 tests in `pr_landing_test.py`.
+- Adoption risk: none. Nothing calls the new functions until a platform review page uses them.
+## 2026-12-11 (v2.142.0, platform reviews page: Mark ready for review button and the Live column on Recently shipped)
+
+- Added: on My PRs, a parked draft whose hold carries `can_mark_ready` shows `Mark ready for review`. The confirm shows what the server said a merge would apply (`ready_says`) and, for a draft whose gate is not met, that the click skips the wait. The card flips to the marked ready state at once and the server keeps it there until the code host agrees.
+- Added: a Live column on Recently shipped (live, not yet live, could not check), with the apps and the lane's detail in the tooltip. Empty when the lane has no verdict.
+- Adoption risk: none on its own. The button only appears when the server sends `can_mark_ready`, which needs the mark-ready change (`POST /api/platform-reviews/mark-ready`) to be merged first.
+## 2026-12-11 (v2.141.0, platform reviews: Mark ready for review on a parked draft, the live badge on shipped rows)
+
+- Added: `POST /api/platform-reviews/mark-ready`. It runs `gh pr ready` for one of the owner's own parked drafts and nothing else (no merge, no label, no check bypass). It re-reads the PR live and refuses a moved head (409), a closed or ready PR (409), a PR that is not the owner's (403) and bad input (400). `dry_run` answers what it would do and writes nothing, the write is read back and a draft that still reads as a draft is a 502, one `marked_ready` decision is logged with the words the confirm showed, and a second click on the same head is done with no second write.
+- Added: a parked draft's hold carries `can_mark_ready` and `ready_says` (what merging would apply, from the changed files cached per head and the roots file. An unreadable list is said plainly). A live fix session takes the button away. A landed click hides the draft for 120 seconds so a stale list never flips the card back, and a lane note that still says draft reads as marked ready.
+- Added: a shipped row carries the lane's `live` badge (`live`, `not_yet`, `unchecked`), trimmed. None when the lane has no verdict.
+- Null default: with no `plan_repo` or `owner` the route is a 501 before anything is read.
+- Added: `platform_reviews_mark_ready_test.py` (14 tests) and the new route in the 501 test of `server_test.py`.
+- Adoption risk: low. Stacked on the plan-only and ready-reach change (pr_landing). The UI button comes in a separate change on the design layer branch.
+## 2026-12-11 (v2.140.0, builds: a run label, a release landed check and a conditional run list read)
+
+- Added: `main_labels` in the builds config names a run on main of a pipeline, and every run in the feed carries `label`, so a workflow that is a production apply on main and a trial on a branch no longer reads as one thing.
+- Added: `release_landed` in the builds config, a built in landed reader for a product shipped as a tagged release: the newest release against the version file on main, with a `pending` line when main is ahead and the read errors named in the block.
+- Changed: the run list of each workflow is read with `If-None-Match` and a 304 replays the cached list, under one lock because the feed reads from four threads. A non 200 answer never replaces the cached list.
+- Added: 3 tests in `server/modules/builds_test.py` (the label on main and on a branch, the 304 replay and the error that keeps the cached list, the release check with a failed read), and the fake host in that file now answers a conditional run list read.
+- Docs: DESIGN 12.20a.
+- Adoption risk: low. With none of the new keys set the feed is unchanged apart from the extra `label` field and fewer billable reads.
+## 2026-12-11 (v2.139.0, builds: a guarded Stop for active builds, by process id only)
+
+- Added: `POST /api/active-builds/stop`, present only when the builds provider has `stop_build(id)`. It authorises `active-builds.stop` (read never grants it), re-reads the source live and fails closed on an unreadable one, answers a dry run by default, needs the typed build title and an approval bound to the row as read now, reads the result back before saying `stopped`, and writes one audit line per attempt.
+- Added: `server/modules/procstop.py`, the helper a provider uses to stop by recorded process id: it re-reads the process table, checks the command line with the provider's own test, signals the id and its direct children, and refuses on an empty table or a reused id. No name pattern kill.
+- Added: a row carries `stoppable`, true only when the provider says so.
+- Tests: 9 in `server/optional_test.py` (dry run, authorisation, typed title and approval, a restarted build, read back, a failed provider, unmarked and ended builds, an unreadable source, no route without the method) and 5 in `server/modules/procstop_test.py`.
+- Docs: DESIGN 12.94 describes the route in place of the held back note.
+- Adoption risk: none without `stop_build`. A consumer opts in by adding the method and marking rows `stoppable`.
+## 2026-12-11 (v2.138.0, app: the ds layer binds the kit hub page parts to the app)
+
+- Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
+- Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
+- Added: `needs you` in the kit `StatusPill` words, mapped to the warning tone.
+- Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
+- Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
+- Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
+## 2026-12-11 (v2.137.0, app: the ds layer binds the kit hub page parts to the app)
+
+- Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
+- Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
+- Added: `needs you` in the kit `StatusPill` words, mapped to the warning tone.
+- Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
+- Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
+- Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
+## 2026-12-11 (v2.136.0, app: Alerts, Tickets that need my call, Links and Team move onto the ds layer)
+
+- Changed: the Links page (and its Link health block) and the Team hub header draw with the ds parts. Links is a `Section` over a `Panel` per block, with the ds empty state. Team takes the ds `PageHeader`: the hub title and chip come from the rail, the four tabs are keyed items and the yearly review count is a tab count. The scope and nav tests accept a ds header.
+- Changed: the Alerts and Tickets that need my call (`NeedsMe`) tabs draw with the ds parts. A card with a head becomes a `Section` over a `Panel`, the stat row is `StatRow` with `StatTile` children (a nonzero count takes its state tone, a zero stays muted), an alert kind is a `StatusPill` word (`failing`, `needs me`, `active`) so its colour comes from the one table, and a view switch count is a `Badge` instead of text in the label.
+- Changed: the open ticket list shows its table as cards on a phone (`mobile="cards"`).
+- Changed: a disabled action says why (`disabledReason`) instead of going grey. The ticket tab no longer repeats the header purpose line above its stat row.
+- Added: `tests/dsPages.test.mjs` (7 tests: a migrated page imports from the ds layer and uses no kit card, every table of a migrated page falls to cards, the alert kinds are status words, the tiles are children of one `StatRow`). `tests/pageChrome.test.mjs` accepts a tile label as a prop. Later batches add their pages to the list in `dsPages.test.mjs`.
+- Docs: DESIGN 12.131 records the batch, what the core kept and what it took.
+- The Routing tab is not in this batch, its paging and wrapped reason are in another open change and it moves after that merges. Stacked on the ds layer change (v2.100.0). Adoption risk: low, no server, route or setting change and every label and route is the same. Verified: tsc, app tests 236 of 236, axe over the shell and over the migrated pages in both themes with no critical or serious finding (the Links hue tiles read 3.76 against 4.5 in the light theme, as before this change, they are decorative and hidden from the reader), 390 px screenshots of every migrated page in both themes with no horizontal overflow. Bundle: entry chunk 62.8 to 65.3 KB gzip, first load 153.7 to 154.7 KB (budgets 70 and 160). The ticket tab on state is `not checked: needs the tracker slot on`, its off state was captured.
+## 2026-12-11 (v2.135.0, reviews: a quiet line for an empty Needs me list)
+
+- Added: `QuietLine` in `pages/reviews/parts.tsx` and its `.rh-quiet` style, one line with a still success dot that replaces the large empty state where the page has other sections that carry content.
+- Changed: an empty Needs me list on a repo page and on the team page uses it. The text is unchanged.
+- Not changed: the platform Needs me empty state keeps its explanation of what lands there, and the vendor secrets list keeps the plain empty state, because it also shows when the source could not be read and must not read as all clear.
+- Added: 3 tests in `app/tests/quietLine.test.mjs`, wired into `npm test`.
+- Adoption risk: low. A consumer page that imports `parts` gains an export, nothing is removed.
+## 2026-12-11 (v2.134.0, infrastructure: Run now from the scheduled job dialog)
+
+- Added: the dialog of a scheduled job on Infrastructure has a Run now button. It posts to the existing `POST /api/cron-pulse/<id>/run` through the same helper as the watcher chips on Pull requests, and a toast says started, already running or queued, or why it could not start. A paused job shows the button disabled with the reason.
+- Added: `lib/jobRun.ts`, the pure rule for the button, and 4 tests in `app/tests/jobRun.test.mjs` (wired into `npm test`).
+- Changed: the button is hidden while the cron pulse is not available, so a consumer with no scheduler sees no button that would fail. The server route already accepted any job id, so there is no server change.
+- Adoption risk: low. The dialog gains one button and one shared poll that the Scheduled jobs tab did not have before, the same 20 second poll the Reviews page already runs.
+## 2026-12-11 (v2.133.0, gates: the plans reconcile and sprint close gates cover more stale shapes)
+
+- Added: `plans_reconcile_gate.py` also wakes for a tracker whose tickets are all Closed while it is active, one not written for `PLANS_QUIET_DAYS` (default 7), and one with an open doc step after a doc was published (read from `approve-applied.jsonl`, `GATE_APPLIED` to move it). They come from the tracker fields the Plans API already sends, and a server `review` block wins when one is sent. The wake text lists every reason. A tracker that is only a skeleton or Behind keeps the fingerprint it had.
+- Added: `sprint_close_gate.py` also wakes for a backlog ticket (in no sprint) or a ticket stranded in a future or closed sprint that picked up work, and for a parked ticket whose proof time passed, from `backlog_changed`, `rollover_changed` and `verify_due_new` of the scanner payload. A failing backlog, rollover or verify due pass alerts after two in a row.
+- Changed: a failed scan is retried once after `SPRINT_CLOSE_RETRY_S` seconds (default 20) before it counts, and the alert keeps the tail of stderr.
+- Added: 7 tests in `plans_reconcile_gate_test.py` and 5 in `sprint_close_gate_test.py`. The gates README names the new rules.
+- Not ported here: the change request scan and the proof run start of the sprint gate, which depend on consumer scripts.
+- Adoption risk: low. A scanner that does not send the new payload fields, and a Plans API without ticket status or mtime, behave as before.
+## 2026-12-11 (v2.132.0, team: the run ledger gets the shared filter bar and a row cap)
+
+- Added: `components/FilterBar.tsx` and `lib/tableFilters.ts`, a list filter bar with search (F), facet dropdowns with live counts, Show only chips, removable pills, Clear all and an N of M line. OR inside a facet, AND across facets, the state in the URL.
+- Changed: the Team run ledger replaces its single text box with the bar (engineer and sprint facets, low completion and high carryover chips) and shows the newest 20 rows. Show all lifts the cap and so does any active filter, so a match on an older run is never hidden. The ledger rows are now sorted newest first before the cap is applied.
+- Added: 7 node tests in `app/tests/tableFilters.test.mjs` (6 on the filter logic, 1 on the ledger wiring), wired into `npm test`. DESIGN 12.49 describes the bar.
+- Adoption risk: low. A ledger of 20 rows or fewer looks as before apart from the bar. The `tp-filter` style stays for the performance page.
+## 2026-12-11 (v2.131.0, spend: Team seats are numbered and an estimate is told apart from the billed spend)
+
+- Changed: the Spend page numbers the Team seats (Team 1, Team 2) in pool order when there is more than one account of that kind, follows the seat in use for the session and weekly tiles, and says the next account serves when a weekly cap is reached. A single seat reads as before. A card shows the account email when the provider sends one, and a standby or last resort badge instead of fallback.
+- Added: `server/modules/model_accounts.py` passes the optional `email`, `auth` (a short lowercase word) and `token_expires_utc` of a reading, and a `spend` flagged `estimate` with `estimate_note` and `estimate_since_utc`. An estimate is not recorded as a billed spend snapshot.
+- Changed: a spend flagged as an estimate is labelled Hermes estimate on the tile, the card and the daily chart note, and it is never used as the billed base of the month projection or of the outside Hermes figure.
+- Added: 2 tests in `server/modules/model_accounts_test.py` and 4 in `app/tests/spendSeats.test.mjs` (wired into `npm test`). DESIGN 12 model accounts paragraph names the optional fields.
+- Adoption risk: low. A provider that sends none of the new fields gets the page as before. The seat number needs a second Team account to show.
+## 2026-12-11 (v2.130.0, opscenter: a shared read through cache for code host reads)
+
+- Added: `server/modules/gh_cache.py`, one place a module reads code host REST data through so every cron, gate and the server on a host stay under one hourly budget. `conditional_get` and `paginated_get` send `If-None-Match` and replay the kept body on a 304, which is not charged. `immutable_get` keeps data that cannot change (the jobs of a completed run). A rate limit starts a hold that no gh process breaks and that a restart honours. Errors fail closed and never read as an empty list, and `fresh=True` skips the validator for the read that proves a write. Reads of one path from several threads share one gh call.
+- Added: `server/modules/gh_cache_testkit.py`, a fake `gh api -i` for tests of this module and of any module that reads through it, and 79 tests in `server/modules/gh_cache_test.py`. 5 of them are new for the core and cover the defaults: no binary path baked in, the folder under the ops center root, nothing written while no folder is configured, the folder variable and `off`.
+- Added: settings `GH_CACHE_DIR`, `GH_CACHE_GH_BIN` (SETTINGS.md regenerated). DESIGN 12.116 and the modules README describe the module.
+- Found on a real consumer: one server refresh re-read the same pull request comments, files and commits every time and spent the hourly budget. With the cache, an unchanged refresh costs no charged call.
+- Adoption risk: low. Nothing in the core calls the module yet and it writes nothing until a folder is configured. A consumer opts in per module.
+## 2026-12-11 (v2.129.0, gates: a wake gate for the backlog grouping session)
+
+- Added: `opscenter/gates/backlog_group_gate.py` runs `eng_curate.py pending` and wakes a model only when its `wake` verdict is true (3 new open single entries, or 1 once the last pass is 48 hours old, or an oversized workstream that grew). Quiet ticks cost no model run. The candidate list goes to `<GATE_STATE_DIR>/backlog-group-pending.json` and the wake text names the new ids.
+- Added: a failing tool or output without a `wake` field stays silent for three runs and then wakes once a day with the error, the same back-off as the other gates. `BACKLOG_GROUP_TOOL` overrides the script path.
+- Added: 5 tests in `gates/backlog_group_gate_test.py` (quiet, wake with the file, the third failure, no verdict, streak reset) and a row in `gates/README.md`.
+- Remaining: the `pending` command itself is in the curation pull request, so this gate wakes only once that is merged.
+- Adoption risk: low. Nothing runs until a consumer creates the scheduled job behind it.
+## 2026-12-11 (v2.128.0, backlog curation: workstream matching, group and workstream commands, pending and duplicate candidates)
+
+- Added: `server/modules/eng_curate.py` scores a new finding against each open workstream as a whole (its text plus its members' titles and body starts, floor 0.19, lead 1.25, shared references capped at 0.05) when no single entry matches. `add` appends to a clear winner of the same kind and bucket and the scheduled `run` folds into it, both undoable as before.
+- Added: the commands `workstream` (write a workstream that lists and folds at least two members), `group` (fold into an existing one), `pending` (open single entries with workstream and sibling hints, a shortlist of up to 25 duplicate pairs, workstreams over 15 members and a wake verdict, writes nothing) and `mark` (record what the session has seen). `similar` also names a matching workstream. A bad member answers a JSON error and exit 2.
+- Added: `run` stores the open count per bucket and `summary` returns it as `counts`.
+- Added: 27 tests in `server/modules/eng_curate_test.py` (workstream document, routing, no routing on shared references alone, never across buckets, group and workstream refusals, the wake rules, hints, duplicate pairs, oversized workstreams), 47 pass with `eng_backlog_test.py`. Not checked: the page, a live backlog.
+- Adoption risk: low. A consumer with no workstream entry sees no change, and nothing new is applied without a command except the fold of a clear workstream match, which the scheduled pass already did for single entries. The page hints and the wake gate are separate pull requests.
+## 2026-12-11 (v2.127.0, app: the ds layer binds the kit hub page parts to the app)
+
+- Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
+- Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
+- Added: `needs you` in the kit `StatusPill` words, mapped to the warning tone.
+- Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
+- Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
+- Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
+## 2026-12-13 (v2.126.0, changelog: every change is a fragment and a fold writes the combined files)
+
+- Changed: a change no longer edits `CHANGELOG.md`. It adds `changelog.d/YYYY-MM-DD-<slug>.md` (a heading text line, a blank line, the bullets) and carries no version. After a merge, `.github/workflows/fold.yml` runs `checks/fold-fragments.py`, which gives each fragment the next minor version above every tag and every heading, writes the entries newest first at the top of `CHANGELOG.md` and deletes the fragments, then opens one bot pull request from `bot/fold` that merges on green. The release step tags every new entry.
+- Changed: a new design section is `opscenter/design.d/<slug>.md` starting `### <title>` with no number; the fold numbers it 12.N and appends it to chapter 12. The generated `opscenter/SETTINGS.md` is rewritten by the fold and only the fold's pull request is held to `--check`.
+- Changed: `opscenter/app` runs every unit test it finds in `tests/` (`tools/run-unit-tests.mjs`) instead of a list in `package.json`; a test that imports the shared browser or the browser gate stays in `npm run test:browser`.
+- Changed: `checks/check-changelog.py` asks for a fragment instead of a `CHANGELOG.md` edit, and fails a pull request that edits `CHANGELOG.md` or `opscenter/SETTINGS.md` or adds a numbered `### 12.N` heading to `opscenter/DESIGN.md`. `checks/auto-release.py` releases every untagged entry above the newest tag in one commit, oldest first, each with its own notes and gallery.
+- Why: every pull request added a top entry, a settings row and a design section to the same files, so each merge made every other open pull request conflict and only one could be ready at a time. This is the organisation's rule "Shared append-only files": a file many pull requests append to is one file per addition plus an assembler.
+- Added: `checks/fold-fragments.py` with `--check` and 12 tests, 6 tests for the multi-entry release decision, 5 for the new changelog rules and 5 node tests for the test discovery.
+- Adoption risk: medium. A consumer that mirrors `CHANGELOG.md` sees the same entries, one fold later than the merge. A consumer that copies `checks/check-changelog.py` or the release workflow must take the new pair together with `changelog.d/`.
 ## 2026-12-11 (v2.125.0, backlog: a tackle session gets the scope rule for its kind)
 
 - Changed: the tackle item for a Debt and improvements entry now carries a scope rule before the entry body. An improvement is built exactly as written and asks before the scope grows. A debt entry fixes the root cause where safe and needs an explicit yes before anything destructive, any risk acceptance or any change to another team's component.

@@ -18,7 +18,9 @@ Provider contract (all methods are called from server threads and must not block
                          ISO), status_at (epoch), unavailable (a reason string when no live read is possible, optional)}
   read_usage(cred_id)    {billing_model: "usage" | "seat", kind, kind_label, org, seat_tier, rate_limit_tier, limits[], spend}
                          limits[] rows {kind, group, label, percent, severity, resets_at, is_active, window_s}; spend {enabled,
-                         used_usd, limit_usd, percent, severity, currency, spend_limit_reached} or None. Raise ProviderUnavailable
+                         used_usd, limit_usd, percent, severity, currency, spend_limit_reached} or None. Optional: email, auth (a short
+                         lowercase word), token_expires_utc, and spend.estimate true with estimate_note and estimate_since_utc when
+                         the provider has no billed figure (an estimate is never recorded as billed history). Raise ProviderUnavailable
                          for a per account problem; core keeps the last good reading and marks it stale.
   set_fallback_order(ids)  optional; absent means the order is changed outside the ops center
   stale_host()             optional; a dict describing a stale agent host, or None
@@ -28,6 +30,7 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -221,10 +224,15 @@ def clean_limits(rows):
     return out
 
 
+def _slug(value):
+    """A short lowercase word naming how the provider reads the account, or None for anything else."""
+    return value if isinstance(value, str) and re.fullmatch(r"[a-z_]{1,24}", value) else None
+
+
 def clean_spend(sp):
     if not sp:
         return None
-    return {
+    out = {
         "enabled": bool(sp.get("enabled")),
         "used_usd": sp.get("used_usd") or 0.0,
         "limit_usd": sp.get("limit_usd"),
@@ -233,6 +241,12 @@ def clean_spend(sp):
         "currency": sp.get("currency") or "USD",
         "spend_limit_reached": bool(sp.get("spend_limit_reached")),
     }
+    if sp.get("estimate"):
+        # A provider with no billed figure (a token that cannot read the bill) sends its own estimate and says so.
+        out["estimate"] = True
+        out["estimate_note"] = str(sp.get("estimate_note") or "")[:300] or None
+        out["estimate_since_utc"] = sp.get("estimate_since_utc")
+    return out
 
 
 _LAST_KEYS = (
@@ -245,6 +259,9 @@ _LAST_KEYS = (
     "limits",
     "spend",
     "fetched_utc",
+    "email",
+    "auth",
+    "token_expires_utc",
 )
 
 
@@ -312,6 +329,9 @@ def _account(prov, cred):
         "rate_limit_tier": None,
         "limits": [],
         "spend": None,
+        "email": None,
+        "auth": None,
+        "token_expires_utc": None,
         "fetched_utc": None,
         "error": None,
         "stale": None,
@@ -335,12 +355,15 @@ def _account(prov, cred):
             "rate_limit_tier": usage.get("rate_limit_tier"),
             "limits": clean_limits(usage.get("limits")),
             "spend": clean_spend(usage.get("spend")),
+            "email": usage.get("email"),
+            "auth": _slug(usage.get("auth")),
+            "token_expires_utc": usage.get("token_expires_utc"),
             "fetched_utc": _iso(at),
         }
     )
     _remember_kind(cid, rec)
     _remember_last(cid, rec)
-    if rec["spend"] and rec["billing_model"] == USAGE:
+    if rec["spend"] and rec["billing_model"] == USAGE and not rec["spend"].get("estimate"):
         _snapshot_spend(cid, rec["spend"]["used_usd"], at)
     return rec
 
