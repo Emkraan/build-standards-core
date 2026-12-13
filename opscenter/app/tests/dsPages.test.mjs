@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8')
-const MIGRATED = ['Alerts', 'NeedsMe', 'Links', 'links/LinkHealth', 'TeamHub', 'TeamPerformance', 'TeamHistory', 'MemberReviews', 'YearlyReview']
+const MIGRATED = ['Alerts', 'NeedsMe', 'Links', 'links/LinkHealth', 'TeamHub', 'TeamPerformance', 'TeamHistory', 'MemberReviews', 'YearlyReview', 'Search', 'Backlog']
 
 test('a migrated page imports its surfaces from the ds layer and no longer uses Card or CardHead', () => {
   for (const page of MIGRATED) {
@@ -42,7 +42,7 @@ test('the stat tiles of a migrated page are children of the one StatRow, and a n
 })
 
 test('a hub page header is the ds PageHeader, which takes its title and chip from the rail and so is given no title', () => {
-  for (const page of ['Links', 'TeamHub']) {
+  for (const page of ['Links', 'TeamHub', 'Search']) {
     const src = read(`../src/pages/${page}.tsx`)
     assert.match(src, /<PageHeader\b/, page)
     assert.doesNotMatch(src, /<HubHeader\b/, page)
@@ -88,4 +88,17 @@ test('a member year is an interactive Panel that navigates, so the whole tile is
   const src = read('../src/pages/MemberReviews.tsx')
   assert.match(src, /<Panel key=\{y\} as="button" interactive\b/)
   assert.match(src, /navigate\(`\/team\/yearly\?year=/)
+})
+
+test('Search shows one Section over a Panel per source and the page empty state before a query', () => {
+  const src = read('../src/pages/Search.tsx')
+  assert.match(src, /<Section key=\{g\.kind\}/)
+  assert.match(src, /<EmptyState page icon=\{<IconSearch \/>\} title="Type at least two characters\."/)
+})
+
+test('Backlog is a stat row of tiles with a high count in the danger tone, and one Section over a Panel', () => {
+  const src = read('../src/pages/Backlog.tsx')
+  assert.match(src, /<StatTile value=\{highCount\} label="High and highest" tone=\{highCount > 0 \? 'danger' : undefined\}/)
+  assert.match(src, /<Section\s+title="My backlog"/)
+  assert.doesNotMatch(src, /components\/StatRow'/)
 })

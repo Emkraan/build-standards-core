@@ -390,6 +390,14 @@
   .bk-table .table {
     table-layout: auto;
   }
+  /* A row falls to a card on a phone: the actions start at the left edge and wrap inside it. */
+  .bk-btns {
+    justify-content: flex-start;
+  }
+  .bk-btns .btn {
+    max-width: 100%;
+    white-space: normal;
+  }
 }
 
 /* ---- Needs me (nm-*): sprint tickets the close-out could not settle ---- */
