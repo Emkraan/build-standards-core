@@ -2392,6 +2392,7 @@ Operator decision, 2026-12-02: build the remaining LAN login in the core, as the
 - **Provider.** `lan_access.LanProvider` has `lan()`, `trusted()`, `signout(id)` and `signout_all()` over the store, for `phone_pairing.register`. Targets come from the constructor or `OPSCENTER_LAN_TARGETS`. The routes keep rule 6 (loopback only, 403 on a forwarding header).
 - **Password.** `python3 server/lan_access.py set-password [user]` reads a hidden prompt, prints nothing secret and signs every device out. Files default to `~/.opscenter/` and are set by `OPSCENTER_LAN_LOGIN_FILE` and `OPSCENTER_LAN_STATE_FILE`.
 - **Lockout.** Five wrong passwords from one address inside five minutes lock it, and a locked address is refused (429) without the password being checked. The strikes are timestamps, so a slip that is older than the window no longer counts. `OPSCENTER_LAN_LOCK_AFTER` and `OPSCENTER_LAN_LOCK_SECONDS` change the two numbers and a bad value keeps the default. At most 1024 addresses are tracked.
+- **Device writes.** A trusted device that is used slides its 180 days forward, but the state file is rewritten at most once an hour for it (`TOUCH_SECONDS`), so a page that makes twenty requests is not twenty file writes. The slide can therefore lag the real last use by up to an hour.
 - **Not here.** The https edge, the certificate authority and the trust page (rules 3 and 4) stay the consumer's, so `OPSCENTER_LAN_HTTPS` is a statement by the consumer that its listener is served over https.
 
 ### 12.71 Two test rules: wait for transitions, and run a class alone

@@ -1,12 +1,22 @@
 # Changelog
 
-## 2026-12-11 (v2.103.0, lan login: the lockout counts strikes inside a window and its numbers are parameters)
+## 2026-12-11 (v2.119.0, lan login: the lockout counts strikes inside a window and its numbers are parameters)
 
 - Changed: `server/modules/lan_login.py` kept one counter per address that only a good sign in cleared, so four slips spread over a week left the address one slip from a five minute lock. It now keeps the time of each wrong password and counts only those inside the window. A lock ends when the oldest strike of the last five is five minutes old. A locked address is still refused without checking the password and its refusals add no strike.
 - Added: `LanLogin(lock_after=5, lock_seconds=300)` and the settings `OPSCENTER_LAN_LOCK_AFTER` and `OPSCENTER_LAN_LOCK_SECONDS`. Unset, zero, negative or not a number keeps the default, so the gate never opens on a typo. `Retry-After` follows the setting.
 - Changed: the table of tracked addresses is capped at 1024 entries, expired ones go first and then the least recent, so a scan from many addresses cannot grow it without end.
 - Added: 6 tests, 4 in `server/modules/lan_login_test.py` (slips far apart, the lock end, the parameters, the cap) and 2 in `server/lan_access_test.py` (defaults on bad values, the environment). 43 pass in the two files.
 - Adoption risk: low. Defaults are the old numbers. Only the slow slip case changes, in the safer direction for the person at the keyboard and with no change for a burst of five.
+## 2026-12-12 (v2.104.0, changelog versions: a stacked pull request is held only to the tags its branch can reach)
+
+- Changed: `checks/check-changelog-versions.py` listed every release tag for every pull request. A pull request into a branch other than `main` (a stacked one) was then failed with "is a tag with no heading" for each tag cut on `main` after the stack was built, and with "has a heading but no tag" for its own number once `main` moved past it, although its `CHANGELOG.md` could not hold those tags. A pull request into a branch other than `main` is now held only to the tags that branch can reach (`git tag --merged HEAD`). A pull request into `main` and the merge queue see every tag, as before, so a number another change took is still caught before the merge, and a stacked pull request is checked against every tag when it is retargeted to `main`.
+- Added: 2 tests in `tests/test_changelog_versions.py` for the tag scope.
+- Adoption risk: low. Nothing changes for a pull request into `main`; the check is only more permissive for a stacked pull request, and the merge queue still enforces the numbers.
+## 2026-12-11 (v2.103.0, lan login: a trusted device is written back at most hourly)
+
+- Changed: `LanLogin._valid` rewrote the whole state file on every request from a trusted device, to slide its 180 days. It now writes only when the last recorded use is an hour old or more, so a page of requests is not a page of file writes. The device still slides and the signed in answer is the same.
+- Added: 1 test in `server/modules/lan_login_test.py` (twenty requests in a minute change no byte of the state file, one after an hour does).
+- Adoption risk: low. The recorded last use and expiry can lag by up to an hour, which no screen needs more exactly than that.
 ## 2026-12-11 (v2.91.0, workflow-lint: a global npm tool at an exact version is allowed)
 
 - Changed: `core-ci.py workflow-lint` flagged every `npm install`, including `npm install -g <tool>@<exact version>`, which installs a pinned command line tool and not a project's dependencies, so there is no lockfile for `npm ci` to use. A global install at an exact `X.Y.Z` version now passes; a global install without one, a range, or a local `npm install` still fails.
