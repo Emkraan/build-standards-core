@@ -2853,3 +2853,69 @@ what the kit cannot know.
   (`tests/dsLayer.test.mjs`).
 - **One word added to the kit.** `StatusPill` maps `needs you` to the warning tone, the one reference word the kit lacked.
 - **Not changed.** Tokens (`tokens/`) are the core's. No server, route or setting changes.
+
+### 12.124 Page migration batch 1: Alerts, Tickets that need my call, Links, Team (parity item 3)
+
+First batch of pages moved onto the ds layer of 12.130, Alerts and the ticket tab are tabs under a hub header and carry none. Links and Team are whole pages: Links keeps its own filter bar, Team takes the ds `PageHeader`.
+
+- **What moved.** `Card` and `CardHead` became `Section` over `Panel`, the stat rows became `StatRow` with `StatTile` children, the alert kind became a `StatusPill` word, a view switch count became the `Segmented` count badge, and a loading or empty block is the ds `EmptyState` (compact by default, illustrated only with `page`).
+- **Compared by function, then kept or taken.** Taken from the reference: the ticket table as cards on a phone, `disabledReason` on a busy action, the stat tiles as children of one row. Kept from the core: the wording of the page comments. The Routing tab waits for the change that pages its long lists, so the two do not touch the same lines.
+- **Null and on state.** Links and Alerts read the state directory only and was checked against a fixture state tree. The ticket tab needs the tracker slot, its off state (the slot page) was captured and its on state is `not checked: needs the tracker slot on`.
+- **Not changed.** No server, route, setting or data shape.
+
+### 12.125 Page migration batch 2: the Team pages (parity item 3)
+
+Second batch of pages moved onto the ds layer of 12.130, stacked on batch 1 (12.131). The four Team tabs live under the hub header of batch 1 and carry none of their own.
+
+- **What moved.** The same rules as 12.131: `Card` and `CardHead` became `Section` over `Panel`, stat rows became `StatRow` with `StatTile` children, the empty page is the illustrated ds `EmptyState` and an empty block is the compact one. A list tinted by a hue name (strengths green, watch amber, blocked blue) takes the state tone (`success`, `warning`, `info`), so the colour comes from the one table. The label above a block is now its `Section` heading, with the count and the filter box in the head.
+- **Compared by function, then kept or taken.** Taken from the reference: every table falls to cards on a phone, the year tile on Member reviews is one interactive control, the stat tiles are children of one row. Kept from the core: the yearly review editor, its autosave and its steer boxes are unchanged, only the side cards around it moved. The card icons on the stat tiles are dropped, the tile carries the number and the label.
+- **Null and on state.** With the people slot off the Team pages show the slot page, unchanged. With it on, the four routes were checked against a fixture state tree. A yearly review with a saved record is `not checked: needs a yearly review record`.
+- **Not changed.** No server, route, setting or data shape. Search, Backlog and Routing are in their own changes.
+
+### 12.126 The ds layer: the hub page parts bound to the app (parity item 3)
+
+The kit carries the hub page parts (`kit/src/hubpage`, the `hp-` classes of `kit.css`, ops-center-layout rule 22). The app now binds them in
+`app/src/components/ds/` so a page is built from one set of parts and one header, and a consumer page that was written against the reference
+`ds` layer ports with its imports unchanged. Compared by function with the reference layer before porting: the reference `ds.css` and the kit
+hub page rules are the same rules (93 selectors compared, no difference in a single declaration), the kit parts are the better ones because they
+take the link from the shell context instead of the router and the hub accent from a map, so the core keeps the kit drawing and the app adds only
+what the kit cannot know.
+
+- **What the app adds.** `PageHeader` reads the hub from the route (`hubForPath`, from the rail list), so the title is the rail label and the chip
+  is the rail icon, then builds the two tab levels from a flat `tabs` list or from `sections` (a hub with sections gets an Overview tab, one tab
+  per section with a count and a live mark, and a segmented row of the open section's items). `RouteTabs` is the second level bound to the address.
+  `lib/hubKey.ts` is the pure table from rail route to hub key, `components/ds/ds.css` is the accent table (`[data-hub='work']` and the rest, built
+  from the categorical hue tokens only, so it follows light and dark and holds contrast in both). The key of the open path is set on `.oc-page`
+  in `App.tsx`, and an extension page or any path no rail entry owns sets none, so the app accent stays.
+- **What stays as it was.** `HubHeader` and `StatRow` (`components/`) are untouched and every existing page keeps drawing with them. The `ds`
+  `StatRow` takes tiles as children (a tile can be a link, a filter button or plain) and draws the kit `hp-stat` tile, so it does not share a class with the
+  shell `ds-stat` row. Page migrations follow in batches and each one replaces a `HubHeader` call with `PageHeader`.
+- **Accent rules.** Accent is identity, never state. It shows in the header chip, the selected level one tab, Section markers, stat tile chips, the
+  focus ring of the page controls and one faint header wash, and nowhere else. Red, amber and green stay state tones, and no hub is a pure state hue
+  (`tests/dsLayer.test.mjs`).
+- **One word added to the kit.** `StatusPill` maps `needs you` to the warning tone, the one reference word the kit lacked.
+- **Not changed.** Tokens (`tokens/`) are the core's. No server, route or setting changes.
+
+### 12.127 The ds layer: the hub page parts bound to the app (parity item 3)
+
+The kit carries the hub page parts (`kit/src/hubpage`, the `hp-` classes of `kit.css`, ops-center-layout rule 22). The app now binds them in
+`app/src/components/ds/` so a page is built from one set of parts and one header, and a consumer page that was written against the reference
+`ds` layer ports with its imports unchanged. Compared by function with the reference layer before porting: the reference `ds.css` and the kit
+hub page rules are the same rules (93 selectors compared, no difference in a single declaration), the kit parts are the better ones because they
+take the link from the shell context instead of the router and the hub accent from a map, so the core keeps the kit drawing and the app adds only
+what the kit cannot know.
+
+- **What the app adds.** `PageHeader` reads the hub from the route (`hubForPath`, from the rail list), so the title is the rail label and the chip
+  is the rail icon, then builds the two tab levels from a flat `tabs` list or from `sections` (a hub with sections gets an Overview tab, one tab
+  per section with a count and a live mark, and a segmented row of the open section's items). `RouteTabs` is the second level bound to the address.
+  `lib/hubKey.ts` is the pure table from rail route to hub key, `components/ds/ds.css` is the accent table (`[data-hub='work']` and the rest, built
+  from the categorical hue tokens only, so it follows light and dark and holds contrast in both). The key of the open path is set on `.oc-page`
+  in `App.tsx`, and an extension page or any path no rail entry owns sets none, so the app accent stays.
+- **What stays as it was.** `HubHeader` and `StatRow` (`components/`) are untouched and every existing page keeps drawing with them. The `ds`
+  `StatRow` takes tiles as children (a tile can be a link, a filter button or plain) and draws the kit `hp-stat` tile, so it does not share a class with the
+  shell `ds-stat` row. Page migrations follow in batches and each one replaces a `HubHeader` call with `PageHeader`.
+- **Accent rules.** Accent is identity, never state. It shows in the header chip, the selected level one tab, Section markers, stat tile chips, the
+  focus ring of the page controls and one faint header wash, and nowhere else. Red, amber and green stay state tones, and no hub is a pure state hue
+  (`tests/dsLayer.test.mjs`).
+- **One word added to the kit.** `StatusPill` maps `needs you` to the warning tone, the one reference word the kit lacked.
+- **Not changed.** Tokens (`tokens/`) are the core's. No server, route or setting changes.
