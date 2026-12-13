@@ -14,25 +14,21 @@
 import {
   Badge,
   Button,
-  Card,
-  CardHead,
-  EmptyState,
   Field,
   IconChevronDown,
   IconChevronRight,
   Segmented,
   Select,
   Skeleton,
-  IconAlert,
-  IconCheck,
-  IconClock,
-  IconInfo,
   Textarea,
   Tone,
   Toolbar,
   useConfirm,
 } from '@kit'
-import { StatRow } from '../components/StatRow'
+import { EmptyState } from '../components/ds/EmptyState'
+import { Panel } from '../components/ds/Panel'
+import { Section } from '../components/ds/Section'
+import { StatRow, StatTile } from '../components/ds/StatTile'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -436,9 +432,7 @@ export default function YearlyReview() {
       </Toolbar>
 
       {!people.length ? (
-        <Card>
-          <EmptyState title={`No one was assessed in ${year} yet.`} />
-        </Card>
+        <EmptyState page title={`No one was assessed in ${year} yet.`} />
       ) : (
         <>
           <PersonRail label="Pick a person">
@@ -476,7 +470,7 @@ export default function YearlyReview() {
           <YearStats metrics={metrics} first={first} />
 
           <div className="yr-layout">
-            <Card className="yr-main">
+            <Panel className="yr-main">
               <div className="yr-main-head">
                 <div className="yr-main-titles">
                   <div className="page-eyebrow">{year} annual review</div>
@@ -558,8 +552,6 @@ export default function YearlyReview() {
               )}
               {!hasContent && !myJob && !final && (
                 <EmptyState
-                  compact
-                  className="yr-empty"
                   title="Nothing drafted yet."
                   body={`Draft full review pulls everything on record for ${first} this year and writes every section in my voice, with the evidence behind each one. Takes a few minutes. I can steer the whole review first below.`}
                 />
@@ -619,14 +611,14 @@ export default function YearlyReview() {
                 Export writes a .docx for Confluence and HR and archives a copy under state/team-performance/yearly-reviews/{year}/. Private
                 notes, my analysis and the evidence lists stay on this dashboard.
               </p>
-            </Card>
+            </Panel>
 
             <div className="yr-side">
               <YearData metrics={metrics} first={first} />
               {server?.analysis && <AnalysisCard a={server.analysis} first={first} />}
               <SourcesCard rec={server} metrics={metrics} busy={!!myJob} onRefresh={() => void startJob('evidence')} />
-              <Card>
-                <CardHead title="Prior years" level={3} />
+              <Section title="Prior years">
+              <Panel>
                 {priorYears.length ? (
                   <div className="yr-prior-list">
                     {priorYears.map((y) => {
@@ -647,7 +639,8 @@ export default function YearlyReview() {
                     This is the first year on file for {first}. Next year starts its own record and this one stays readable.
                   </p>
                 )}
-              </Card>
+              </Panel>
+              </Section>
             </div>
           </div>
         </>
@@ -1020,17 +1013,14 @@ function YearStats({ metrics, first }: { metrics: ReviewMetrics | null; first: s
   const j = metrics.jira
   const highPct = j.high_touched ? Math.round((100 * j.high_closed) / j.high_touched) : 0
   return (
-    <StatRow
-      label="Year summary"
-      stats={[
-        { key: 'closed', label: 'Work items completed', value: j.closed, icon: <IconCheck /> },
-        { key: 'high', label: 'High priority closed', value: `${j.high_closed}/${j.high_touched}`, sub: `${highPct}%`, icon: <IconAlert /> },
-        { key: 'med', label: 'Median turnaround', value: `${j.median_days_new_work ?? '-'}d`, sub: 'new work', icon: <IconClock /> },
-        { key: 'aged', label: 'Long-standing cleared', value: j.aged_cleared, icon: <IconCheck /> },
-        { key: 'open', label: 'Open now', value: j.open_now, sub: `${j.open_over_90d} over 90 days`, icon: <IconClock /> },
-        { key: 'rep', label: `Items ${first} raised`, value: j.reported_by_them, icon: <IconInfo /> },
-      ]}
-    />
+    <StatRow>
+      <StatTile value={j.closed} label="Work items completed" />
+      <StatTile value={`${j.high_closed}/${j.high_touched}`} label="High priority closed" sub={`${highPct}%`} />
+      <StatTile value={`${j.median_days_new_work ?? '-'}d`} label="Median turnaround" sub="new work" />
+      <StatTile value={j.aged_cleared} label="Long-standing cleared" />
+      <StatTile value={j.open_now} label="Open now" sub={`${j.open_over_90d} over 90 days`} />
+      <StatTile value={j.reported_by_them} label={`Items ${first} raised`} />
+    </StatRow>
   )
 }
 
@@ -1038,10 +1028,9 @@ function YearData({ metrics, first }: { metrics: ReviewMetrics | null; first: st
   const chart = usePeopleChart()
   if (!metrics) {
     return (
-      <Card>
-        <CardHead title="The year in data" level={3} />
-        <EmptyState compact title={`No evidence pulled for ${first} yet.`} body="The first draft collects it." />
-      </Card>
+      <Section title="The year in data">
+        <EmptyState title={`No evidence pulled for ${first} yet.`} body="The first draft collects it." />
+      </Section>
     )
   }
   const j = metrics.jira
@@ -1056,8 +1045,8 @@ function YearData({ metrics, first }: { metrics: ReviewMetrics | null; first: st
   }
   const tick = { ...chart.axisTick, fontSize: 10.5 }
   return (
-    <Card>
-      <CardHead title="The year in data" level={3} subtitle={`${fmtDay(metrics.period.start)} to ${fmtDay(metrics.period.end)}`} />
+    <Section title="The year in data" description={`${fmtDay(metrics.period.start)} to ${fmtDay(metrics.period.end)}`}>
+    <Panel>
       <div className="pp-chart-title">Work completed and opened by month</div>
       <ResponsiveContainer width="100%" height={150}>
         <BarChart data={series} margin={{ top: 6, right: 4, left: -26, bottom: 0 }}>
@@ -1122,7 +1111,8 @@ function YearData({ metrics, first }: { metrics: ReviewMetrics | null; first: st
           </div>
         </>
       )}
-    </Card>
+    </Panel>
+    </Section>
   )
 }
 
@@ -1130,12 +1120,11 @@ function AnalysisCard({ a, first }: { a: NonNullable<YR['analysis']>; first: str
   const [open, setOpen] = useState(false)
   const conf = (a.confidence || '').toLowerCase().split(/\W/)[0]
   return (
-    <Card className="yr-analysis">
-      <CardHead
-        title={`My read of ${first}'s year`}
-        level={3}
-        controls={conf ? <Badge tone={CONF_TONE[conf] || 'neutral'} dot>{`${conf} confidence`}</Badge> : undefined}
-      />
+    <Section
+      title={`My read of ${first}'s year`}
+      actions={conf ? <Badge tone={CONF_TONE[conf] || 'neutral'} dot>{`${conf} confidence`}</Badge> : undefined}
+    >
+    <Panel className="yr-analysis">
       <div className={`yr-an-body${open ? ' is-open' : ''}`}>
         {(a.overview || '').split(/\n+/).map((p, i) => (
           <p key={i}>
@@ -1205,7 +1194,8 @@ function AnalysisCard({ a, first }: { a: NonNullable<YR['analysis']>; first: str
       <Button size="sm" variant="ghost" className="yr-an-more" onClick={() => setOpen(!open)} aria-expanded={open}>
         {open ? 'Show less' : 'Quarter by quarter, patterns, what is on me'}
       </Button>
-    </Card>
+    </Panel>
+    </Section>
   )
 }
 
@@ -1223,12 +1213,8 @@ function SourcesCard({
   const sources = metrics?.sources || rec?.draft?.sources || []
   const warnings = [...new Set([...(metrics?.warnings || []), ...(rec?.draft?.warnings || [])])]
   return (
-    <Card>
-      <CardHead
-        title="Evidence behind the draft"
-        level={3}
-        subtitle={metrics ? `${metrics.datapoints.toLocaleString()} datapoints` : undefined}
-      />
+    <Section title="Evidence behind the draft" description={metrics ? `${metrics.datapoints.toLocaleString()} datapoints` : undefined}>
+    <Panel>
       {sources.length ? (
         <div className="yr-sources">
           {sources.map((s) => (
@@ -1242,7 +1228,7 @@ function SourcesCard({
           ))}
         </div>
       ) : (
-        <EmptyState compact title="Nothing collected yet." />
+        <EmptyState title="Nothing collected yet." />
       )}
       {warnings.length > 0 && (
         <Tone hue="amber" className="pp-note yr-warn">
@@ -1259,6 +1245,7 @@ function SourcesCard({
           Refresh evidence
         </Button>
       </div>
-    </Card>
+    </Panel>
+    </Section>
   )
 }

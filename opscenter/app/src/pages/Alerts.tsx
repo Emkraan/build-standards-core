@@ -3,11 +3,15 @@
 // the run and needs no acknowledgement. Only a failure does, and only failures count in the badge. A job whose latest run failed stays here and has a high
 // item on Now until a later run succeeds (alerts.py raises and closes it on the data refresh).
 // Same day-grouped disclosure log as Completed (cmp- recipe in Action.css).
-import type { SegmentedOption, StatusTone } from '@kit'
-import { StatRow } from '../components/StatRow'
-import { Badge, Button, Card, CardHead, EmptyState, IconAlert, IconChevronRight, IconClock, IconInfo, IconWarning, Pill, Segmented, Skeleton, Toolbar, useToast } from '@kit'
+import { Badge, Button, IconChevronRight, Skeleton, Toolbar, useToast } from '@kit'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { EmptyState } from '../components/ds/EmptyState'
+import { Panel } from '../components/ds/Panel'
+import { Section } from '../components/ds/Section'
+import { Segmented, type SegOption } from '../components/ds/Segmented'
+import { StatRow, StatTile } from '../components/ds/StatTile'
+import { StatusPill } from '../components/ds/StatusPill'
 import { Markdown } from '../components/Markdown'
 import { LoadError } from '../components/StateBlocks'
 import type { OpsAlert } from '../lib/data'
@@ -30,10 +34,10 @@ function inHours(iso: string, now: number) {
   return h < 1 ? 'within the hour' : h === 1 ? 'in 1 hour' : `in ${h} hours`
 }
 
-function kindTag(a: OpsAlert): { tone: StatusTone; label: string } {
-  if (a.open) return { tone: 'danger', label: 'Failing' }
-  if (a.kind === 'failure') return { tone: 'warning', label: 'Failed' }
-  return { tone: 'info', label: 'Report' }
+function kindTag(a: OpsAlert): { status: string; label: string } {
+  if (a.open) return { status: 'failing', label: 'Failing' }
+  if (a.kind === 'failure') return { status: 'needs me', label: 'Failed' }
+  return { status: 'active', label: 'Report' }
 }
 
 export default function Alerts() {
@@ -80,35 +84,33 @@ export default function Alerts() {
       })
   }
 
-  const views: SegmentedOption<View>[] = [
-    { value: 'new', label: `Needs ack ${fresh.length}`, tip: 'Failures I have not acknowledged. These are the badge count.' },
+  const views: SegOption<View>[] = [
+    { value: 'new', label: 'Needs ack', count: fresh.length, tip: 'Failures I have not acknowledged. These are the badge count.' },
     {
       value: 'reports',
-      label: `Reports ${reports.length}`,
+      label: 'Reports',
+      count: reports.length,
       tip: 'Information from my jobs. No acknowledgement needed, each clears itself 48 hours after the run.',
     },
-    { value: 'acked', label: `Acknowledged ${acked.length}`, tip: 'Read and acknowledged, still inside the 48 hour window' },
+    { value: 'acked', label: 'Acknowledged', count: acked.length, tip: 'Read and acknowledged, still inside the 48 hour window' },
   ]
   const failing = data?.counts.failing || 0
 
   return (
     <div className="cmp">
-      <StatRow
-        label="Alerts summary"
-        stats={[
-          { key: 'ack', label: 'Need ack', value: fresh.length, icon: <IconAlert /> },
-          { key: 'rep', label: 'Reports', value: reports.length, icon: <IconInfo /> },
-          { key: 'fail', label: 'Failing now', value: failing, icon: <IconWarning /> },
-          { key: 'jobs', label: 'Jobs watched', value: data?.sources || 0, icon: <IconClock /> },
-        ]}
-      />
+      <StatRow>
+        <StatTile value={fresh.length} label="Need ack" tone={fresh.length ? 'warning' : undefined} />
+        <StatTile value={reports.length} label="Reports" />
+        <StatTile value={failing} label="Failing now" tone={failing ? 'danger' : undefined} />
+        <StatTile value={data?.sources || 0} label="Jobs watched" />
+      </StatRow>
 
       <Toolbar label="Alerts controls">
         <Segmented label="New or acknowledged" options={views} value={view} onChange={setView} />
         {view === 'new' && fresh.length > 0 && (
           <Button
             size="sm"
-            disabled={busy}
+            disabledReason={busy ? 'Working on it' : undefined}
             onClick={() =>
               send(
                 fresh.map((a) => a.id),
@@ -121,21 +123,11 @@ export default function Alerts() {
         )}
       </Toolbar>
 
-      {error && !data && (
-        <Card>
-          <LoadError title="Could not load alerts" error={error} />
-        </Card>
-      )}
-      {!error && !data && (
-        <Card>
-          <Skeleton variant="lines" count={6} label="Loading alerts" />
-        </Card>
-      )}
+      {error && !data && <LoadError title="Could not load alerts" error={error} />}
+      {!error && !data && <Skeleton variant="lines" count={6} label="Loading alerts" />}
       {data && rows.length === 0 && (
-        <Card>
+        <Panel>
           <EmptyState
-            compact
-            pose="celebrate"
             title={
               view === 'new'
                 ? 'Nothing needs an acknowledgement.'
@@ -145,70 +137,74 @@ export default function Alerts() {
             }
             body={view === 'new' ? 'No job has failed and left an alert unread.' : undefined}
           />
-        </Card>
+        </Panel>
       )}
 
       <div className="cmp-days">
         {groups.map(([k, list]) => (
-          <Card as="section" key={k} className="cmp-day" aria-label={dayLabel(k)}>
-            <CardHead title={dayLabel(k)} level={3} controls={<Badge>{list.length}</Badge>} />
-            <ul className="cmp-list">
-              {list.map((a) => {
-                const isOpen = !!open[a.id]
-                const tag = kindTag(a)
-                return (
-                  <li key={a.id} className={`cmp-row${isOpen ? ' is-selected' : ''}`}>
-                    <button
-                      type="button"
-                      className="cmp-main"
-                      aria-expanded={isOpen}
-                      onClick={() => setOpen((o) => ({ ...o, [a.id]: !o[a.id] }))}
-                    >
-                      <span className="cmp-time">{timeOf(a.at)}</span>
-                      <span className="cmp-pri">
-                        <Pill tone={tag.tone} dot>
-                          {tag.label}
-                        </Pill>
-                      </span>
-                      <span className="cmp-title">{a.name}</span>
-                      {a.count > 1 && <Badge data-tip={`Failed ${a.count} runs in a row`}>x{a.count}</Badge>}
-                      <span className="cmp-caret" aria-hidden="true">
-                        <IconChevronRight size={14} />
-                      </span>
-                    </button>
-                    {isOpen && (
-                      <div className="cmp-detail">
-                        {a.fmt === 'md' ? <Markdown body={a.body} /> : <pre className="al-pre">{a.body}</pre>}
-                        <p className="cmp-faint">
-                          {a.open
-                            ? 'Stays here until the next run succeeds. It is a high item on Now.'
-                            : a.expires
-                              ? `Clears itself ${inHours(a.expires, now)}.`
-                              : ''}
-                        </p>
-                        <div className="cmp-btns">
-                          {!a.needs_ack ? null : a.acked ? (
-                            <Button size="sm" disabled={busy} onClick={() => send([a.id], 'unack')}>
-                              Move back to new
-                            </Button>
-                          ) : (
-                            <Button size="sm" variant="primary" disabled={busy} onClick={() => send([a.id], 'ack')}>
-                              Acknowledge
-                            </Button>
-                          )}
-                          {a.open && (
-                            <Button size="sm" onClick={() => navigate('/action')}>
-                              Open on Now
-                            </Button>
-                          )}
+          <Section key={k} title={dayLabel(k)} count={list.length}>
+            <Panel flush className="cmp-day">
+              <ul className="cmp-list">
+                {list.map((a) => {
+                  const isOpen = !!open[a.id]
+                  const tag = kindTag(a)
+                  return (
+                    <li key={a.id} className={`cmp-row${isOpen ? ' is-selected' : ''}`}>
+                      <button
+                        type="button"
+                        className="cmp-main"
+                        aria-expanded={isOpen}
+                        onClick={() => setOpen((o) => ({ ...o, [a.id]: !o[a.id] }))}
+                      >
+                        <span className="cmp-time">{timeOf(a.at)}</span>
+                        <span className="cmp-pri">
+                          <StatusPill status={tag.status} label={tag.label} />
+                        </span>
+                        <span className="cmp-title">{a.name}</span>
+                        {a.count > 1 && <Badge data-tip={`Failed ${a.count} runs in a row`}>x{a.count}</Badge>}
+                        <span className="cmp-caret" aria-hidden="true">
+                          <IconChevronRight size={14} />
+                        </span>
+                      </button>
+                      {isOpen && (
+                        <div className="cmp-detail">
+                          {a.fmt === 'md' ? <Markdown body={a.body} /> : <pre className="al-pre">{a.body}</pre>}
+                          <p className="cmp-faint">
+                            {a.open
+                              ? 'Stays here until the next run succeeds. It is a high item on Now.'
+                              : a.expires
+                                ? `Clears itself ${inHours(a.expires, now)}.`
+                                : ''}
+                          </p>
+                          <div className="cmp-btns">
+                            {!a.needs_ack ? null : a.acked ? (
+                              <Button size="sm" disabledReason={busy ? 'Working on it' : undefined} onClick={() => send([a.id], 'unack')}>
+                                Move back to new
+                              </Button>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="primary"
+                                disabledReason={busy ? 'Working on it' : undefined}
+                                onClick={() => send([a.id], 'ack')}
+                              >
+                                Acknowledge
+                              </Button>
+                            )}
+                            {a.open && (
+                              <Button size="sm" onClick={() => navigate('/action')}>
+                                Open on Now
+                              </Button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          </Card>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </Panel>
+          </Section>
         ))}
       </div>
     </div>

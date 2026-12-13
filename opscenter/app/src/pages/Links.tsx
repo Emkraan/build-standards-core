@@ -4,15 +4,18 @@
 // link_health.py) marks a dead link on its tile, and the Link health card lists it with Swap and Remove.
 // The list lives in links/catalog.json and the Cmd K palette lists the same links.
 import type { ChipOption } from '@kit'
-import { ChipGroup, EmptyState, HueTile, IconSearch, Pill, SearchInput, Toolbar } from '@kit'
+import { ChipGroup, HueTile, IconSearch, Pill, SearchInput, Toolbar } from '@kit'
 import { useMemo, useState } from 'react'
-import { HubHeader } from '../components/HubHeader'
 import type { LinkEdit, LinkHealthRow } from '../lib/data'
 import { useLinkHealth, useLocalStore } from '../lib/data'
 import type { LinkGroup, LinkItem } from './links/catalog'
 import { hostOf, LINK_GROUPS, monogram } from './links/catalog'
 import { LinkHealth } from './links/LinkHealth'
 import './Links.css'
+import { EmptyState } from '../components/ds/EmptyState'
+import { PageHeader } from '../components/ds/PageHeader'
+import { Panel } from '../components/ds/Panel'
+import { Section } from '../components/ds/Section'
 
 function matches(l: LinkItem, g: LinkGroup, words: string[]): boolean {
   const hay = `${l.name} ${hostOf(l.url)} ${g.title} ${l.note || ''}`.toLowerCase()
@@ -70,7 +73,7 @@ export default function Links() {
 
   return (
     <div className="lk-page">
-      <HubHeader title="Links" subtitle="The admin consoles and references we use. Every link opens in a new tab." />
+      <PageHeader subtitle="The admin consoles and references we use. Every link opens in a new tab." />
       <Toolbar label="Filter links">
         <SearchInput value={q} onChange={setQ} placeholder="Filter by name or host" aria-label="Filter links" focusHotkey="f" />
         <span className="lk-count">
@@ -81,22 +84,19 @@ export default function Links() {
       <LinkHealth />
       <ChipGroup className="lk-areas" label="Areas" options={options} value={areas} onChange={setAreas} />
       {groups.length === 0 ? (
-        <EmptyState icon={<IconSearch />} title="No links match" body="Clear the filter or turn an area back on." pose="shrug" />
+        <EmptyState icon={<IconSearch />} title="No links match" body="Clear the filter or turn an area back on." />
       ) : (
         <div className="lk-columns">
           {groups.map((g) => (
-            <section key={g.id} className="lk-section" aria-labelledby={`lk-h-${g.id}`}>
-              <h2 id={`lk-h-${g.id}`} className="lk-heading">
-                <span className={`lk-dot hue-${g.hue}`} aria-hidden="true" />
-                {g.title}
-                <span className="lk-heading-n">{g.links.length}</span>
-              </h2>
-              <ul className="lk-grid">
-                {g.links.map((l) => (
-                  <LinkTile key={l.url} link={l} group={g} health={health?.links?.[l.url]} edit={health?.edits?.[l.url]} />
-                ))}
-              </ul>
-            </section>
+            <Section key={g.id} className="lk-section" title={g.title} count={g.links.length}>
+              <Panel className="lk-panel">
+                <ul className="lk-grid">
+                  {g.links.map((l) => (
+                    <LinkTile key={l.url} link={l} group={g} health={health?.links?.[l.url]} edit={health?.edits?.[l.url]} />
+                  ))}
+                </ul>
+              </Panel>
+            </Section>
           ))}
         </div>
       )}

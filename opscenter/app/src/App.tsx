@@ -23,6 +23,8 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } fr
 // Shared sheets first, so the page sheets imported by the pages below win ties.
 import './App.css'
 import './shell.css'
+import './components/ds/ds.css'
+import { hubKeyFor } from './components/ds/hubs'
 import { useActionCounts } from './lib/counts'
 import { useApprovals, useData, useExtensions, useJiraNeedsMe, useNow, useOneOnOnes } from './lib/data'
 import { extensionRoute, pagesAll } from './lib/extensions'
@@ -336,7 +338,7 @@ export default function App() {
         header={header}
         strip={<FeedStrip health={feed.health} items={feed.items} search={false} greeting="Nothing is waiting on me right now." />}
       >
-        <div className="oc-page">
+        <div className="oc-page" data-hub={hubKeyFor(pathname) || undefined}>
           <section className="notice-tray oc-alerts" aria-label="Notices">
             <Suspense fallback={null}>
               <FallbackBanner />
