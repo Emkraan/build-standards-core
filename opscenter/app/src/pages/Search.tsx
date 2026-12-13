@@ -2,13 +2,15 @@
 // completed, 1:1 topics, state/engineering/reference files, the
 // Hermes chat history) come back in one call; Jira is queried
 // live in parallel. Each hit links to where it lives.
-// Kit build: kit Input, a Segmented source filter, result Cards with a CardHead per source,
-// kit Pills and Badges on hits, and a kit Modal for the file viewer.
+// ds build: the ds PageHeader, a Section over a Panel per source, kit Pills on hits, and a kit Modal for the viewer.
 import type { SegmentedOption } from '@kit'
-import { Badge, Card, CardHead, EmptyState, IconSearch, Input, Modal, Pill, Segmented, Skeleton } from '@kit'
+import { IconSearch, Input, Modal, Pill, Segmented, Skeleton } from '@kit'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { HubHeader } from '../components/HubHeader'
+import { EmptyState } from '../components/ds/EmptyState'
+import { PageHeader } from '../components/ds/PageHeader'
+import { Panel } from '../components/ds/Panel'
+import { Section } from '../components/ds/Section'
 import { LivePill, LoadError } from '../components/StateBlocks'
 import type { JiraHit, SearchHit, SearchResult } from '../lib/data'
 import { fetchFileText, fetchJiraSearch, fetchSearch, hermesSessionUrl } from '../lib/data'
@@ -158,7 +160,7 @@ export default function Search() {
 
   return (
     <div className="hub">
-      <HubHeader title="Search" subtitle="One box across action items, Hermes sessions, 1:1 topics, state files and Jira." />
+      <PageHeader subtitle="One box across action items, Hermes sessions, 1:1 topics, state files and Jira." />
       <div className="hub-body">
         <form
           className="srch-form"
@@ -188,19 +190,12 @@ export default function Search() {
           </div>
         )}
         {err && (
-          <Card>
+          <Panel>
             <LoadError title="Search failed" error={err} />
-          </Card>
+          </Panel>
         )}
         {!searching && (
-          <Card>
-            <EmptyState
-              icon={<IconSearch />}
-              hue="blue"
-              title="Type at least two characters."
-              body="Quotes keep a phrase together; every word must match."
-            />
-          </Card>
+          <EmptyState page icon={<IconSearch />} title="Type at least two characters." body="Quotes keep a phrase together, every word must match." />
         )}
         {searching && busy && !res && !err && (
           <div className="srch-results">
@@ -209,19 +204,17 @@ export default function Search() {
           </div>
         )}
         {res && total === 0 && !busy && jira !== null && (
-          <Card>
-            <EmptyState pose="shrug" title={`No matches for "${q}".`} />
-          </Card>
+          <EmptyState page title={`No matches for "${q}".`} />
         )}
 
         <div className="srch-results">
           {(only === 'all' || only === 'jira') && (jira?.length || jiraErr) ? (
-            <Card>
-              <CardHead
-                title="Jira"
-                subtitle={jiraErr ? 'live search unavailable' : `${jira?.length} issue(s), live`}
-                controls={jira?.length ? <Badge>{jira.length}</Badge> : undefined}
-              />
+            <Section
+              title="Jira"
+              description={jiraErr ? 'live search unavailable' : `${jira?.length} issue(s), live`}
+              count={jira?.length || undefined}
+            >
+              <Panel>
               {jiraErr && <p className="srch-note">{jiraErr}</p>}
               <ul className="srch-list">
                 {(jira || []).map((j) => (
@@ -240,13 +233,15 @@ export default function Search() {
                   </li>
                 ))}
               </ul>
-            </Card>
+              </Panel>
+            </Section>
           ) : null}
           {GROUPS.filter((g) => (only === 'all' || only === g.kind) && count(g.kind) > 0).map((g) => (
-            <Card key={g.kind}>
-              <CardHead title={g.label} subtitle={`${count(g.kind)} result(s)`} controls={<Badge>{count(g.kind)}</Badge>} />
-              <ul className="srch-list">{(res?.groups[g.kind] || []).map(renderHit)}</ul>
-            </Card>
+            <Section key={g.kind} title={g.label} description={`${count(g.kind)} result(s)`} count={count(g.kind)}>
+              <Panel>
+                <ul className="srch-list">{(res?.groups[g.kind] || []).map(renderHit)}</ul>
+              </Panel>
+            </Section>
           ))}
         </div>
       </div>

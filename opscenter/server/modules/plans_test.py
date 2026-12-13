@@ -846,6 +846,34 @@ class PlansTest(unittest.TestCase):
         r = self._review()
         self.assertIn("Still a placeholder", r["stuck"]["reasons"])
 
+    def test_follow_up_item_is_built_from_the_tracker_and_names_the_flags(self):
+        self._closed()
+        self._handed(2)
+        self._written_ago(3)
+        item = self.m.follow_up_item("synthetic")
+        self.assertEqual(item["refs"], ["plan-synthetic"])
+        self.assertEqual(item["title"], "Follow up: Synthetic build")
+        for want in (
+            "Tracker file:",
+            "PRJ-101 (Closed)",
+            "Stuck: handed over 2 times",
+            "Open steps (2):",
+            "Never archive or delete it",
+        ):
+            self.assertIn(want, item["summary"])
+
+    def test_follow_up_item_for_an_unknown_slug_is_a_key_error(self):
+        with self.assertRaises(KeyError):
+            self.m.follow_up_item("nope")
+
+    def test_follow_up_item_for_a_project_with_no_tracker_asks_for_the_first_one(self):
+        self.write(
+            "projects/bare/notes.md",
+            "---\ntitle: Bare\ntype: record\nstatus: current\nupdated: 2026-10-20\n---\nbody\n",
+        )
+        item = self.m.follow_up_item("bare")
+        self.assertIn("no tracker file yet", item["summary"])
+
     def test_only_docs_and_close_steps_left_is_wrap_up(self):
         self.write(
             "projects/wrap/tracker.md",
