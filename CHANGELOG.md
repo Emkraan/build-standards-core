@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-11 (v2.125.0, backlog: a tackle session gets the scope rule for its kind)
+
+- Changed: the tackle item for a Debt and improvements entry now carries a scope rule before the entry body. An improvement is built exactly as written and asks before the scope grows. A debt entry fixes the root cause where safe and needs an explicit yes before anything destructive, any risk acceptance or any change to another team's component.
+- Changed: the item also tells the session to update the entry's Status line in the source file when the work is done.
+- Added: 1 test in `server/modules/eng_backlog_test.py` for each kind, an unknown kind, and the rule coming before the entry body that is cut at 6000 characters.
+- Adoption risk: low. Only the text a session starts with grows. The slot, the routes and the item keys are unchanged.
 ## 2026-12-11 (v2.124.0, action center: the Routing tab pages its long lists)
 
 - Changed: the Routing tab shows 25 rows of the considered and routed away lists, and a "Show n more (m left)" button adds 25 per click. The first page returns when the view changes.
