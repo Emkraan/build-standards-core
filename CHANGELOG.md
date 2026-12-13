@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-11 (v2.172.0, owner apply: bring main into a PR branch that is behind it)
+
+- Added: behind main handling in `server/modules/owner_roots.py`. A PR head behind origin/main used to plan main's own applies as deletes and the apply refused them with no cure. A provider with `update_branch(pr, head)` returning `(sent, detail)` or None lets the owner's own non-draft PR get main brought in before its first plan, once per head and only when git says the head is behind. A head that moved, a failed fetch, a head that cannot be compared or a provider answer of None plans as before, and a failure is logged and never stops the plan. `OWNER_ROOTS_NO_BRANCH_UPDATE=1` turns it off.
+- Changed: a plan from a PR head records `behind_main` (`commits` and the `addresses` main declares and the head lacks). When the destroys are those objects the refusal says so and names the cure, update the branch and plan again. A destroy that is the PR's own keeps the plain refusal.
+- Added: 11 tests in `server/modules/owner_roots_behind_main_test.py`.
+- Docs: DESIGN 12.34 gains the behind main paragraph. New setting `OWNER_ROOTS_NO_BRANCH_UPDATE` in `SETTINGS.md`.
+- Found on a real consumer: a prerequisite PR that was a few commits behind main showed main's own applies as deletes, and the owner had to update the branch by hand before the card could be applied.
+- Adoption risk: low. Opt-in by the provider's `update_branch` hook, and a provider without it behaves exactly as before. Stacked on the guarded parent locks change.
+## 2026-12-11 (v2.171.0, app: the Worktrees page for the cleanup slot)
+
+- Added: the Worktrees item in Platform, Host and access (`/platform/host/worktrees`). It lists the last scan as the server sorted it (merged and safe, has work, idle), with Scan now and a Remove button per row, and Remove N merged for the safe rows.
+- Safety: Remove sends the dry run first, shows what would be lost, asks for the folder names typed back and repeats the server's approval and counts. A refusal keeps the dialog open with the server's words. The page says Removed only after every row of the answer says ok. One row with work in it per request.
+- Changed: with the slot off (a 404 from `GET /api/worktrees`) the item and the route are absent, and nothing else changes.
+- Added: `tests/worktreesSlot.test.mjs` (7 tests), part of `npm test`.
+- Docs: DESIGN 12.117.
+- Adoption risk: low. App only, no route, no setting. Stacks on the worktree engine PR and the ds layer PR.
 ## 2026-12-13 (v2.170.0, changelog: the fold never writes an entry twice)
 
 - Fixed: a stacked pull request carries its parent's change fragment, and when it merges after the parent's fold it puts that fragment back on main, so the next fold would publish the parent's entry a second time. The fold now skips a changelog fragment whose date and title are already a `CHANGELOG.md` heading, and a design fragment whose title is already a numbered 12.N section, deletes it and says so in the fold log.
