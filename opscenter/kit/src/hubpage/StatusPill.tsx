@@ -15,7 +15,7 @@ const TONES: Readonly<Record<string, PillTone>> = {
   active: 'info', 'in progress': 'info', running: 'info', working: 'info', suggested: 'info', proposed: 'info',
   open: 'info', draft: 'info', 'to do': 'info', todo: 'info', new: 'info',
   // waiting on a person
-  'needs me': 'warning', 'needs decision': 'warning', 'worth a look': 'warning', waiting: 'warning', pending: 'warning',
+  'needs me': 'warning', 'needs decision': 'warning', 'needs you': 'warning', 'worth a look': 'warning', waiting: 'warning', pending: 'warning',
   stale: 'warning', review: 'warning', 'in review': 'warning', 'at risk': 'warning',
   // broken
   failing: 'danger', failed: 'danger', stuck: 'danger', blocked: 'danger', error: 'danger', overdue: 'danger', down: 'danger',

@@ -206,6 +206,36 @@ class Accounts(Base):
             },
         )
 
+    def test_an_estimate_is_flagged_kept_out_of_the_billed_history_and_extra_fields_pass_through(
+        self,
+    ):
+        est = dict(
+            USAGE_USAGE,
+            email="seat label",
+            auth="setup_token",
+            token_expires_utc="2099-01-01T00:00:00Z",
+            spend={
+                "enabled": True,
+                "used_usd": 7.0,
+                "estimate": True,
+                "estimate_note": "No billed figure for this token.",
+                "estimate_since_utc": "2099-01-01T00:00:00Z",
+            },
+        )
+        self.two({"a": est, "b": SEAT_USAGE})
+        a = ma.list_accounts()["accounts"][0]
+        self.assertTrue(a["spend"]["estimate"])
+        self.assertEqual(a["spend"]["estimate_note"], "No billed figure for this token.")
+        self.assertEqual((a["auth"], a["email"]), ("setup_token", "seat label"))
+        self.assertEqual(a["token_expires_utc"], "2099-01-01T00:00:00Z")
+        self.assertFalse(ma._snapshots_file().exists())
+
+    def test_a_billed_spend_has_no_estimate_keys_and_an_odd_auth_is_dropped(self):
+        self.two({"a": dict(USAGE_USAGE, auth="Not A Slug!"), "b": SEAT_USAGE})
+        a = ma.list_accounts()["accounts"][0]
+        self.assertNotIn("estimate", a["spend"])
+        self.assertIsNone(a["auth"])
+
     def test_the_lowest_priority_account_that_is_not_cooling_routes(self):
         self.two()
         self.assertEqual([a["routing"] for a in ma.list_accounts()["accounts"]], [True, False])

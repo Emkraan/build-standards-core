@@ -1,5 +1,56 @@
 # Changelog
 
+## 2026-12-11 (v2.132.0, team: the run ledger gets the shared filter bar and a row cap)
+
+- Added: `components/FilterBar.tsx` and `lib/tableFilters.ts`, a list filter bar with search (F), facet dropdowns with live counts, Show only chips, removable pills, Clear all and an N of M line. OR inside a facet, AND across facets, the state in the URL.
+- Changed: the Team run ledger replaces its single text box with the bar (engineer and sprint facets, low completion and high carryover chips) and shows the newest 20 rows. Show all lifts the cap and so does any active filter, so a match on an older run is never hidden. The ledger rows are now sorted newest first before the cap is applied.
+- Added: 7 node tests in `app/tests/tableFilters.test.mjs` (6 on the filter logic, 1 on the ledger wiring), wired into `npm test`. DESIGN 12.49 describes the bar.
+- Adoption risk: low. A ledger of 20 rows or fewer looks as before apart from the bar. The `tp-filter` style stays for the performance page.
+## 2026-12-11 (v2.131.0, spend: Team seats are numbered and an estimate is told apart from the billed spend)
+
+- Changed: the Spend page numbers the Team seats (Team 1, Team 2) in pool order when there is more than one account of that kind, follows the seat in use for the session and weekly tiles, and says the next account serves when a weekly cap is reached. A single seat reads as before. A card shows the account email when the provider sends one, and a standby or last resort badge instead of fallback.
+- Added: `server/modules/model_accounts.py` passes the optional `email`, `auth` (a short lowercase word) and `token_expires_utc` of a reading, and a `spend` flagged `estimate` with `estimate_note` and `estimate_since_utc`. An estimate is not recorded as a billed spend snapshot.
+- Changed: a spend flagged as an estimate is labelled Hermes estimate on the tile, the card and the daily chart note, and it is never used as the billed base of the month projection or of the outside Hermes figure.
+- Added: 2 tests in `server/modules/model_accounts_test.py` and 4 in `app/tests/spendSeats.test.mjs` (wired into `npm test`). DESIGN 12 model accounts paragraph names the optional fields.
+- Adoption risk: low. A provider that sends none of the new fields gets the page as before. The seat number needs a second Team account to show.
+## 2026-12-11 (v2.130.0, opscenter: a shared read through cache for code host reads)
+
+- Added: `server/modules/gh_cache.py`, one place a module reads code host REST data through so every cron, gate and the server on a host stay under one hourly budget. `conditional_get` and `paginated_get` send `If-None-Match` and replay the kept body on a 304, which is not charged. `immutable_get` keeps data that cannot change (the jobs of a completed run). A rate limit starts a hold that no gh process breaks and that a restart honours. Errors fail closed and never read as an empty list, and `fresh=True` skips the validator for the read that proves a write. Reads of one path from several threads share one gh call.
+- Added: `server/modules/gh_cache_testkit.py`, a fake `gh api -i` for tests of this module and of any module that reads through it, and 79 tests in `server/modules/gh_cache_test.py`. 5 of them are new for the core and cover the defaults: no binary path baked in, the folder under the ops center root, nothing written while no folder is configured, the folder variable and `off`.
+- Added: settings `GH_CACHE_DIR`, `GH_CACHE_GH_BIN` (SETTINGS.md regenerated). DESIGN 12.116 and the modules README describe the module.
+- Found on a real consumer: one server refresh re-read the same pull request comments, files and commits every time and spent the hourly budget. With the cache, an unchanged refresh costs no charged call.
+- Adoption risk: low. Nothing in the core calls the module yet and it writes nothing until a folder is configured. A consumer opts in per module.
+## 2026-12-11 (v2.129.0, gates: a wake gate for the backlog grouping session)
+
+- Added: `opscenter/gates/backlog_group_gate.py` runs `eng_curate.py pending` and wakes a model only when its `wake` verdict is true (3 new open single entries, or 1 once the last pass is 48 hours old, or an oversized workstream that grew). Quiet ticks cost no model run. The candidate list goes to `<GATE_STATE_DIR>/backlog-group-pending.json` and the wake text names the new ids.
+- Added: a failing tool or output without a `wake` field stays silent for three runs and then wakes once a day with the error, the same back-off as the other gates. `BACKLOG_GROUP_TOOL` overrides the script path.
+- Added: 5 tests in `gates/backlog_group_gate_test.py` (quiet, wake with the file, the third failure, no verdict, streak reset) and a row in `gates/README.md`.
+- Remaining: the `pending` command itself is in the curation pull request, so this gate wakes only once that is merged.
+- Adoption risk: low. Nothing runs until a consumer creates the scheduled job behind it.
+## 2026-12-11 (v2.128.0, backlog curation: workstream matching, group and workstream commands, pending and duplicate candidates)
+
+- Added: `server/modules/eng_curate.py` scores a new finding against each open workstream as a whole (its text plus its members' titles and body starts, floor 0.19, lead 1.25, shared references capped at 0.05) when no single entry matches. `add` appends to a clear winner of the same kind and bucket and the scheduled `run` folds into it, both undoable as before.
+- Added: the commands `workstream` (write a workstream that lists and folds at least two members), `group` (fold into an existing one), `pending` (open single entries with workstream and sibling hints, a shortlist of up to 25 duplicate pairs, workstreams over 15 members and a wake verdict, writes nothing) and `mark` (record what the session has seen). `similar` also names a matching workstream. A bad member answers a JSON error and exit 2.
+- Added: `run` stores the open count per bucket and `summary` returns it as `counts`.
+- Added: 27 tests in `server/modules/eng_curate_test.py` (workstream document, routing, no routing on shared references alone, never across buckets, group and workstream refusals, the wake rules, hints, duplicate pairs, oversized workstreams), 47 pass with `eng_backlog_test.py`. Not checked: the page, a live backlog.
+- Adoption risk: low. A consumer with no workstream entry sees no change, and nothing new is applied without a command except the fold of a clear workstream match, which the scheduled pass already did for single entries. The page hints and the wake gate are separate pull requests.
+## 2026-12-11 (v2.127.0, app: the ds layer binds the kit hub page parts to the app)
+
+- Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
+- Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
+- Added: `needs you` in the kit `StatusPill` words, mapped to the warning tone.
+- Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
+- Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
+- Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
+## 2026-12-13 (v2.126.0, changelog: every change is a fragment and a fold writes the combined files)
+
+- Changed: a change no longer edits `CHANGELOG.md`. It adds `changelog.d/YYYY-MM-DD-<slug>.md` (a heading text line, a blank line, the bullets) and carries no version. After a merge, `.github/workflows/fold.yml` runs `checks/fold-fragments.py`, which gives each fragment the next minor version above every tag and every heading, writes the entries newest first at the top of `CHANGELOG.md` and deletes the fragments, then opens one bot pull request from `bot/fold` that merges on green. The release step tags every new entry.
+- Changed: a new design section is `opscenter/design.d/<slug>.md` starting `### <title>` with no number; the fold numbers it 12.N and appends it to chapter 12. The generated `opscenter/SETTINGS.md` is rewritten by the fold and only the fold's pull request is held to `--check`.
+- Changed: `opscenter/app` runs every unit test it finds in `tests/` (`tools/run-unit-tests.mjs`) instead of a list in `package.json`; a test that imports the shared browser or the browser gate stays in `npm run test:browser`.
+- Changed: `checks/check-changelog.py` asks for a fragment instead of a `CHANGELOG.md` edit, and fails a pull request that edits `CHANGELOG.md` or `opscenter/SETTINGS.md` or adds a numbered `### 12.N` heading to `opscenter/DESIGN.md`. `checks/auto-release.py` releases every untagged entry above the newest tag in one commit, oldest first, each with its own notes and gallery.
+- Why: every pull request added a top entry, a settings row and a design section to the same files, so each merge made every other open pull request conflict and only one could be ready at a time. This is the organisation's rule "Shared append-only files": a file many pull requests append to is one file per addition plus an assembler.
+- Added: `checks/fold-fragments.py` with `--check` and 12 tests, 6 tests for the multi-entry release decision, 5 for the new changelog rules and 5 node tests for the test discovery.
+- Adoption risk: medium. A consumer that mirrors `CHANGELOG.md` sees the same entries, one fold later than the merge. A consumer that copies `checks/check-changelog.py` or the release workflow must take the new pair together with `changelog.d/`.
 ## 2026-12-11 (v2.125.0, backlog: a tackle session gets the scope rule for its kind)
 
 - Changed: the tackle item for a Debt and improvements entry now carries a scope rule before the entry body. An improvement is built exactly as written and asks before the scope grows. A debt entry fixes the root cause where safe and needs an explicit yes before anything destructive, any risk acceptance or any change to another team's component.

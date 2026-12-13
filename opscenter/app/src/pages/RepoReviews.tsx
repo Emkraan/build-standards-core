@@ -21,6 +21,7 @@ import {
   LoadingCard,
   Locked,
   PrRef,
+  QuietLine,
   ResultNote,
   ReviewItem,
   Tag,
@@ -250,7 +251,7 @@ function NeedsMe({ slug }: { slug: string }) {
         subtitle="PRs no lane can move (lane hold, auto-fix gave up, red checks, review requested) and issues with a reply waiting or gone quiet"
       />
       {n === 0 ? (
-        <EmptyState compact pose="celebrate" title={`Nothing in ${repo.label || slug} waits on me.`} />
+        <QuietLine>{`Nothing in ${repo.label || slug} waits on me.`}</QuietLine>
       ) : (
         <div className="rh-list">
           {repo.needs_me.map((p) => (
