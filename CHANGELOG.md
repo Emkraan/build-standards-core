@@ -1,29 +1,64 @@
 # Changelog
 
-## 2026-12-11 (v2.144.0, app: the CI tab reads the server decided runner tones)
+## 2026-12-11 (v2.125.0, backlog: a tackle session gets the scope rule for its kind)
 
-- Added: `app/src/lib/runnerTones.ts` (`toneOf`, `toneHint`, `backupPill`). The `jobs queued` and `last state backup` tiles on the CI tab take their tone from `tones` of `GET /api/infra/runners`, with a word beside the number (`backing up`, `older than expected`, `reported a problem`) so a tone is never colour alone. The backup status pill follows `tones.backup`.
-- Added: `tests/runnerTones.test.mjs` (4 tests: null state, on state, the pill fallback and the page source). It is part of `npm test`.
-- Changed: with no `tones`, a null tone or an unknown word the tiles keep the neutral hue and the pill keeps its old rule, so an older server shows what it showed before.
-- Docs: DESIGN 12.33.
-- Adoption risk: low. App only, no route, no setting. Stacks on the runner tones PR and the ds layer PR.
+- Changed: the tackle item for a Debt and improvements entry now carries a scope rule before the entry body. An improvement is built exactly as written and asks before the scope grows. A debt entry fixes the root cause where safe and needs an explicit yes before anything destructive, any risk acceptance or any change to another team's component.
+- Changed: the item also tells the session to update the entry's Status line in the source file when the work is done.
+- Added: 1 test in `server/modules/eng_backlog_test.py` for each kind, an unknown kind, and the rule coming before the entry body that is cut at 6000 characters.
+- Adoption risk: low. Only the text a session starts with grows. The slot, the routes and the item keys are unchanged.
+## 2026-12-11 (v2.124.0, action center: the Routing tab pages its long lists)
 
-## 2026-12-11 (v2.143.0, app: the ds layer binds the kit hub page parts to the app)
+- Changed: the Routing tab shows 25 rows of the considered and routed away lists, and a "Show n more (m left)" button adds 25 per click. The first page returns when the view changes.
+- Changed: the "what happened" cell shows a short outcome pill and the reason as wrapping text, so a long reason no longer squeezes the Input column.
+- Added: `lib/routingPage.ts` with `capRows`, `moreLabel` and `splitFate`, and 4 node tests in `tests/routingPage.test.mjs`. `tsc` passes.
+- Adoption risk: low. A list of 25 rows or fewer looks the same as before.
+## 2026-12-11 (v2.123.0, action center: the Completed log shows a week of days at a time)
 
-- Added: `app/src/components/ds/` (`PageHeader`, `TabIntro`, `HubTabs`, `Segmented`, `RouteSegmented`, `RouteTabs`, `Section`, `Panel`, `Row`, `StatTile`, `StatRow`, `EmptyState`, `StatusPill`, `FilterMenu`, `hubForPath`, `hubKeyFor`). The parts draw with the kit hub page parts, so nothing is drawn twice. The header reads its title and icon from the rail and builds a flat tab row or a section row plus an item row.
-- Added: `ds/ds.css`, the hub accent table (one colour per hub key from the categorical hue tokens), and `lib/hubKey.ts`, the pure table from rail route to hub key. `.oc-page` carries the key of the open path.
-- Added: `needs you` in the kit `StatusPill` words, mapped to the warning tone.
-- Added: `tests/dsLayer.test.mjs` (6 tests: the key of a path with the rail owner and without, the accent table covers every key and no key is a state hue, the ds files draw no class of their own, the header is fed from the rail, the page root carries the key, the index exports) and one kit test for the new word.
-- Docs: DESIGN 12.130 records the comparison with the reference layer (same rules, kit parts kept) and what stays as it was.
-- Adoption risk: low. No page changes and `HubHeader` and `StatRow` are untouched. The primary controls on a page now take the hub colour for their focus ring, the same default the kit already sets under a page that carries a hub key. Bundle: entry chunk 62.6 to 62.8 KB gzip, first load 153.6 to 153.7 KB (budgets 70 and 160).
+- Changed: the Completed tab shows the newest 7 day groups, and a "Show older days, n more" button adds 7 more per click. Months of history no longer render at once.
+- Changed: switching between Completed and Dismissed resets the cap, and a filter shows every match so a hit on an older day is never hidden.
+- Added: `lib/dayCap.ts` with `visibleDays` and `olderDays`, and 4 node tests in `tests/dayCap.test.mjs` (the first week, adding weeks, the filter state, a short log and a bad cap). `tsc` passes.
+- Adoption risk: low. A log of 7 days or fewer looks the same as before.
+## 2026-12-11 (v2.122.0, opscenter: board build hardening)
 
-## 2026-12-11 (v2.134.0, opscenter: the runners payload carries server decided queue and backup tones)
+- Added: `OPSCENTER_SCHEDULE` (the zone, weekdays, hours, slot and grace of the collectors, and how old the analysis may be). With it set, each monitor row carries `lapsed` and the board carries `synth_stale`, both decided on the server so a page only shows a verdict, and a quiet weekend or night is never a lapse. A missing or unreadable stamp fails closed. Unset, neither key is written.
+- Added: `freeze.json` carries `sync` (`ok`, `last_ok`, `error`, `stale`) when a freeze sync status file exists, so a stopped job or a lapsed sign-in shows instead of a quiet old calendar. Settings `OPSCENTER_FREEZE_SYNC_STATUS` and `OPSCENTER_FREEZE_SYNC_STALE_H` (default 36).
+- Added: one bundler at a time. A second run exits and writes nothing, or waits with `--wait`. Settings `OPSCENTER_BUNDLE_LOCK` and `OPSCENTER_BUNDLE_WAIT_S`.
+- Changed: the bundle writes each file atomically and not at all when the content is unchanged, so a reader never sees half a file and a watcher sees no change for an unchanged dataset. `board_build.main` takes `argv`.
+- Added: 18 tests in `engine/board_build_test.py` (null state, bad schedule, the weekday rules, a schedule that is not New York, the freeze sync cases, the lock and the quiet write). The 9 existing tests pass unchanged.
+- Found on a real consumer: a collector that stopped overnight read as a failure every morning, and a stopped freeze sync left a stale calendar on the header with no sign.
+- Adoption risk: low. With none of the new settings the bundle writes the same data as before, apart from the atomic write.
+## 2026-12-11 (v2.121.0, reviews: a privileged card says its plan is stale when main moved past it)
 
-- Added: `infra.runner_tones(fleet, now)` and a `tones` object on `GET /api/infra/runners` with `queue` and `backup`. The queue tone is `warning` above `INFRA_QUEUE_WARN_ABOVE` waiting runs (default 3). The backup tone is `danger` when the provider's backup status is not `ok`, `warning` when the latest snapshot is older than `INFRA_BACKUP_WARN_AFTER_H` hours (default 30) or its time cannot be read, `success` otherwise. A tone is `null` with nothing to judge (no runner repo, no provider `backup()`), so a client hides it. A bad limit keeps the default.
-- Added: 7 tests in `server/modules/infra_test.py` for the null state, the provider state, both limits, a naive time and a bad setting. `tones` is an optional field of `RunnerFleet` in `app/src/pages/infra/types.ts`.
-- Docs: DESIGN 12.33 and `SETTINGS.md` (two new settings).
-- Not here: the CI tab keeps its current tiles. Reading `tones` there is a follow up that stacks on the app layer work.
-- Adoption risk: low. The field is new and a client that ignores it behaves as before.
+- Added: `superseded(s)` in `server/modules/card_brief.py`. For a privileged run on main it lists the commits main took after the run's commit that change a file declaring a resource the plan touches. It is empty for any other card, when main has not moved, and when git cannot answer.
+- Changed: a stale card carries `superseded` and a warning that says to reject it, because approving applies the older code and undoes that change. It skips the open PR check, and the auto-approve rule never clears it.
+- Changed: the privileged review card shows a `superseded by <sha>` tag, hides Approve and offers Reject, and the brief header reads "Superseded, reject this run".
+- Added: 1 test in `server/modules/card_brief_test.py` covering the stale state, the auto rule, a run off main, another lane, an empty sha, main not moved and git failing.
+- Depends on the terraform card facts change (`main_changes_since`, `files_defining` at a ref).
+- Adoption risk: low. With no later commit on the touched files, nothing changes.
+
+## 2026-12-11 (v2.120.0, opscenter: the automation approve route)
+
+- Added: `POST /api/automation/approve`. The app already posted the buttons and the Approve step of an automation card to it (`apiAutomationApprove`), and the core had no route behind it, so every click answered 404. `server/modules/automation_approve.py` reads the stored card, so the client only names it: a closed card or a button the card does not carry answers 409 with no write, and run ids come from the stored button. The two image build buttons run through `image_watch.act`, which re-reads the live run first. Any other kind goes to the optional provider `OPSCENTER_AUTOMATION_PROVIDER` (`handle(kind, card, button, payload)`). With no provider a kind nobody handles answers 400 and never a 5xx. A 200 with `resolve` marks the board item handled.
+- Added: 10 tests in `server/modules/automation_approve_test.py` (null state, bad body, closed card, a button the card lacks, provider on, provider failure, provider declines, bad provider file, built-in rerun with fake binaries) and 1 in `server/server_test.py` (the route is registered and answers over HTTP with no provider).
+- Docs: DESIGN 12.115, the two notes in 12.67 that kept the route out, `modules/README.md`, `SETTINGS.md`.
+- Adoption risk: low. The route is new and a consumer that serves its own handler for this path keeps it. No page route changed, so `routes.lock.json` is untouched.
+
+## 2026-12-11 (v2.119.0, lan login: the lockout counts strikes inside a window and its numbers are parameters)
+
+- Changed: `server/modules/lan_login.py` kept one counter per address that only a good sign in cleared, so four slips spread over a week left the address one slip from a five minute lock. It now keeps the time of each wrong password and counts only those inside the window. A lock ends when the oldest strike of the last five is five minutes old. A locked address is still refused without checking the password and its refusals add no strike.
+- Added: `LanLogin(lock_after=5, lock_seconds=300)` and the settings `OPSCENTER_LAN_LOCK_AFTER` and `OPSCENTER_LAN_LOCK_SECONDS`. Unset, zero, negative or not a number keeps the default, so the gate never opens on a typo. `Retry-After` follows the setting.
+- Changed: the table of tracked addresses is capped at 1024 entries, expired ones go first and then the least recent, so a scan from many addresses cannot grow it without end.
+- Added: 6 tests, 4 in `server/modules/lan_login_test.py` (slips far apart, the lock end, the parameters, the cap) and 2 in `server/lan_access_test.py` (defaults on bad values, the environment). 43 pass in the two files.
+- Adoption risk: low. Defaults are the old numbers. Only the slow slip case changes, in the safer direction for the person at the keyboard and with no change for a burst of five.
+## 2026-12-11 (v2.105.0, reviews: terraform card facts for a stale plan and a role shown by id)
+
+- Added: `main_changes_since(sha, files)` in `server/modules/tf_context.py`, the commits main took after a run's commit that change given files, newest first. It returns an empty list for a short or missing sha or no files and raises `CtxError` when git cannot answer.
+- Changed: `files_defining(resources, ref)` reads the declaring files at a given commit, default still main, and the memo key carries the ref.
+- Added: `role_label(at)`. A role assignment whose plan name is "known after apply" now shows the role by its id, resolved through the optional `TF_CONTEXT_ROLE_NAMES` file (a JSON object of role id to name), else a short id, instead of showing the placeholder as a role. Null default: no file, a short id.
+- Changed: access rows carry `role_raw` beside `role`. The move check and the sign-in grant rules in `card_brief.py` read `role_raw`, so naming a role from its id never widens what an auto-approve rule accepts. Added the Key Vault Reader meaning.
+- Added: 2 tests in `server/modules/tf_context_test.py` (later main commits and ref reads against a scratch origin, role naming with no file, a file, a bad file and the raw name kept). The card brief suite still passes (67 tests).
+- Docs: DESIGN 12 tf_context paragraph and `SETTINGS.md` name the new setting.
+- Adoption risk: low. With no role file the only visible change is a short id where the card used to show a placeholder.
 ## 2026-12-12 (v2.104.0, changelog versions: a stacked pull request is held only to the tags its branch can reach)
 
 - Changed: `checks/check-changelog-versions.py` listed every release tag for every pull request. A pull request into a branch other than `main` (a stacked one) was then failed with "is a tag with no heading" for each tag cut on `main` after the stack was built, and with "has a heading but no tag" for its own number once `main` moved past it, although its `CHANGELOG.md` could not hold those tags. A pull request into a branch other than `main` is now held only to the tags that branch can reach (`git tag --merged HEAD`). A pull request into `main` and the merge queue see every tag, as before, so a number another change took is still caught before the merge, and a stacked pull request is checked against every tag when it is retargeted to `main`.
