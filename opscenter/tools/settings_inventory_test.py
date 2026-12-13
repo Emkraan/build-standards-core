@@ -58,14 +58,14 @@ class ReadsInSource(unittest.TestCase):
 
 
 class TableMatchesCode(unittest.TestCase):
-    def test_settings_file_is_current(self):
-        """A new setting must be listed: the committed table is what the code says (rewrite it with --write)."""
-        have = si.OUT_FILE.read_text(encoding="utf-8") if si.OUT_FILE.exists() else ""
-        self.assertEqual(
-            have,
-            si.render(),
-            "opscenter/SETTINGS.md is stale: python3 opscenter/tools/settings_inventory.py --write",
-        )
+    def test_settings_file_is_listed_and_the_fold_keeps_it_current(self):
+        """The committed table is written only by the fold (.github/workflows/fold.yml), never by a pull
+        request, so two pull requests that add a setting never edit the same table. Between folds it may lag
+        the code; the fold's own pull request is held to --check (checks.yml). Here: the file exists, names
+        a setting the code reads, and --check is what the fold step runs."""
+        have = si.OUT_FILE.read_text(encoding="utf-8")
+        self.assertIn("OPSCENTER_STATE_DIR", have)
+        self.assertIn("--check", si.__doc__)
 
     def test_the_scan_found_the_settings_and_could_not_pass_by_finding_none(self):
         table = si.collect()
