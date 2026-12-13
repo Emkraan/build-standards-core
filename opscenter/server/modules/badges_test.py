@@ -114,8 +114,10 @@ class Badges(unittest.TestCase):
                 "infra",
                 "alerts",
                 "problems",
+                "plans_stuck",
             },
         )
+        self.assertEqual(got["plans_stuck"], [])
         self.assertEqual(got["problems"]["counts"]["total"], 0)
         self.assertEqual((got["action_open"], got["knowledge"], got["infra"]["count"]), ([], 0, 0))
 
@@ -144,6 +146,7 @@ class Badges(unittest.TestCase):
         self.put("curation", public=lambda: {"proposals": [{"fp": "p1"}, {"fp": "p2"}, {}]})
         self.put("eng_backlog", items=lambda: {"counts": {"decide_imp": 6}})
         self.put("link_health", dead_count=lambda *a: 7)
+        self.put("plans", stuck_slugs=lambda: ["a", "b"])
         self.put("infra", badge_problems=lambda: {"count": 1, "items": ["x"]})
         got = b.get()
         self.assertEqual(
@@ -155,6 +158,7 @@ class Badges(unittest.TestCase):
             (7, 5, ["p1", "p2"]),
         )
         self.assertEqual(got["infra"], {"count": 1, "items": ["x"]})
+        self.assertEqual(got["plans_stuck"], ["a", "b"])
 
     def test_a_failing_module_is_its_zero_value_and_a_failing_infra_check_is_a_problem(self):
         def boom(*a):
