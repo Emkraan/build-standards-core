@@ -1,5 +1,35 @@
 # Changelog
 
+## 2026-12-11 (v2.157.0, opscenter: Plans review pills, a wrap up strip, a document cap and a clamped summary)
+
+- Added: the Plans page shows a `Stuck`, `Waiting`, `All tickets closed` or `Quiet N days` pill from the `review` flags of the engine change, so an active tracker the Behind check cannot catch is visible.
+- Added: a project whose only open steps are documentation or a ticket close moves out of the active grid into a `Built, waiting on docs and ticket close` strip that lists those steps.
+- Added: a project card lists three documents and opens the rest from `N more`. A tracker summary over 420 characters clamps to five lines with `Show more`.
+- Added: one browser test in `tests/plansDelete.test.mjs` for the pills, the strip, the cap and the summary.
+- Adoption risk: low. A server without the review flags shows none of the new pills and keeps every project in the grid. Needs the engine change (#469) for the flags.
+## 2026-12-11 (v2.156.0, opscenter: Plans Follow up through the runtime slot)
+
+- Added: `POST /api/plans/follow-up` `{slug, context?}` starts one runtime session for a live project tracker with fp `plan-<slug>`, through the runtime slot of `server/runtime_slot.py`. The prompt is built on the server from the index (tracker path, ticket status, review flags, events that landed after the last write and the open Next steps) and states one neutral set of rules: verify against live, ask at a decision, never archive or delete, send nothing. A second press returns the live session. With no runtime command the route answers 501 `no runtime configured` and nothing starts.
+- Added: a `Follow up` button on each active project card, which becomes `Open session` while the session is live, and a toast with the reason when the runtime is not configured.
+- Not ported: the existing session picker. It reads a consumer's own session database, which the runtime slot contract has no verb for. A consumer that wants it can add a `sessions` verb to its runtime command and a later change can list from it.
+- Added: tests for the prompt (flags, no tracker, unknown slug), the route against a fake runtime (start, second press, unknown slug, 501 by default) and one browser test for the button.
+- Adoption risk: low. One new POST route, no new setting. A consumer with no runtime command sees the button answer 501 with the reason.
+## 2026-12-11 (v2.155.0, opscenter: plan review flags, wrap up steps and the stuck plans badge)
+
+- Added: each live active tracker in `GET /api/plans` carries `review` (`closed_out`, `open_steps`, `quiet_days`, `wrap_up`, `stuck`, `waiting`) and a tracker with only documentation and ticket close steps left carries `wrap_steps`. The ticket close pattern follows the configured project keys.
+- Added: `PLANS_GATE_STATE`, an optional state file where a consumer's reconcile job records how many times it handed a tracker to an agent. A tracker handed over twice and still flagged is Stuck when also stale (behind, a placeholder, or not written for 2 days) and Waiting when written recently, because its open steps wait on an outside event. With no file, or a missing or unreadable one, both are null.
+- Added: `plans.stuck_slugs()` and `plans_stuck` on `GET /api/badges`. With no state file it answers an empty list without reading the plans folder, so the badge call costs nothing for a consumer with no reconcile job.
+- Added: 15 tests in `server/modules/plans_test.py` (the flags, the null state, a missing and an unreadable file, Stuck, Waiting and the turn between them, Behind, a placeholder, wrap up with and without a real step, another project key) and 2 assertions in `server/modules/badges_test.py`.
+- Docs: DESIGN 12 plans paragraph, `plans/plan-page.md` and `SETTINGS.md`.
+- Adoption risk: low. Two new keys on an existing payload and one optional setting. A consumer that reads neither sees no change.
+## 2026-12-11 (v2.154.0, app: Search and the Jira backlog move onto the ds layer)
+
+- Changed: Search takes the ds `PageHeader` (the title and chip come from the rail) and draws one `Section` over a `Panel` per source, with the count in the head. A search that has not started and a search with no match are the illustrated ds `EmptyState`.
+- Changed: the Backlog tab draws its summary as `StatRow` with `StatTile` children (the high priority count takes the danger tone while nonzero), its list as one `Section` over a `Panel`, and an empty backlog as the illustrated ds empty state. The backlog table falls to cards on a phone and its actions start at the left edge and wrap inside the card, where the move button used to spill out of it.
+- Fixed: a long file path in a Search hit wraps (`overflow-wrap: anywhere`) and no longer widens the page past a 390 px phone.
+- Added: two tests in `tests/dsPages.test.mjs`, and Search and Backlog join its migrated list.
+- Docs: DESIGN 12.133 records the batch.
+- Stacked on the Team pages change (v2.107.0). Adoption risk: low, no server, route or setting change and every label and route is the same. Verified: tsc, app tests 241 of 241, axe over Search (empty and with results) and Backlog in both themes with no critical or serious finding, 390 px screenshots of the three views in both themes with no horizontal overflow and no console errors. Bundle: entry chunk 65.3 KB gzip (budget 70), first load 154.6 KB (budget 160). Backlog was checked against a fixture tracker slot, a live tracker is `not checked: needs a tracker system`.
 ## 2026-12-11 (v2.153.0, app: the Team pages move onto the ds layer)
 
 - Changed: This cycle, Member reviews, Yearly review and Trends draw with the ds parts. A card with a head becomes a `Section` over a `Panel`, the stat rows become `StatRow` with `StatTile` children, a list that was tinted by a hue name (strengths, watch, blocked, needs from me) takes the state tone instead, and an empty page is the illustrated ds `EmptyState` while an empty block is the compact one.
