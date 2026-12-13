@@ -14,6 +14,8 @@ Settings: OPSCENTER_LOG_INTAKE   any non empty value other than 0, false or off 
           OPSCENTER_PHONE_PROVIDER        the same for phone pairing and alerts (phone_pairing.py): pair, devices, test, remove, the app connection group (connection, connect, connect_test), and pair_status, pair_cancel
           OPSCENTER_WORKTREE_CONFIG       the data-only form of the worktree cleanup slot (worktree_cleanup.py): a JSON file of repos, protected paths and branches, limits
           OPSCENTER_WORKTREE_PROVIDER     the same as a provider (config() and an optional authorize)
+          OPSCENTER_DISK_CONFIG           the data-only form of the disk cleanup slot (disk_cleanup.py): a JSON file of categories, roots and thresholds
+          OPSCENTER_DISK_PROVIDER         the same as a provider (config() and an optional authorize)
           OPSCENTER_DOCUMENT_ROOTS        folders local documents may be served from (documents.py): a row or plan entry can link to a file in them
           OPSCENTER_REPORTS      the same for the reports routes
 Providers: OPSCENTER_LOG_INTAKE_PROVIDER and OPSCENTER_REPORTS_PROVIDER (`path/to/file.py:ClassName`), see each module's http_routes.py.
@@ -46,6 +48,8 @@ def register(r):
         or os.environ.get("OPSCENTER_DRAFTS_PROVIDER", "").strip()
         or os.environ.get("OPSCENTER_WORKTREE_CONFIG", "").strip()
         or os.environ.get("OPSCENTER_WORKTREE_PROVIDER", "").strip()
+        or os.environ.get("OPSCENTER_DISK_CONFIG", "").strip()
+        or os.environ.get("OPSCENTER_DISK_PROVIDER", "").strip()
     ):
         if str(MODULES) not in sys.path:
             sys.path.insert(0, str(MODULES))
@@ -125,4 +129,13 @@ def register(r):
 
         worktree_cleanup.register(r, op.load("OPSCENTER_WORKTREE_PROVIDER"))
         on.append("worktree_cleanup")
+    if (
+        os.environ.get("OPSCENTER_DISK_CONFIG", "").strip()
+        or os.environ.get("OPSCENTER_DISK_PROVIDER", "").strip()
+    ):
+        # Either one is the opt in: with neither there is no route and no Disk tab. A clean is dry run first, typed confirm, loopback only (12.115).
+        import disk_cleanup
+
+        disk_cleanup.register(r, op.load("OPSCENTER_DISK_PROVIDER"))
+        on.append("disk_cleanup")
     return on

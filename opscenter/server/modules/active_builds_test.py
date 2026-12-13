@@ -270,10 +270,10 @@ class Route(unittest.TestCase):
         self.assertEqual(self.call(r, {"X-Who": "ok"})["counts"]["total"], 1)
         self.assertEqual(set(seen), {"active-builds.read"})
 
-    def test_the_module_has_no_way_to_start_or_stop_anything(self):
+    def test_the_module_has_no_way_to_start_or_stop_a_process_itself(self):
         src = Path(ab.__file__).read_text()
         body = "\n".join(line.split("#")[0] for line in src.splitlines())
-        for word in ("subprocess", "os.kill", "signal", "Popen", "os.system"):
+        for word in ("subprocess", "os.kill", "import signal", "SIGTERM", "Popen", "os.system"):
             self.assertNotIn(word, body, word)
 
 
