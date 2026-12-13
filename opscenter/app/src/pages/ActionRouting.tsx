@@ -15,6 +15,7 @@ import { useState } from 'react'
 import { LoadError } from '../components/StateBlocks'
 import type { AcAway, AcMatch, AcRule } from '../lib/data'
 import { postAcDelete, postAcDisable, useAcRouting, useData } from '../lib/data'
+import { ROUTING_PAGE, capRows, moreLabel, splitFate } from '../lib/routingPage'
 import './ActionRouting.css'
 
 interface AcFile {
@@ -53,6 +54,8 @@ export default function ActionRouting() {
   const { toast } = useToast()
   const [view, setView] = useState<View>('considered')
   const [busy, setBusy] = useState('')
+  // Both lists run to hundreds of rows. Show the first page and let me ask for more.
+  const [cap, setCap] = useState(ROUTING_PAGE)
 
   if (error && !data) return <LoadError title="Could not load routing" error={error} />
   if (!data) return <EmptyState compact title="Loading routing..." />
@@ -181,7 +184,22 @@ export default function ActionRouting() {
         </span>
       ),
     },
-    { key: 'fate', header: 'What happened', width: '58%', value: (c) => c.fate, render: (c) => <Pill tone={c.tone}>{c.fate}</Pill> },
+    {
+      key: 'fate',
+      header: 'What happened',
+      width: '58%',
+      value: (c) => c.fate,
+      render: (c) => {
+        // A short outcome pill, then the reason as wrapping text so a long reason never squeezes the Input column.
+        const { kind, reason } = splitFate(c.fate)
+        return (
+          <span className="ar-fate">
+            <Pill tone={c.tone}>{reason ? kind : c.fate}</Pill>
+            {reason && <span className="ar-fate-why">{reason}</span>}
+          </span>
+        )
+      },
+    },
   ]
   const awayCols: TableColumn<AcAway>[] = [
     {
@@ -226,13 +244,21 @@ export default function ActionRouting() {
         )}
         <Toolbar label="Routing view">
           <IconButton size="sm" label="Refresh" icon={<IconRefresh />} onClick={reload} />
-          <Segmented label="Routing view" options={views} value={view} onChange={setView} />
+          <Segmented
+            label="Routing view"
+            options={views}
+            value={view}
+            onChange={(v) => {
+              setView(v)
+              setCap(ROUTING_PAGE)
+            }}
+          />
         </Toolbar>
         {view === 'considered' && (
           <Table
             caption="Inputs the collector said I must consider, and what became of each"
             columns={consideredCols}
-            rows={cRows}
+            rows={capRows(cRows, cap)}
             rowKey={(c) => c.cid}
             defaultSort={null}
             empty={<EmptyState compact title="Nothing addressed to me in the last three days." />}
@@ -242,7 +268,7 @@ export default function ActionRouting() {
           <Table
             caption="Items and inputs my routing rules sent elsewhere"
             columns={awayCols}
-            rows={away}
+            rows={capRows(away, cap)}
             rowKey={(a) => `${a.key || a.cid}-${a.rule}`}
             defaultSort={null}
             empty={<EmptyState compact title="Nothing routed away this run." />}
@@ -257,6 +283,13 @@ export default function ActionRouting() {
             defaultSort={null}
             empty={<EmptyState compact title="No routing rules." />}
           />
+        )}
+        {moreLabel((view === 'considered' ? cRows.length : view === 'away' ? away.length : 0), cap) && (
+          <div className="ar-more">
+            <Button variant="secondary" onClick={() => setCap((n) => n + ROUTING_PAGE)}>
+              {moreLabel((view === 'considered' ? cRows.length : view === 'away' ? away.length : 0), cap)}
+            </Button>
+          </div>
         )}
         <p className="ar-faint ar-foot">
           Anything a person sends me directly is considered by default, even from a source no rule names. Route elsewhere on any item adds a
