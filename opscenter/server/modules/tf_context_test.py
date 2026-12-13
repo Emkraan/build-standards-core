@@ -146,6 +146,70 @@ class Ctx(unittest.TestCase):
         )
         self.assertIsNone(t.resolve_principal(GUID))
 
+    def test_files_defining_reads_a_given_ref_and_main_changes_since_lists_later_commits(self):
+        base = sh("git", "-C", str(CLONE), "rev-parse", "origin/main").strip()
+        res = [{"address": "thing_one.a"}]
+        self.assertEqual(t.files_defining(res, ref=base), ["modules/m/main.tf"])
+        self.assertEqual(t.main_changes_since(base, ["modules/m/main.tf"]), [])
+        self.assertEqual(t.main_changes_since("not-a-sha", ["modules/m/main.tf"]), [])
+        self.assertEqual(t.main_changes_since(base, []), [])
+        (CLONE / "modules" / "m" / "main.tf").write_text('resource "thing_one" "a" {\n  x = 1\n}\n')
+        sh("git", "-C", str(CLONE), "add", "-A")
+        sh(
+            "git",
+            "-C",
+            str(CLONE),
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=synthetic",
+            "commit",
+            "-qm",
+            "change a",
+        )
+        sh("git", "-C", str(CLONE), "push", "-q", "origin", "HEAD:main")
+        sh("git", "-C", str(CLONE), "fetch", "-q", "origin")
+        t._mem.clear()
+        got = t.main_changes_since(base, ["modules/m/main.tf"])
+        self.assertEqual([c["subject"] for c in got], ["change a"])
+        self.assertRegex(got[0]["sha"], r"^[0-9a-f]{40}$")
+        self.assertEqual(t.main_changes_since(base, ["roots/ident/main.tf"]), [])
+        with self.assertRaises(t.CtxError):
+            t.main_changes_since("0" * 40, ["modules/m/main.tf"])
+
+    def test_role_label_names_a_role_by_id_only_through_a_file_and_never_touches_the_raw_name(self):
+        rid = "/providers/roles/" + GUID
+        self.assertEqual(t.role_label({"role_definition_name": "Reader"}), "Reader")
+        self.assertEqual(t.role_label({}), "")
+        known = {"role_definition_name": "(known after apply)", "role_definition_id": rid}
+        self.assertEqual(t.role_label(known), "a role with no name on file (id 11111111)")
+        names = S / "roles.json"
+        names.write_text(json.dumps({GUID.upper(): "Reader"}))
+        os.environ["TF_CONTEXT_ROLE_NAMES"] = str(names)
+        try:
+            self.assertEqual(t.role_label(known), "Reader")
+            names.write_text("not json")
+            self.assertEqual(t.role_label(known), "a role with no name on file (id 11111111)")
+            names.write_text(json.dumps({GUID: "Reader"}))
+            plan = "\n".join(
+                [
+                    "  # azurerm_role_assignment.x will be created",
+                    '  + resource "azurerm_role_assignment" "x" {',
+                    f'      + principal_id = "{GUID2}"',
+                    f'      + role_definition_id = "{rid}"',
+                    "      + role_definition_name = (known after apply)",
+                    '      + scope = "/subscriptions/s"',
+                    "    }",
+                    "",
+                    "Plan: 1 to add, 0 to change, 0 to destroy.",
+                ]
+            )
+            rows = t.access_rows(t.parse_plan(plan), {})
+            self.assertEqual(rows[0]["role"], "Reader")
+            self.assertEqual(rows[0]["role_raw"], "(known after apply)")
+        finally:
+            os.environ.pop("TF_CONTEXT_ROLE_NAMES", None)
+
     def test_a_missing_clone_is_a_ctx_error_and_no_repo_means_no_overlap_read(self):
         old = t.REPO_DIR
         t.REPO_DIR = S / "absent"
