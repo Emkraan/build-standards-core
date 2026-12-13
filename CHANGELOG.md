@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-11 (v2.145.0, opscenter: the runners payload carries server decided queue and backup tones)
+
+- Added: `infra.runner_tones(fleet, now)` and a `tones` object on `GET /api/infra/runners` with `queue` and `backup`. The queue tone is `warning` above `INFRA_QUEUE_WARN_ABOVE` waiting runs (default 3). The backup tone is `danger` when the provider's backup status is not `ok`, `warning` when the latest snapshot is older than `INFRA_BACKUP_WARN_AFTER_H` hours (default 30) or its time cannot be read, `success` otherwise. A tone is `null` with nothing to judge (no runner repo, no provider `backup()`), so a client hides it. A bad limit keeps the default.
+- Added: 7 tests in `server/modules/infra_test.py` for the null state, the provider state, both limits, a naive time and a bad setting. `tones` is an optional field of `RunnerFleet` in `app/src/pages/infra/types.ts`.
+- Docs: DESIGN 12.33 and `SETTINGS.md` (two new settings).
+- Not here: the CI tab keeps its current tiles. Reading `tones` there is a follow up that stacks on the app layer work.
+- Adoption risk: low. The field is new and a client that ignores it behaves as before.
 ## 2026-12-11 (v2.144.0, repo reviews: owner approval of the owner's own PR, and a no refresh peek)
 
 - Added: `POST /api/repo-reviews/approve` (also in `server/routes.py`). On the lane repo, an open non draft PR of the owner whose only red check is the configured review check gets an `approval` offer on its Needs me row, and the new `Approve this head` button submits the owner approval as a second account, pinned to the head the owner saw. The account lives in its own gh config dir, so the owner's own sign in is never used or changed. The route refuses a moved head, a draft, a conflict, a PR that is not the owner's, another repo, a missing or wrong sign in. It reads the review back by id, hides the PR as acted on, writes one local time line to an approvals log, and treats a second click on the same head as done.
