@@ -95,7 +95,7 @@ export function ApprovalBriefView({
       <section className="rh-brief" aria-label={card_ ? 'Approval brief' : `Approval brief for PR ${pr}`}>
         {brief.warning && (
           <div className="rh-brief-warn" role="alert">
-            <h4 className="rh-h">{brief.wait_for?.length ? 'Do not apply yet' : 'Open PR check'}</h4>
+            <h4 className="rh-h">{brief.superseded?.length ? 'Superseded, reject this run' : brief.wait_for?.length ? 'Do not apply yet' : 'Open PR check'}</h4>
             <p>{brief.warning}</p>
             {(brief.wait_for || []).map((w) => (
               <p key={w.number} className="rh-brief-wait">
