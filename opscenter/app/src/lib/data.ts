@@ -1804,6 +1804,8 @@ export interface PlatformShipped {
   when: string
   merged_at?: string | null
   approved_by?: string
+  // the lane's verdict for a merged PR: is the change live yet (none when the lane has no verdict)
+  live?: { state: 'live' | 'not_yet' | 'unchecked'; apps: string[]; checked_at?: string | null; detail?: string } | null
 }
 export interface PrivResource {
   address: string
@@ -2026,6 +2028,11 @@ export interface PlatformMyPr extends CardWatch {
     parked?: 'main' | 'gate' | 'nogate'
     gate?: { label: string; ok: boolean; detail: string }[]
     gate_met?: number
+    // a parked draft the owner may mark ready for review, and the words the confirm shows (what a merge would apply)
+    can_mark_ready?: boolean
+    ready_says?: string
+    // the click landed and the lane has not re-read the PR yet
+    marked_ready?: boolean
     plan_parked?: string
     // another hold owns the row, and plan runs also wait (on Needs me, or not taken yet).
     plan_line?: string
@@ -2292,6 +2299,9 @@ export const postPlatformApproveMerge = (pr: number, head_sha: string, anyway?: 
 export const postPlatformRemoveHoldLabel = (pr: number, head_sha: string, label: string) =>
   apiJson<{ pr: number; done: string[]; already?: boolean }>('api/platform-reviews/remove-hold-label', { pr, head_sha, label })
 // applies ai-review-override to one of my own PRs for the blocking findings my triage covers. Does not merge.
+// marks one of my own parked drafts ready for review, pinned to the head on screen. Merges nothing.
+export const postPlatformMarkReady = (pr: number, head_sha: string) =>
+  apiJson<{ pr: number; done: string[]; already?: boolean }>('api/platform-reviews/mark-ready', { pr, head_sha })
 export const postPlatformAcceptRisk = (pr: number, head_sha: string) =>
   apiJson<{ pr: number; done: string[]; already?: boolean }>('api/platform-reviews/accept-risk', { pr, head_sha })
 export const postPrivDecision = (act: 'approve' | 'reject' | 'retry', key: string, head_sha: string, confirm?: string, anyway?: boolean) =>
@@ -2432,6 +2442,8 @@ export interface RepoPr extends CardWatch {
   checks: { total: number; red: number; pending: number }
   failing: { name: string; url: string; files: string[] }[]
   running: string[]
+  // Lane repo only: the owner approval available when the review check is the one thing holding the owner's PR.
+  approval?: { head: string; check: string; approver: string; ready: boolean; signin: string; flagged: string } | null
   // what the sync PR auto-fix lane is doing for this head (github_user/ops_center_repo only).
   autofix?: { state: string; since?: string; text: string } | null
   working?: boolean
@@ -2487,6 +2499,8 @@ export interface RepoReviews {
 export const fetchRepoReviews = (fresh?: boolean) => apiJson<RepoReviews>(fresh ? 'api/repo-reviews?fresh=1' : 'api/repo-reviews')
 export const postRepoRerun = (repo: string, pr: number, head_sha: string) =>
   apiJson<{ pr: number; done: string[] }>('api/repo-reviews/rerun', { repo, pr, head_sha })
+export const postRepoApprove = (repo: string, pr: number, head_sha: string) =>
+  apiJson<{ pr: number; done: string[]; already?: boolean }>('api/repo-reviews/approve', { repo, pr, head_sha })
 export const useRepoReviews = createLiveStore(fetchRepoReviews, 60_000)
 
 // Server-side Action Center handled state, for badges rendered off the Action Center page
@@ -2640,6 +2654,8 @@ export interface Badges {
   core?: number
   // The single problem list that builds, scheduled jobs, CI, spend and core read (problems.py).
   problems?: Problems
+  // Plan trackers a reconcile job gave up on and that are stale; empty without the reconcile state.
+  plans_stuck?: string[]
 }
 export const useBadges = createLiveStore(() => fetchApi<Badges>('api/badges'), 30_000)
 /** What the curate job changed on its own in the last 7 days, from its own log (GET api/eng-backlog/curation). */
@@ -2679,6 +2695,8 @@ export interface PlanItem {
   mtime: string
   size: number
   progress?: { done: number; total: number }
+  /** The open steps when every one is documentation or a ticket close; absent or empty otherwise. */
+  wrap_steps?: string[]
   /** A document backed library entry: the address of the document where it lives (http or https only). It has no file here to open or archive. */
   link?: string
   /** The same name sits in the other place (live and archived), or a live plan reads like this one. */
@@ -2697,6 +2715,18 @@ export interface PlanSimilar {
   title: string
   reason: 'same title' | 'same tickets'
 }
+// Stale shapes the Behind check cannot see: every ticket Closed on an active tracker, or no write for a week.
+export interface PlanReview {
+  closed_out: boolean
+  open_steps: number
+  quiet_days: number
+  /** Every open step is documentation or a ticket close. */
+  wrap_up: boolean
+  /** Flagged and handed over twice by a consumer's reconcile job, and stale: nothing automatic moves it. Null without the reconcile state. */
+  stuck?: { handoffs: number; reasons: string[] } | null
+  /** Given up on too, but written recently: an outside event holds the open steps. */
+  waiting?: { handoffs: number; reasons: string[]; open_steps: number } | null
+}
 export interface PlanProject {
   id: string
   slug: string
@@ -2709,6 +2739,8 @@ export interface PlanProject {
   docs: PlanItem[]
   // PRs and ticket moves that landed after the tracker's updated day. Only active trackers.
   freshness?: PlanFreshness
+  // Live active trackers only: the stale shapes the freshness check cannot see.
+  review?: PlanReview
   // Done with only an open intake left: waiting on person's work ticket, listed apart from active work.
   awaiting_ticket?: boolean
   twin?: PlanTwin | null
@@ -2820,6 +2852,9 @@ async function planPost<T>(path: string, body: Record<string, unknown>): Promise
   }
   return (await res.json()) as T
 }
+// Follow up: start a runtime session that moves one tracker forward. 501 with the reason when no runtime is configured.
+export const postPlanFollowUp = (slug: string, context = '') =>
+  planPost<TackleSession & { fp: string }>('api/plans/follow-up', { slug, context })
 export const postPlanArchive = (path: string, version: string, onConflict?: PlanChoice) =>
   planPost<PlanMove>('api/plans/archive', { path, version, on_conflict: onConflict })
 export const postPlanDelete = (path: string, version: string) =>

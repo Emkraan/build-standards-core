@@ -16,6 +16,9 @@ Keys:    owner            the owner's login on the code host (the identity every
          autofix_lanes    {owner/name: own lane target} for repos whose own PRs have an auto-fix lane
          other_lane       own lane target name of the other repo page (default "other")
          autofix_after    {lane target: sentence} what happens once that lane's fix clears
+         approver         {login, check, gh_config, log, kick_workflow, kick_ref, kick_wait_s, kick_step_s} the second
+                          account that gives the owner approval on the owner's own lane repo PRs. No login means no
+                          approval offer and the approve route answers 501
 Run:     python3 review_config_test.py
 """
 
@@ -38,6 +41,7 @@ _KEYS = (
     "autofix_after",
     "other_lane",
     "platform",
+    "approver",
 )
 
 
@@ -114,6 +118,13 @@ def map_of(key):
 def platform(key, default=None):
     """One value of the platform reviews page's own settings (the `platform` object of the config file), or the default."""
     v = load().get("platform")
+    v = v.get(key) if isinstance(v, dict) else None
+    return default if v in (None, "") else v
+
+
+def approver(key, default=None):
+    """One value of the `approver` object of the config file, or the default."""
+    v = load().get("approver")
     v = v.get(key) if isinstance(v, dict) else None
     return default if v in (None, "") else v
 

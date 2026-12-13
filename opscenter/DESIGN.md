@@ -1635,7 +1635,16 @@ is ignored when absent, stale (15 minutes), failing, off or a dry run. In owner 
 in version order, never the owner's to act on. Open issues the owner opened or is assigned are listed by who moves next (a reply from someone
 else, or quiet for `REPO_REVIEWS_ISSUE_QUIET_DAYS`, needs the owner); with no `owner` configured there are no issue rows. Routes:
 `GET /api/repo-reviews` (decorated with the cron pulse when that module is present), `POST /api/repo-reviews/rerun` (re-runs the failed jobs
-at the head the owner saw, refused when the PR moved on, 400 for an unlisted repo).
+at the head the owner saw, refused when the PR moved on, 400 for an unlisted repo) and `POST /api/repo-reviews/approve`. The approval is the
+`approver` object of the review config (`login`, `check`, `gh_config`, `log`, and the optional `kick_workflow`, `kick_ref`, `kick_wait_s`,
+`kick_step_s`). With no `approver.login` nothing is offered, no row carries an `approval` key and the route answers 501 without running
+anything. With it set, an open non draft PR of the owner on the lane repo whose only red check is `approver.check` (default `review`) gets an
+`approval` offer, and the route submits the owner approval as a second account that lives in its own gh config dir (`approver.gh_config`,
+never the owner's own sign in) on the head the owner saw. It refuses (409 with the reason) a moved head, a draft, a conflict, a PR that is
+not the owner's, another repo and a missing or wrong sign in, reads the review back by id (502 when it does not read back), treats a second
+click on the same head as done, hides the PR as acted on and writes one local time line to `approver.log`. `kick_workflow`, when named, only
+asks a merge sweep to look again once the check passes on that head. `repo_reviews.peek()` returns the cached view with no refresh and no
+host call.
 
 ### 12.30 Plan reviews
 
@@ -1646,7 +1655,7 @@ the app already calls). Nothing is decided automatically.
 
 ### 12.42 PR landing facts
 
-`lanes/pr_landing.py` builds the deterministic part of a PR approval card from facts only; a model never decides which root a merge applies. `compact_plan` reduces the PR plan run to per-root counts and a capped resource list. `landing(plan_rows, files, roots_spec)` says, per planned root and tier, whether the merge applies it: only the apply tier is applied by the merge (other tiers are applied from the branch before it), a root absent from the spec is an app root picked when the PR changed a shared module or its own folder, a root with no pipeline applier (`owner`) is never applied by the merge, and a spec'd root lands when the PR changed a path it watches (its folder plus the spec's watch list) or `deploy.json` inputs it reads. An unreadable file list is `unknown` and claims nothing; a plan that never ran is `no_plan`, one that could not be read is `plan_unread`. Each root carries its counts, the access grants and identity objects the plan changes, its applier, the gate that follows (the destroy gate when it destroys and the applier is covered) and the reason. `needs_confirm` is true when what lands destroys or changes identity objects, which is when the Approve and merge click asks for the typed name. `structure` returns the card fields for the owner's own PR (`pr_signoff`) and an engineer PR (`pr_engineer`): the ask, who asked (with the ticket from the branch or title), the rows that say why it waits on the owner, risks, what the click does, and the typed-name field. `check_prose` refuses a model brief that says a root the merge does not apply is applied. The estate values are `OPSCENTER_LANDING_CONFIG` (default `<state>/landing-config.json`, every key optional): `apply_tier` (default `prod`), `shared_modules` (path prefixes, default none), `gates` (applier to what follows; `tfapply` defaults to none), `destroy_gate` and `destroy_appliers`. No route: the approval brief page that calls it is lifted separately.
+`lanes/pr_landing.py` builds the deterministic part of a PR approval card from facts only. A model never decides which root a merge applies. `compact_plan` reduces the PR plan run to per-root counts and a capped resource list. `landing(plan_rows, files, roots_spec)` says, per planned root and tier, whether the merge applies it: only the apply tier is applied by the merge (other tiers are applied from the branch before it), a root absent from the spec is an app root picked when the PR changed a shared module or its own folder, a root with no pipeline applier (`owner`) is never applied by the merge, and a spec'd root lands when the PR changed a path it watches (its folder plus the spec's watch list) or `deploy.json` inputs it reads. An unreadable file list is `unknown` and claims nothing. A plan that never ran is `no_plan`, one that could not be read is `plan_unread`. Each root carries its counts, the access grants and identity objects the plan changes, its applier, the gate that follows (the destroy gate when it destroys and the applier is covered) and the reason. `needs_confirm` is true when what lands destroys or changes identity objects, which is when the Approve and merge click asks for the typed name. `plan_only` is true for an engineer PR held only by the plan gate: its card asks for Let the plan run (never a PR approval) and carries `plan_only`. `ready_reach` and `ready_says` give the Mark ready for review confirm its words from the PR file list and the roots file (`identity_appliers`, `identity_prefix`, `app_infra_pattern` and `shared_modules` in the landing config, all optional). `structure` returns the card fields for the owner's own PR (`pr_signoff`) and an engineer PR (`pr_engineer`): the ask, who asked (with the ticket from the branch or title), the rows that say why it waits on the owner, risks, what the click does, and the typed-name field. `check_prose` refuses a model brief that says a root the merge does not apply is applied. The estate values are `OPSCENTER_LANDING_CONFIG` (default `<state>/landing-config.json`, every key optional): `apply_tier` (default `prod`), `shared_modules` (path prefixes, default none), `gates` (applier to what follows, `tfapply` defaults to none), `destroy_gate` and `destroy_appliers`. No route: the approval brief page that calls it is lifted separately.
 
 ### 12.40 Plan context
 
@@ -1676,9 +1685,16 @@ the app already calls). Nothing is decided automatically.
 
 `server/modules/plans.py` indexes `PLANS_DIR` (default `<state>/plans`): one tracker per project being built (`projects/<slug>/tracker.md` and that project's documents), standalone SBAR plans in `library/`, and `archive/`. Front matter is the source of every title, type, status and summary; nothing outside the folder is read or written (paths are jailed, a path outside is 403). `GET /api/plans` returns the index (no plans folder is an empty page), `GET /api/plans/file?path=` one file's text, `POST /api/plans/archive` and `/restore` move one file or a whole project into or out of `archive/` on the owner's click (a stale `version` is 409). A destination name that is already taken is a 409 whose body carries `collision` (the verb, both paths, a free `keep_both_to` name and a short description of each copy: title, last write, size, file count), so the page can show the two copies and offer Keep both or Replace. The same call sent again with `on_conflict` of `keep_both` saves the incoming copy under the free name, and `replace` moves the copy it replaces to the trash first, so nothing is lost. Any other `on_conflict` value is 403. `POST /api/plans/delete` moves one file or a whole project, live or archived, to `.trash/` under the plans folder (never a tracker alone, a stale `version` is 409), and `POST /api/plans/undelete` with the trash `name` from the index puts it back by the same collision rule. `.trash/` is hidden from the index and from every path the API accepts, an entry is named `<UTC stamp>__<original path with __ for />`, and entries older than 30 days (`TRASH_DAYS`) are purged the next time something is deleted. The index carries `trash` (the entries and the days left) and `trash_days`, and each item carries `twin` (the same name live and archived) and `similar` (a live item with the same title or the same ticket set under another name) so the page can flag the shapes that make a move collide. Every move, delete, undelete and purge appends one line to `.actions.jsonl` in the plans folder, a failed write of that log goes to stderr and never blocks the move, and an automatic archive (the reconcile gate) never sends `on_conflict`, so a collision stays a plain failure for it. `POST /api/plans/create` and `/dismiss` write a skeleton tracker for an untracked ticket key or stop listing it. Freshness: each active tracker is compared with the PRs naming its tickets (by title or by the key as the start of the branch) and with its tickets' status changes; anything that landed after the tracker was last written (file time, capped at the end of its claimed updated day) marks the card behind, and an unreadable check is reported as unknown, never as fresh. The code host is read in a background thread, never on a page GET. Ticket status comes from `engine/ref_status.py` (12.13). What is estate is data: `PLANS_CONFIG` (default `<state>/plans-config.json`) holds `default_repo`, `untracked_repos` (none disables the untracked strip), `project` and `extra_prefixes` (the ticket key prefixes; none configured accepts any `ABC-123` style key) and `browse_url`; `project` and `browse_url` fall back to the tracker parameters (12.15).
 
+Review flags: each live active tracker carries `review` = `{closed_out, open_steps, quiet_days, wrap_up, stuck, waiting}`. `closed_out` is every ticket Closed with steps open, `quiet_days` is days since the last write once past 7, `wrap_up` is true when `wrap_steps` (at most four open steps) are all documentation or a ticket close, and each tracker with those carries `wrap_steps`. `stuck` and `waiting` need a consumer's reconcile job: it records per slug how many times it handed a flagged tracker to an agent in a state file named by `PLANS_GATE_STATE` (`{"handed": {slug: {"count": n}}}`). With no file, or a missing or unreadable one, both are null and `plans.stuck_slugs()` answers `[]` without reading the index. A tracker handed over twice and still flagged is `stuck` when it is also stale (behind, a placeholder, or not written for 2 days) and `waiting` when it was written recently, because its open steps wait on an outside event. `GET /api/badges` carries `plans_stuck` (the slugs), a list that is empty when nothing is stuck. This is a second meaning of stuck beside `OPSCENTER_PLAN_STUCK_DAYS` (12.90): that one is a plan untouched for two weeks, this one is a tracker a reconcile gave up on.
+
 ### 12.33 The infrastructure page
 
 `server/modules/infra.py` serves `GET /api/infra/{github,runners,live-jobs,job-log,spend,cron,badge}`. Three are generic code host reads: `github` (the open PRs of `INFRA_REPOS` with a per-check pass, fail and pending summary that keeps only the newest result per check, recent runs, workflows whose newest main run is red), `runners` (the registered runners of `INFRA_RUNNER_REPO`, its queued and running runs, hosted Actions minutes only when `INFRA_BILLING_USER` is set) and `live-jobs` (recent runs with per-job and per-step progress; the rate budget is 6 seconds while a run is active and 30 idle, and a completed run's jobs are cached for the process lifetime). Nothing names a repo, an account or a host; with none configured each view is empty. What lives in the consumer's own runtime is a provider slot, `OPSCENTER_INFRA_PROVIDER=path/to/file.py:ClassName`, every method optional: `spend()` (the Spend payload the page draws), `cron()` (scheduled jobs and the scheduler heartbeat age), `vm()` (the runner VM), `backup()`, `job_log(runner, lines)` (a running step's log, which the code host only serves after completion), `health()` (a list of `(level, detail)`, anything but `OK` is a problem), `fallback_active()`. A missing method answers the empty shape (spend and cron are well formed and empty; a log is 501). The provider is a file the consumer owns: no database, scheduler file or ledger of any tool is read by core. `badge` returns the Infrastructure nav badge: failing or overdue scheduled jobs, a silent scheduler, workflows red on main is not counted here, an active fallback and the provider's failed health checks (cached 10 minutes). The Spend page's account and fallback feeds are the model accounts provider (12.22); the combined `/api/badges` payload is not served by core yet.
+
+**Tile tones (server decided).** `GET /api/infra/runners` carries `tones` with `queue` and `backup`, so the client applies no threshold. `queue` is `warning` when more than `INFRA_QUEUE_WARN_ABOVE` runs wait (default 3) and `success` otherwise. `backup` is `danger` when the provider's backup status is not `ok`, `warning` when the latest snapshot is older than `INFRA_BACKUP_WARN_AFTER_H` hours (default 30) or its time cannot be read, and `success` otherwise. A tone is `null` when there is nothing to judge (no runner repo for the queue, no provider `backup()` for the backup), and the client hides it instead of guessing. A bad limit (not a number, zero or below) keeps the default. A naive snapshot time counts as UTC.
+
+**The CI tab reads them.** The tiles `jobs queued` and `last state backup` take their tone from `tones` through `app/src/lib/runnerTones.ts`, and the backup status pill follows `tones.backup` too. A tinted tile carries a word beside the number (`backing up`, `older than expected`, `reported a problem`), so a tone is never colour alone. With no `tones` (an older server), a null tone or a word the app does not know, the tile keeps its neutral blue hue and says nothing extra, and the pill falls back to green for `ok` and neutral otherwise. The client holds no limit of its own. `tests/runnerTones.test.mjs` pins both states.
+
 
 ### 12.34 Owner-applied roots
 
@@ -1694,7 +1710,7 @@ the app already calls). Nothing is decided automatically.
 
 ### 12.47 Platform reviews
 
-`server/modules/platform_reviews.py` is the page that gathers every card the owner decides on for the repo `plan_repo` (review_config 12.28): the review lane's escalations, in-progress and shipped items (`<state>/platform-review/queue.json`, written by the consumer's review script and agent), held plan runs (tf_reviews 12.30), privileged deployments (12.28), owner applies (12.34), runbook delete releases and the owner's own PRs with their hold classification, sign-off, Approve and merge and the PR review verdict. Routes: `GET /api/platform-reviews` (with the approval brief and cron pulse additions when those modules are present), `POST /api/platform-reviews/{approve,request-changes,window-override,resolve-thread,triage,decide-fix,remove-hold-label,accept-risk,approve-merge,release-deletes}`; the deployment decisions are 12.28. A background tick (`thread_wait_tick`, 60 seconds) posts an approval held on open review conversations once none remain. Every write re-verifies the head the owner saw and fails closed; with no `plan_repo` or `owner` the page is empty and a write is 501.
+`server/modules/platform_reviews.py` is the page that gathers every card the owner decides on for the repo `plan_repo` (review_config 12.28): the review lane's escalations, in-progress and shipped items (`<state>/platform-review/queue.json`, written by the consumer's review script and agent), held plan runs (tf_reviews 12.30), privileged deployments (12.28), owner applies (12.34), runbook delete releases and the owner's own PRs with their hold classification, sign-off, Approve and merge and the PR review verdict. Routes: `GET /api/platform-reviews` (with the approval brief and cron pulse additions when those modules are present), `POST /api/platform-reviews/{approve,request-changes,mark-ready,window-override,resolve-thread,triage,decide-fix,remove-hold-label,accept-risk,approve-merge,release-deletes}`. The deployment decisions are 12.28. A background tick (`thread_wait_tick`, 60 seconds) posts an approval held on open review conversations once none remain. `mark-ready` runs `gh pr ready` for one of the owner's own parked drafts and nothing else: it re-reads the PR live (open, still a draft, the owner's, at the head shown), answers `dry_run` without writing, reads the write back (a draft that still reads as a draft is a 502), logs one `marked_ready` decision with the words the confirm showed (`pr_landing.ready_says`, from the changed files cached per head and the roots file) and treats a second click on the same head as done. A parked draft's hold carries `can_mark_ready` and `ready_says`, a landed click hides the draft for 120 seconds, and a shipped row carries the lane's `live` badge (`live`, `not_yet`, `unchecked`). Every write re-verifies the head the owner saw and fails closed. With no `plan_repo` or `owner` the page is empty and a write is 501.
 
 Estate values are the `platform` object of the review config file (`OPSCENTER_REVIEWS_CONFIG`), each with a null default: `tiers` ({prod, dev} role to the consumer's tier name, default the role name), `dispatch_tiers` (tiers whose destroys the destroy workflow starts, default the prod tier), `destroy_workflow` (none: no destroy is dispatched and the card says so), `default_branch` (main), `roots_manifest_path` (`.github/terraform-roots.json`) and `app_manifest_name` (none: no app-root rule), `guard_job_regex` (default `^terraform plan \\((\\S+) ({tiers})\\)$`, the plan job that fails only on the destroy guard), `plan_environment` (none: no plan-wait logic), `privileged_label` (Privileged), `applier_texts` (applier name to a sentence, default "<applier> applies it"), `review_script_path` (the consumer's review script, called as `check <pr>` with a 180 second timeout and a 300 second cache per PR and head; none: engine checks are off and rows say the check is unavailable), `ai_review_marker`, `ai_review_data_prefix`, `ai_review_check_name` and `override_label` (none: the review verdict is not parsed and Accept the risk is off), `forbidden_text_pattern` (none: no filter on posted text) and `default_changes_text` (none: the request-changes body is required), `merge_flags` (`--rebase --admin`), `shipped_days` (14), `own_lane_every_min` (10), `assistant_name` and `operator_display_name`. Principal names in grant text come from tf_context's provider (12.40); with none the short id is shown.
 
@@ -1710,13 +1726,21 @@ The rail badge, the section and item tab counts and the Overview cards read one 
 
 **Infrastructure.** `infra.badge_problems()` returns `{count, items, areas, looks}`: `areas` (`jobs`, `spend`, `ci`) are the lines that need the owner, `looks` the lines worth a look, both read from the cache only so a badge never waits on the code host; `infra.configured()` says whether the page has anything to read, and an unconfigured page has no cards.
 
+### 12.20a Builds: run label, release landed check, conditional run list
+
+`main_labels` in `BUILDS_CONFIG` (`{pipeline key: name}`) names what a run on `main` of that pipeline is called, since one workflow can be a production apply on main and a trial on a branch. Every run in the feed carries `label`: the main label for a run on main when one is set, else the pipeline's `label`. A branch run never takes the main label.
+
+`release_landed` (`{product: {tag_prefix, version_file?, version_key?}}`) is a built in landed reader for a product whose release is a published release with a tagged name. It reads the newest non draft release whose tag starts with `tag_prefix` and, when `version_file` is set, the JSON file of that path on main (`version_key`, default `version`). The block is `{latest: {tag, version, published, url} | null, main_version, errors, pending?}`, and `pending` says main is ahead of the newest release. A failed read is a line in `errors`, never a made up version. A product with both `release_landed` and a `landed` command uses the command.
+
+The run list of each workflow is a conditional read: the entity tag of the last answer goes back as `If-None-Match`, and a 304 replays the cached list at no cost against the hourly limit. Any other answer that is not a 200 is an error and never replaces the cached list. The cache is shared by the feed's worker threads and every touch is under one lock, so a concurrent refresh cannot hand a half written list to another thread.
+
 ### 12.49 The run contract (start buttons)
 
 Every runnable thing has a start button in the UI, and the server side of every one follows one contract. Writes are same-origin and loopback only (the server gate, 12.21). The form opens with safe defaults (a dry run) and says plainly when a run will publish; the server says it too (`publishes`). The button only queues the run: environment approvals still gate every job that writes.
 
 **Workflows.** A pipeline entry in `BUILDS_CONFIG` (12.20) may carry `ref` (`main`, the default, or `branch`: main or a branch matching `branch_regex`), `paused`, and `inputs`, a fixed copy of the workflow's own inputs: `{name, type: boolean|choice|string, default, options, pattern, required, help, publishes_when}` (`publishes_when` is the value that makes a run publish: `true` or `false` for a flag, a choice value; none means the input never does). `POST /api/builds/dispatch {pipeline, ref?, inputs?}`: an unknown pipeline is 404; an unknown input name is 400 naming every one; a value that is not one line of plain ASCII, not a boolean for a boolean, not in `options`, missing when required or not matching `pattern` is 400; a ref the workflow may not run from is 400; a paused pipeline, or a run already queued, running or waiting on that ref in the cached feed, is 409 with the reason (the cache is read, never the code host, so a refusal never waits); a start with the same pipeline, ref and inputs inside `dispatch_gap_s` (20) answers `{started: false, already: true}`; otherwise the workflow runs through the code host and the answer is `{started: true, workflow, ref, inputs, publishes}`. A code host failure is 502 with its last line. The feed's pipeline entries carry the same spec as `dispatch`.
 
-**Scheduled jobs.** `POST /api/cron-pulse/<id>/run {note?}` (12.8) runs any job of the runtime now, not only the ones that watch a card: a bad id or note is 400, an unknown job 404, a paused or finished job 409 with the reason, a job already queued or running answers `already`.
+**Scheduled jobs.** `POST /api/cron-pulse/<id>/run {note?}` (12.8) runs any job of the runtime now, not only the ones that watch a card: a bad id or note is 400, an unknown job 404, a paused or finished job 409 with the reason, a job already queued or running answers `already`. The job dialog on Infrastructure offers Run now through it (`lib/jobRun.ts`), disabled with the reason for a paused job and hidden while the cron pulse is not available.
 
 **Maintenance tasks.** `INFRA_TASKS` (default `<state>/infra-tasks.json`) lists the tasks the Infrastructure page may start: `{<name>: {label, argv, busy_argv, inputs, log}}`. `GET /api/infra/tasks` lists them with their input spec; `POST /api/infra/backup/run` or `/api/infra/tasks/run {what, inputs?}` follows the same contract (unknown task 404, input errors 400, `busy_argv` exiting 0 means running and is 409, a repeat inside the gap is `already`). The command is the consumer's and runs detached; the accepted inputs reach it as `TASK_INPUT_<NAME>` variables. None configured: nothing can start.
 
@@ -2189,10 +2213,18 @@ A consumer page may carry `count` (a whole number from 0 to 999; anything else i
 is the order the consumer declared (12.69), which a consumer already controls, and a route outside `extensions/` stays out on purpose: an extension page never shadows a core address
 (`RESERVED_IDS`), so the page prefix is the contract.
 
-The Stop action on a running build is still held back, and this says how it will be built so a consumer knows what to expect. It is a write with a side effect, so it follows
-standards/automation-safety.md: a provider method `stop_build(id)` behind its own authorisation `active-builds.stop` (the read route's `active-builds.read` never grants it), a live
-re-read of the build at click time that refuses anything that is no longer running, a typed confirmation of the build's title, one audit line per stop, and no Stop on a build the source did
-not mark stoppable. It lands as its own pull request when the provider contract is agreed; until then the Live tab and the Active builds panel stay read only.
+The Stop action is a route only when the provider has a `stop_build(id)` method. With no such method `POST /api/active-builds/stop` is a 404 and no row is drawn stoppable. It follows standards/automation-safety.md in this order, and nothing is signalled until the last step:
+
+1. Authorise `active-builds.stop` for the build id. `active-builds.read` never grants it, and a provider with no authorizer grants nothing.
+2. Read the source live under the 8 second limit. A source that fails, is slow or returns something that is not a list is a 502, never "no such build".
+3. The build must be in the live read (404 otherwise), running or stuck (409 `already <state>, nothing was sent` otherwise), and marked `stoppable: true` by the provider (409 otherwise).
+4. A dry run is the default: `{id}` alone answers `would_stop: {id, title, state, started, approval}` and sends nothing. `approval` is a hash of the row as read now (id, title, state, started, stoppable).
+5. A real stop is `{id, dry_run: false, confirm, approval}`. `confirm` must equal the title exactly (400), and `approval` must equal the hash of a fresh read (409, review again), so a build that restarted or changed state since the person looked is refused.
+6. The provider's `stop_build(id)` runs inside one process lock and returns `{signalled: [pid], errors: [text]}`. The core never builds a signal itself. `server/modules/procstop.py` is the helper a provider uses: it takes the recorded process ids, reads the process table again, checks each id still runs a command line the provider's own test accepts, and signals the id and its direct children. An empty or unreadable table, a reused id, an id outside 2 to the list cap and this server's own id are all refused. It has no name pattern kill, and a test reads the source to keep it so.
+7. The result is read back from the source for up to 5 seconds. `stopped` is true only when the build is gone or no longer running or stuck. Otherwise the answer is `outcome: not confirmed`, never "stopped" on the signal alone.
+8. One JSON line per real attempt goes to `<state>/active-builds-stop.jsonl` (time, actor, id, title, approval, outcome, signalled, errors). Dry runs are not logged. A failed write goes to stderr and does not hide the outcome. A provider that raises is a 502 with the exception class only, and is audited.
+
+A second stop of a build that already ended is a 409 and sends nothing.
 
 ### 12.95 The item bound build loop: claim token, report, bind, prompt and one launch at a time (cutover comment capability 1)
 
@@ -2722,3 +2754,168 @@ Four additions to the own-PR lane (`lanes/own_pr_merge.py`, 12.2), each opt in o
 
 **Stale green** (`unstick`, policy `stale_ready_min`, default 20). A PR that stays ready for that many minutes and that the lane never merged has its latest CI run re-run once per head, then one alert line; a PR waiting that long on the AI review result gets the alert only. This is the sync lane's rule (12.2) for the own-PR lane.
 
+### 12.118 The ds layer: the hub page parts bound to the app (parity item 3)
+
+The kit carries the hub page parts (`kit/src/hubpage`, the `hp-` classes of `kit.css`, ops-center-layout rule 22). The app now binds them in
+`app/src/components/ds/` so a page is built from one set of parts and one header, and a consumer page that was written against the reference
+`ds` layer ports with its imports unchanged. Compared by function with the reference layer before porting: the reference `ds.css` and the kit
+hub page rules are the same rules (93 selectors compared, no difference in a single declaration), the kit parts are the better ones because they
+take the link from the shell context instead of the router and the hub accent from a map, so the core keeps the kit drawing and the app adds only
+what the kit cannot know.
+
+- **What the app adds.** `PageHeader` reads the hub from the route (`hubForPath`, from the rail list), so the title is the rail label and the chip
+  is the rail icon, then builds the two tab levels from a flat `tabs` list or from `sections` (a hub with sections gets an Overview tab, one tab
+  per section with a count and a live mark, and a segmented row of the open section's items). `RouteTabs` is the second level bound to the address.
+  `lib/hubKey.ts` is the pure table from rail route to hub key, `components/ds/ds.css` is the accent table (`[data-hub='work']` and the rest, built
+  from the categorical hue tokens only, so it follows light and dark and holds contrast in both). The key of the open path is set on `.oc-page`
+  in `App.tsx`, and an extension page or any path no rail entry owns sets none, so the app accent stays.
+- **What stays as it was.** `HubHeader` and `StatRow` (`components/`) are untouched and every existing page keeps drawing with them. The `ds`
+  `StatRow` takes tiles as children (a tile can be a link, a filter button or plain) and draws the kit `hp-stat` tile, so it does not share a class with the
+  shell `ds-stat` row. Page migrations follow in batches and each one replaces a `HubHeader` call with `PageHeader`.
+- **Accent rules.** Accent is identity, never state. It shows in the header chip, the selected level one tab, Section markers, stat tile chips, the
+  focus ring of the page controls and one faint header wash, and nowhere else. Red, amber and green stay state tones, and no hub is a pure state hue
+  (`tests/dsLayer.test.mjs`).
+- **One word added to the kit.** `StatusPill` maps `needs you` to the warning tone, the one reference word the kit lacked.
+- **Not changed.** Tokens (`tokens/`) are the core's. No server, route or setting changes.
+
+### 12.119 The shared code host read cache (parity item 10)
+
+`server/modules/gh_cache.py` is the one place a module reads code host REST data through, so every cron, gate and the server on a host stay under one token budget. It is a library: nothing in the core calls it yet, a module or a consumer opts in by importing it, and a host that never does reads, writes and holds nothing.
+
+- **Conditional reads.** `conditional_get(path)` and `paginated_get(path)` run `gh api -i` with `If-None-Match`. A 304 replays the kept body and is not charged against the hourly limit. Each page of a list has its own validator (a new comment changes only the last page). A full last page with no next link is read without a validator, because a 304 would hide a page that appeared with the next item.
+- **Immutable reads.** `immutable_get(key, fetch)` runs `fetch()` once per key (the jobs of a completed run, keyed by run id and attempt) and keeps the value in memory and on disk. A failed fetch is never kept.
+- **Fail closed.** A non-200 that is not a replayable 304, an unreadable body and a gh process that cannot run raise. An error never replaces the kept body and never reads as an empty list. An answer with no Etag drops the entry. The error class is the caller's (`error=`), with `status` and `rate_limited` set, and `GhCacheError` when none is passed.
+- **Rate limit hold.** A 403 or 429 that says rate limit starts a hold until `Retry-After`, or the reset time when the remaining count is 0, else 60 seconds (clamped 30 to 3700). While it lasts no gh process starts and the failure is never cached. `allow_stale=True` keeps serving the last good value. The hold is written to `hold.json`, so a restart honours it.
+- **Writes.** `fresh=True` sends no validator, so a decision or the proof of a write never rests on a replayed value.
+- **Disk.** Off until `configure(dir)` or `configure_default()` is called. The default folder is `cache/gh-cache` under `OPSCENTER_ROOT`, `GH_CACHE_DIR` moves it and `off` disables it. One file per entry, mode 0600 in a 0700 folder, written atomically, pruned by age (1 day, 14 days for immutable) and by count (600, 3000), 4 MB per body, 48 MB of text per kind in memory.
+- **The binary.** `GH_CACHE_GH_BIN`, else `GH_BIN` (the one `ghview.py` reads), else `gh` on the path.
+- **Shared readers.** `issue_comment_lines`, `pr_file_names` and `pr_commit_shas` are the one reader of each shape. `bind(fn, gh_bin, error)` marks a module's own gh helper so a shared reader called with it reads through the cache and a test that swaps the helper for a fake still gets the fake.
+- **Test kit.** `gh_cache_testkit.py` is a fake `gh api -i` (status line, Etag, Link, 304 on a matching validator, queued outages and rate limits). Assign an instance to `gh_cache._run`. `FakeGh.charged()` counts every answer except a 304. Nothing reaches the code host.
+- **Not covered.** Existing readers (`ghview.py`, the review lanes) still call gh directly. Moving each to the shared readers is a separate change per module.
+
+### 12.120 The shared list filter bar
+
+`app/src/components/FilterBar.tsx` with `app/src/lib/tableFilters.ts` is the one filter bar for a long list. It gives a search box (focus with F, since `/` stays the global search), a dropdown per facet with a live count per value, Show only chips that count what they would leave, removable pills, Clear all and an "N of M" line. A value inside a facet is ORed, facets are ANDed, a facet's counts ignore its own selection, and the state lives in the URL so a filtered view is shareable. The Team run ledger is the first list on it: it shows the newest 20 rows, the "Show all" button lifts the cap, and any active filter lifts it too so a match on an older run is never hidden. A list page declares a `FilterConfig` (facets, chips, `textOf`, noun) and the bar does the rest. With no filter set and 20 rows or fewer, the page draws as before.
+
+### 12.121 Page migration batch 1: Alerts, Tickets that need my call, Links, Team (parity item 3)
+
+First batch of pages moved onto the ds layer of 12.130, Alerts and the ticket tab are tabs under a hub header and carry none. Links and Team are whole pages: Links keeps its own filter bar, Team takes the ds `PageHeader`.
+
+- **What moved.** `Card` and `CardHead` became `Section` over `Panel`, the stat rows became `StatRow` with `StatTile` children, the alert kind became a `StatusPill` word, a view switch count became the `Segmented` count badge, and a loading or empty block is the ds `EmptyState` (compact by default, illustrated only with `page`).
+- **Compared by function, then kept or taken.** Taken from the reference: the ticket table as cards on a phone, `disabledReason` on a busy action, the stat tiles as children of one row. Kept from the core: the wording of the page comments. The Routing tab waits for the change that pages its long lists, so the two do not touch the same lines.
+- **Null and on state.** Links and Alerts read the state directory only and was checked against a fixture state tree. The ticket tab needs the tracker slot, its off state (the slot page) was captured and its on state is `not checked: needs the tracker slot on`.
+- **Not changed.** No server, route, setting or data shape.
+
+### 12.122 The ds layer: the hub page parts bound to the app (parity item 3)
+
+The kit carries the hub page parts (`kit/src/hubpage`, the `hp-` classes of `kit.css`, ops-center-layout rule 22). The app now binds them in
+`app/src/components/ds/` so a page is built from one set of parts and one header, and a consumer page that was written against the reference
+`ds` layer ports with its imports unchanged. Compared by function with the reference layer before porting: the reference `ds.css` and the kit
+hub page rules are the same rules (93 selectors compared, no difference in a single declaration), the kit parts are the better ones because they
+take the link from the shell context instead of the router and the hub accent from a map, so the core keeps the kit drawing and the app adds only
+what the kit cannot know.
+
+- **What the app adds.** `PageHeader` reads the hub from the route (`hubForPath`, from the rail list), so the title is the rail label and the chip
+  is the rail icon, then builds the two tab levels from a flat `tabs` list or from `sections` (a hub with sections gets an Overview tab, one tab
+  per section with a count and a live mark, and a segmented row of the open section's items). `RouteTabs` is the second level bound to the address.
+  `lib/hubKey.ts` is the pure table from rail route to hub key, `components/ds/ds.css` is the accent table (`[data-hub='work']` and the rest, built
+  from the categorical hue tokens only, so it follows light and dark and holds contrast in both). The key of the open path is set on `.oc-page`
+  in `App.tsx`, and an extension page or any path no rail entry owns sets none, so the app accent stays.
+- **What stays as it was.** `HubHeader` and `StatRow` (`components/`) are untouched and every existing page keeps drawing with them. The `ds`
+  `StatRow` takes tiles as children (a tile can be a link, a filter button or plain) and draws the kit `hp-stat` tile, so it does not share a class with the
+  shell `ds-stat` row. Page migrations follow in batches and each one replaces a `HubHeader` call with `PageHeader`.
+- **Accent rules.** Accent is identity, never state. It shows in the header chip, the selected level one tab, Section markers, stat tile chips, the
+  focus ring of the page controls and one faint header wash, and nowhere else. Red, amber and green stay state tones, and no hub is a pure state hue
+  (`tests/dsLayer.test.mjs`).
+- **One word added to the kit.** `StatusPill` maps `needs you` to the warning tone, the one reference word the kit lacked.
+- **Not changed.** Tokens (`tokens/`) are the core's. No server, route or setting changes.
+
+### 12.123 The ds layer: the hub page parts bound to the app (parity item 3)
+
+The kit carries the hub page parts (`kit/src/hubpage`, the `hp-` classes of `kit.css`, ops-center-layout rule 22). The app now binds them in
+`app/src/components/ds/` so a page is built from one set of parts and one header, and a consumer page that was written against the reference
+`ds` layer ports with its imports unchanged. Compared by function with the reference layer before porting: the reference `ds.css` and the kit
+hub page rules are the same rules (93 selectors compared, no difference in a single declaration), the kit parts are the better ones because they
+take the link from the shell context instead of the router and the hub accent from a map, so the core keeps the kit drawing and the app adds only
+what the kit cannot know.
+
+- **What the app adds.** `PageHeader` reads the hub from the route (`hubForPath`, from the rail list), so the title is the rail label and the chip
+  is the rail icon, then builds the two tab levels from a flat `tabs` list or from `sections` (a hub with sections gets an Overview tab, one tab
+  per section with a count and a live mark, and a segmented row of the open section's items). `RouteTabs` is the second level bound to the address.
+  `lib/hubKey.ts` is the pure table from rail route to hub key, `components/ds/ds.css` is the accent table (`[data-hub='work']` and the rest, built
+  from the categorical hue tokens only, so it follows light and dark and holds contrast in both). The key of the open path is set on `.oc-page`
+  in `App.tsx`, and an extension page or any path no rail entry owns sets none, so the app accent stays.
+- **What stays as it was.** `HubHeader` and `StatRow` (`components/`) are untouched and every existing page keeps drawing with them. The `ds`
+  `StatRow` takes tiles as children (a tile can be a link, a filter button or plain) and draws the kit `hp-stat` tile, so it does not share a class with the
+  shell `ds-stat` row. Page migrations follow in batches and each one replaces a `HubHeader` call with `PageHeader`.
+- **Accent rules.** Accent is identity, never state. It shows in the header chip, the selected level one tab, Section markers, stat tile chips, the
+  focus ring of the page controls and one faint header wash, and nowhere else. Red, amber and green stay state tones, and no hub is a pure state hue
+  (`tests/dsLayer.test.mjs`).
+- **One word added to the kit.** `StatusPill` maps `needs you` to the warning tone, the one reference word the kit lacked.
+- **Not changed.** Tokens (`tokens/`) are the core's. No server, route or setting changes.
+
+### 12.124 The ds layer: the hub page parts bound to the app (parity item 3)
+
+The kit carries the hub page parts (`kit/src/hubpage`, the `hp-` classes of `kit.css`, ops-center-layout rule 22). The app now binds them in
+`app/src/components/ds/` so a page is built from one set of parts and one header, and a consumer page that was written against the reference
+`ds` layer ports with its imports unchanged. Compared by function with the reference layer before porting: the reference `ds.css` and the kit
+hub page rules are the same rules (93 selectors compared, no difference in a single declaration), the kit parts are the better ones because they
+take the link from the shell context instead of the router and the hub accent from a map, so the core keeps the kit drawing and the app adds only
+what the kit cannot know.
+
+- **What the app adds.** `PageHeader` reads the hub from the route (`hubForPath`, from the rail list), so the title is the rail label and the chip
+  is the rail icon, then builds the two tab levels from a flat `tabs` list or from `sections` (a hub with sections gets an Overview tab, one tab
+  per section with a count and a live mark, and a segmented row of the open section's items). `RouteTabs` is the second level bound to the address.
+  `lib/hubKey.ts` is the pure table from rail route to hub key, `components/ds/ds.css` is the accent table (`[data-hub='work']` and the rest, built
+  from the categorical hue tokens only, so it follows light and dark and holds contrast in both). The key of the open path is set on `.oc-page`
+  in `App.tsx`, and an extension page or any path no rail entry owns sets none, so the app accent stays.
+- **What stays as it was.** `HubHeader` and `StatRow` (`components/`) are untouched and every existing page keeps drawing with them. The `ds`
+  `StatRow` takes tiles as children (a tile can be a link, a filter button or plain) and draws the kit `hp-stat` tile, so it does not share a class with the
+  shell `ds-stat` row. Page migrations follow in batches and each one replaces a `HubHeader` call with `PageHeader`.
+- **Accent rules.** Accent is identity, never state. It shows in the header chip, the selected level one tab, Section markers, stat tile chips, the
+  focus ring of the page controls and one faint header wash, and nowhere else. Red, amber and green stay state tones, and no hub is a pure state hue
+  (`tests/dsLayer.test.mjs`).
+- **One word added to the kit.** `StatusPill` maps `needs you` to the warning tone, the one reference word the kit lacked.
+- **Not changed.** Tokens (`tokens/`) are the core's. No server, route or setting changes.
+
+### 12.125 Page migration batch 1: Alerts, Tickets that need my call, Links, Team (parity item 3)
+
+First batch of pages moved onto the ds layer of 12.130, Alerts and the ticket tab are tabs under a hub header and carry none. Links and Team are whole pages: Links keeps its own filter bar, Team takes the ds `PageHeader`.
+
+- **What moved.** `Card` and `CardHead` became `Section` over `Panel`, the stat rows became `StatRow` with `StatTile` children, the alert kind became a `StatusPill` word, a view switch count became the `Segmented` count badge, and a loading or empty block is the ds `EmptyState` (compact by default, illustrated only with `page`).
+- **Compared by function, then kept or taken.** Taken from the reference: the ticket table as cards on a phone, `disabledReason` on a busy action, the stat tiles as children of one row. Kept from the core: the wording of the page comments. The Routing tab waits for the change that pages its long lists, so the two do not touch the same lines.
+- **Null and on state.** Links and Alerts read the state directory only and was checked against a fixture state tree. The ticket tab needs the tracker slot, its off state (the slot page) was captured and its on state is `not checked: needs the tracker slot on`.
+- **Not changed.** No server, route, setting or data shape.
+
+### 12.126 Page migration batch 2: the Team pages (parity item 3)
+
+Second batch of pages moved onto the ds layer of 12.130, stacked on batch 1 (12.131). The four Team tabs live under the hub header of batch 1 and carry none of their own.
+
+- **What moved.** The same rules as 12.131: `Card` and `CardHead` became `Section` over `Panel`, stat rows became `StatRow` with `StatTile` children, the empty page is the illustrated ds `EmptyState` and an empty block is the compact one. A list tinted by a hue name (strengths green, watch amber, blocked blue) takes the state tone (`success`, `warning`, `info`), so the colour comes from the one table. The label above a block is now its `Section` heading, with the count and the filter box in the head.
+- **Compared by function, then kept or taken.** Taken from the reference: every table falls to cards on a phone, the year tile on Member reviews is one interactive control, the stat tiles are children of one row. Kept from the core: the yearly review editor, its autosave and its steer boxes are unchanged, only the side cards around it moved. The card icons on the stat tiles are dropped, the tile carries the number and the label.
+- **Null and on state.** With the people slot off the Team pages show the slot page, unchanged. With it on, the four routes were checked against a fixture state tree. A yearly review with a saved record is `not checked: needs a yearly review record`.
+- **Not changed.** No server, route, setting or data shape. Search, Backlog and Routing are in their own changes.
+
+### 12.127 The ds layer: the hub page parts bound to the app (parity item 3)
+
+The kit carries the hub page parts (`kit/src/hubpage`, the `hp-` classes of `kit.css`, ops-center-layout rule 22). The app now binds them in
+`app/src/components/ds/` so a page is built from one set of parts and one header, and a consumer page that was written against the reference
+`ds` layer ports with its imports unchanged. Compared by function with the reference layer before porting: the reference `ds.css` and the kit
+hub page rules are the same rules (93 selectors compared, no difference in a single declaration), the kit parts are the better ones because they
+take the link from the shell context instead of the router and the hub accent from a map, so the core keeps the kit drawing and the app adds only
+what the kit cannot know.
+
+- **What the app adds.** `PageHeader` reads the hub from the route (`hubForPath`, from the rail list), so the title is the rail label and the chip
+  is the rail icon, then builds the two tab levels from a flat `tabs` list or from `sections` (a hub with sections gets an Overview tab, one tab
+  per section with a count and a live mark, and a segmented row of the open section's items). `RouteTabs` is the second level bound to the address.
+  `lib/hubKey.ts` is the pure table from rail route to hub key, `components/ds/ds.css` is the accent table (`[data-hub='work']` and the rest, built
+  from the categorical hue tokens only, so it follows light and dark and holds contrast in both). The key of the open path is set on `.oc-page`
+  in `App.tsx`, and an extension page or any path no rail entry owns sets none, so the app accent stays.
+- **What stays as it was.** `HubHeader` and `StatRow` (`components/`) are untouched and every existing page keeps drawing with them. The `ds`
+  `StatRow` takes tiles as children (a tile can be a link, a filter button or plain) and draws the kit `hp-stat` tile, so it does not share a class with the
+  shell `ds-stat` row. Page migrations follow in batches and each one replaces a `HubHeader` call with `PageHeader`.
+- **Accent rules.** Accent is identity, never state. It shows in the header chip, the selected level one tab, Section markers, stat tile chips, the
+  focus ring of the page controls and one faint header wash, and nowhere else. Red, amber and green stay state tones, and no hub is a pure state hue
+  (`tests/dsLayer.test.mjs`).
+- **One word added to the kit.** `StatusPill` maps `needs you` to the warning tone, the one reference word the kit lacked.
+- **Not changed.** Tokens (`tokens/`) are the core's. No server, route or setting changes.
