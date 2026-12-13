@@ -47,6 +47,23 @@ class Fast(unittest.TestCase):
         return la.make_login(self.env)
 
 
+class LockParameters(Fast):
+    def test_unset_or_bad_values_keep_the_defaults(self):
+        for env in (
+            {},
+            {"OPSCENTER_LAN_LOCK_AFTER": "x"},
+            {"OPSCENTER_LAN_LOCK_AFTER": "-3", "OPSCENTER_LAN_LOCK_SECONDS": "0"},
+        ):
+            lg = la.make_login({**self.env, **env})
+            self.assertEqual((lg.lock_after, lg.lock_seconds), (ll.LOCK_AFTER, ll.LOCK_SECONDS))
+
+    def test_the_environment_sets_the_limit_and_the_window(self):
+        lg = la.make_login(
+            {**self.env, "OPSCENTER_LAN_LOCK_AFTER": "3", "OPSCENTER_LAN_LOCK_SECONDS": "90"}
+        )
+        self.assertEqual((lg.lock_after, lg.lock_seconds), (3, 90))
+
+
 class BindDecision(Fast):
     def test_no_file_binds_loopback(self):
         self.assertEqual(la.bind_host(self.env), "127.0.0.1")

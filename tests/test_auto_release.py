@@ -112,3 +112,49 @@ class Backfill(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DecidePending(unittest.TestCase):
+    """One commit (the fold) can introduce several entries: each untagged one above the newest tag is released."""
+
+    TEXT = (
+        "# Changelog\n\n"
+        "## 2026-12-12 (v2.7.0, third)\n\n- c\n"
+        "## 2026-12-12 (v2.6.0, second)\n\n- b\n"
+        "## 2026-12-11 (v2.5.0, first)\n\n- a\n"
+        "## 2026-12-10 (v2.4.0, tagged)\n\n- old\n"
+    )
+
+    def entries(self):
+        return ar.parse_entries(self.TEXT)
+
+    def test_every_untagged_entry_above_the_newest_tag_is_released_oldest_first(self):
+        action, _msg, pending = ar.decide_pending(self.entries(), {(2, 4, 0): OTHER}, SHA)
+        self.assertEqual(action, "tag")
+        self.assertEqual([e[0] for e in pending], [(2, 5, 0), (2, 6, 0), (2, 7, 0)])
+        self.assertEqual(pending[0][2], "- a\n")
+
+    def test_a_partly_tagged_log_releases_only_the_rest(self):
+        tags = {(2, 4, 0): OTHER, (2, 5, 0): OTHER, (2, 6, 0): OTHER}
+        action, _msg, pending = ar.decide_pending(self.entries(), tags, SHA)
+        self.assertEqual((action, [e[0] for e in pending]), ("tag", [(2, 7, 0)]))
+
+    def test_nothing_new_is_a_noop(self):
+        tags = {(2, v, 0): OTHER for v in (4, 5, 6, 7)}
+        self.assertEqual(ar.decide_pending(self.entries(), tags, SHA)[0], "noop")
+
+    def test_an_untagged_top_entry_that_is_not_above_the_newest_tag_fails(self):
+        tags = {(2, 9, 0): OTHER}
+        action, msg, _ = ar.decide_pending(self.entries(), tags, SHA)
+        self.assertEqual(action, "fail")
+        self.assertIn("not greater", msg)
+
+    def test_no_entries_is_a_noop(self):
+        self.assertEqual(ar.decide_pending([], {}, SHA)[0], "noop")
+
+    def test_one_new_entry_behaves_like_the_old_single_top_rule(self):
+        entries = ar.parse_entries(
+            "# C\n\n## 2026-12-12 (v1.13.1, x)\n\n- n\n## 2026-12-11 (v1.12.1, y)\n\n- o\n"
+        )
+        action, _msg, pending = ar.decide_pending(entries, {(1, 12, 1): OTHER}, SHA)
+        self.assertEqual((action, [e[0] for e in pending]), ("tag", [(1, 13, 1)]))
