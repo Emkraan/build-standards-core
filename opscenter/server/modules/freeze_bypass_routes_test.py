@@ -82,20 +82,30 @@ class Routes(unittest.TestCase):
     def test_the_routes_are_the_three_and_nothing_is_written_by_registering(self):
         self.assertEqual(
             self.r.paths(),
-            [("GET", "/api/freeze-bypass"), ("POST", "/api/freeze-bypass/all"), ("POST", "/api/freeze-bypass/pr")],
+            [
+                ("GET", "/api/freeze-bypass"),
+                ("POST", "/api/freeze-bypass/all"),
+                ("POST", "/api/freeze-bypass/pr"),
+            ],
         )
         self.assertFalse(self.store.exists())
 
     def test_status_in_a_freeze_lists_nothing_bypassed(self):
         st, out = self.call("GET", "/api/freeze-bypass")
-        self.assertEqual((st, out["in_freeze"], out["all"]["on"], out["prs"]), (200, True, False, []))
+        self.assertEqual(
+            (st, out["in_freeze"], out["all"]["on"], out["prs"]), (200, True, False, [])
+        )
 
     def test_one_pull_request_on_then_off_with_a_read_back(self):
-        st, out = self.call("POST", "/api/freeze-bypass/pr", {"key": "o/r#7", "on": True, "confirm": True})
+        st, out = self.call(
+            "POST", "/api/freeze-bypass/pr", {"key": "o/r#7", "on": True, "confirm": True}
+        )
         self.assertEqual((st, out["prs"]), (200, ["o/r#7"]))
         entry = json.loads(self.store.read_text())["keys"]["o/r#7"]
         self.assertEqual(entry["extra"]["head"], "abc")
-        st, out = self.call("POST", "/api/freeze-bypass/pr", {"key": "o/r#7", "on": False, "confirm": True})
+        st, out = self.call(
+            "POST", "/api/freeze-bypass/pr", {"key": "o/r#7", "on": False, "confirm": True}
+        )
         self.assertEqual((st, out["prs"]), (200, []))
 
     def test_the_all_switch_on_then_off(self):
@@ -116,21 +126,31 @@ class Routes(unittest.TestCase):
         self.assertFalse(self.store.exists())
 
     def test_a_dry_run_writes_nothing(self):
-        st, out = self.call("POST", "/api/freeze-bypass/pr", {"key": "o/r#7", "on": True, "confirm": True, "dry_run": True})
+        st, out = self.call(
+            "POST",
+            "/api/freeze-bypass/pr",
+            {"key": "o/r#7", "on": True, "confirm": True, "dry_run": True},
+        )
         self.assertEqual((st, out["dry_run"], out["window"]), (200, True, "w1"))
-        st, out = self.call("POST", "/api/freeze-bypass/all", {"on": True, "confirm": True, "dry_run": True})
+        st, out = self.call(
+            "POST", "/api/freeze-bypass/all", {"on": True, "confirm": True, "dry_run": True}
+        )
         self.assertEqual((st, out["dry_run"]), (200, True))
         self.assertFalse(self.store.exists())
 
     def test_only_an_open_pull_request_of_the_owner_qualifies(self):
         for key, status in (("o/r#8", 403), ("o/r#9", 409)):
-            st, out = self.call("POST", "/api/freeze-bypass/pr", {"key": key, "on": True, "confirm": True})
+            st, out = self.call(
+                "POST", "/api/freeze-bypass/pr", {"key": key, "on": True, "confirm": True}
+            )
             self.assertEqual(st, status, key)
             self.assertIn("error", out)
         self.assertFalse(self.store.exists())
 
     def test_a_failing_code_host_read_fails_closed(self):
-        st, out = self.call("POST", "/api/freeze-bypass/pr", {"key": "o/r#99", "on": True, "confirm": True})
+        st, out = self.call(
+            "POST", "/api/freeze-bypass/pr", {"key": "o/r#99", "on": True, "confirm": True}
+        )
         self.assertEqual(st, 502)
         self.assertFalse(self.store.exists())
 
@@ -156,7 +176,13 @@ class Routes(unittest.TestCase):
         self.m.register(r, Bare())
         route, groups = r.match("POST", "/api/freeze-bypass/pr")
         out = route.handler(
-            reg.Request("POST", "/api/freeze-bypass/pr", body={"key": "o/r#7", "on": True, "confirm": True}, headers={}, groups=groups)
+            reg.Request(
+                "POST",
+                "/api/freeze-bypass/pr",
+                body={"key": "o/r#7", "on": True, "confirm": True},
+                headers={},
+                groups=groups,
+            )
         )
         self.assertEqual(out[0], 409)
 

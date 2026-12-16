@@ -64,7 +64,12 @@ def read(provider):
 
 
 def _would(on, what, window):
-    return {"dry_run": True, "would": "bypass" if on else "take back", "what": what, "window": (window or {}).get("id")}
+    return {
+        "dry_run": True,
+        "would": "bypass" if on else "take back",
+        "what": what,
+        "window": (window or {}).get("id"),
+    }
 
 
 def set_pr(provider, who, body):
@@ -82,7 +87,9 @@ def set_pr(provider, who, body):
     if on:
         read_pr = op.method(provider, "read_pr")
         if read_pr is None:
-            return _fail(409, "no pull request read is configured, so no single pull request can be bypassed")
+            return _fail(
+                409, "no pull request read is configured, so no single pull request can be bypassed"
+            )
         try:
             head = (read_pr(key) or {}).get("head")
         except Exception as exc:  # noqa: BLE001 - a failed code host read fails closed
@@ -125,7 +132,12 @@ def register(r, provider):
 
         return run
 
-    r.add("GET", "/api/freeze-bypass", guard("freeze.read", lambda q, who: read(provider)), name="freeze_bypass.get")
+    r.add(
+        "GET",
+        "/api/freeze-bypass",
+        guard("freeze.read", lambda q, who: read(provider)),
+        name="freeze_bypass.get",
+    )
     r.add(
         "POST",
         "/api/freeze-bypass/pr",
