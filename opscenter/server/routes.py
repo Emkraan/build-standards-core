@@ -123,7 +123,9 @@ def _plan_follow_up(mod):
         if target is not None and not isinstance(target, str):
             raise ValueError("session_id must be a chat id")
         return dict(
-            rt.start(fp, "item", item["title"], item, str(p.get("context") or ""), None, target or None),
+            rt.start(
+                fp, "item", item["title"], item, str(p.get("context") or ""), None, target or None
+            ),
             fp=fp,
         )
 

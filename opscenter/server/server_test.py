@@ -767,6 +767,7 @@ class RoutesWithDataFiles(unittest.TestCase):
         )
         self.assertEqual(s, 404)
 
+
 class RoutesWithChats(unittest.TestCase):
     """The runtime declares the optional `sessions` verb: the picker route exists and a follow up can target a chat."""
 
@@ -811,7 +812,6 @@ class RoutesWithChats(unittest.TestCase):
         self.assertIn("not open any more", body["error"])
         s, body = js("POST", "/api/plans/follow-up", {"slug": "pickerplan", "session_id": "chat-1"})
         self.assertEqual((s, body["session_id"]), (200, "chat-1"))
-
 
 
 if __name__ == "__main__":

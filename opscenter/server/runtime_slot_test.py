@@ -178,7 +178,7 @@ class Slot(unittest.TestCase):
 
 
 class Chats(Slot):
-    """The optional `sessions` verb (DESIGN.md 12.136): null state first, then on against the fake command."""
+    """The optional `sessions` verb (see DESIGN.md): null state first, then on against the fake command."""
 
     def configure_verb(self):
         self.configure()
