@@ -50,7 +50,17 @@ class Base(unittest.TestCase):
 class Items(Base):
     def test_a_good_row_keeps_its_parts_and_a_bad_part_is_left_out(self):
         got = nf.item(
-            row(1, what="  a   b ", links=[{"label": "Run", "url": "https://x.test/r"}, {"label": "Bad", "url": "javascript:1"}, "no"], app="//evil", since="nope"),
+            row(
+                1,
+                what="  a   b ",
+                links=[
+                    {"label": "Run", "url": "https://x.test/r"},
+                    {"label": "Bad", "url": "javascript:1"},
+                    "no",
+                ],
+                app="//evil",
+                since="nope",
+            ),
             "build",
         )
         self.assertEqual(got["what"], "a b")
@@ -63,7 +73,14 @@ class Items(Base):
         self.assertEqual(nf.item(row(1, app="/action/alerts"), "x")["app"], "/action/alerts")
 
     def test_a_row_with_no_id_no_title_or_an_unknown_state_is_dropped(self):
-        for bad in ({"title": "t", "state": "running"}, row(1, title=""), row(1, state="paused"), "text", None, row(1, id="")):
+        for bad in (
+            {"title": "t", "state": "running"},
+            row(1, title=""),
+            row(1, state="paused"),
+            "text",
+            None,
+            row(1, id=""),
+        ):
             self.assertIsNone(nf.item(bad, "x"), bad)
 
     def test_since_needs_an_offset(self):
@@ -87,14 +104,24 @@ class Build(Base):
         out = nf.build(p, NOW)
         self.assertEqual([s["key"] for s in out["states"]], list(nf.STATES))
         self.assertEqual(out["lanes"], [{"key": "build", "label": "Builds"}])
-        self.assertEqual(out["counts"], {"needs_you": 2, "running": 1, "waiting": 1, "stuck": 1, "finished": 0})
+        self.assertEqual(
+            out["counts"], {"needs_you": 2, "running": 1, "waiting": 1, "stuck": 1, "finished": 0}
+        )
         self.assertEqual([i["id"] for i in out["items"]][:2], ["r4", "r2"])
         self.assertEqual(out["lane_counts"]["build"]["stuck"], 1)
         self.assertEqual(nf.badge(out), 3)
         self.assertEqual(out["errors"], [])
 
     def test_a_finished_item_leaves_after_a_day(self):
-        p = Provider({"build": [row(1, state="finished", since=NOW - 3600), row(2, state="finished", since=NOW - 90000), row(3, state="finished", since=None)]})
+        p = Provider(
+            {
+                "build": [
+                    row(1, state="finished", since=NOW - 3600),
+                    row(2, state="finished", since=NOW - 90000),
+                    row(3, state="finished", since=None),
+                ]
+            }
+        )
         ids = [i["id"] for i in nf.build(p, NOW)["items"]]
         self.assertIn("r1", ids)
         self.assertNotIn("r2", ids)
@@ -127,16 +154,22 @@ class Build(Base):
         self.assertIn("in time", out["errors"][0]["error"])
 
     def test_dropped_rows_are_counted_in_errors(self):
-        out = nf.build(Provider({"build": [row(1), {"id": "z", "title": "t", "state": "weird"}]}), NOW)
+        out = nf.build(
+            Provider({"build": [row(1), {"id": "z", "title": "t", "state": "weird"}]}), NOW
+        )
         self.assertEqual(len(out["items"]), 1)
         self.assertIn("1 item(s)", out["errors"][0]["error"])
 
     def test_bad_and_duplicate_lane_keys_are_left_out(self):
-        p = Provider(lanes=[{"key": "Bad Key"}, {"key": "ok"}, {"key": "ok"}, "x", {"key": "alerts"}])
+        p = Provider(
+            lanes=[{"key": "Bad Key"}, {"key": "ok"}, {"key": "ok"}, "x", {"key": "alerts"}]
+        )
         os.environ["OPSCENTER_NOW_LANES"] = "alerts"
         out = nf.build(p, NOW)
         self.assertEqual([lane["key"] for lane in out["lanes"]], ["alerts", "ok"])
-        self.assertEqual(sum(1 for e in out["errors"] if e["source"] in ("lanes", "ok", "alerts")) >= 3, True)
+        self.assertEqual(
+            sum(1 for e in out["errors"] if e["source"] in ("lanes", "ok", "alerts")) >= 3, True
+        )
 
     def test_a_provider_with_no_methods_has_no_lanes(self):
         out = nf.build(object(), NOW)
@@ -162,22 +195,65 @@ class CoreLanes(Base):
     def test_alert_items(self):
         alerts = {
             "alerts": [
-                {"id": "j:1", "name": "Nightly", "open": True, "needs_ack": True, "acked": None, "body": "Boom\nmore", "since": "2026-12-16T01:00:00Z"},
-                {"id": "j:2", "name": "Other", "open": False, "needs_ack": True, "acked": None, "body": "", "at": "2026-12-16T02:00:00Z"},
-                {"id": "j:3", "name": "Done", "open": False, "needs_ack": True, "acked": "x", "body": ""},
-                {"id": "j:4", "name": "Report", "open": False, "needs_ack": False, "acked": None, "body": ""},
+                {
+                    "id": "j:1",
+                    "name": "Nightly",
+                    "open": True,
+                    "needs_ack": True,
+                    "acked": None,
+                    "body": "Boom\nmore",
+                    "since": "2026-12-16T01:00:00Z",
+                },
+                {
+                    "id": "j:2",
+                    "name": "Other",
+                    "open": False,
+                    "needs_ack": True,
+                    "acked": None,
+                    "body": "",
+                    "at": "2026-12-16T02:00:00Z",
+                },
+                {
+                    "id": "j:3",
+                    "name": "Done",
+                    "open": False,
+                    "needs_ack": True,
+                    "acked": "x",
+                    "body": "",
+                },
+                {
+                    "id": "j:4",
+                    "name": "Report",
+                    "open": False,
+                    "needs_ack": False,
+                    "acked": None,
+                    "body": "",
+                },
                 "junk",
             ]
         }
         got = nf.alert_items(alerts)
-        self.assertEqual([(g["id"], g["state"]) for g in got], [("alert:j:1", "stuck"), ("alert:j:2", "needs_you")])
+        self.assertEqual(
+            [(g["id"], g["state"]) for g in got],
+            [("alert:j:1", "stuck"), ("alert:j:2", "needs_you")],
+        )
         self.assertEqual(got[0]["what"], "Boom")
         self.assertEqual(nf.alert_items(None), [])
 
     def test_platform_items_take_only_what_needs_me(self):
         problems = {
             "items": [
-                {"id": "a", "tone": "needs_me", "hub": "operations", "section": "builds", "item": "app", "label": "App", "headline": "H", "details": ["one", "two", "three"], "url": "https://x.test/r"},
+                {
+                    "id": "a",
+                    "tone": "needs_me",
+                    "hub": "operations",
+                    "section": "builds",
+                    "item": "app",
+                    "label": "App",
+                    "headline": "H",
+                    "details": ["one", "two", "three"],
+                    "url": "https://x.test/r",
+                },
                 {"id": "b", "tone": "worth_a_look", "label": "B"},
                 {"id": "c", "tone": "healthy", "label": "C"},
             ]
@@ -185,7 +261,9 @@ class CoreLanes(Base):
         got = nf.platform_items(problems)
         self.assertEqual(len(got), 1)
         out = nf.item(got[0], "platform")
-        self.assertEqual((out["state"], out["app"], out["what"]), ("stuck", "/operations/builds/app", "one two"))
+        self.assertEqual(
+            (out["state"], out["app"], out["what"]), ("stuck", "/operations/builds/app", "one two")
+        )
         self.assertEqual(out["links"][0]["url"], "https://x.test/r")
 
     def test_a_core_lane_that_cannot_read_is_named_in_errors(self):

@@ -839,7 +839,9 @@ class NowFeed(Served):
 
     def test_only_the_one_read_route_is_added(self):
         self.assertIn(("GET", "/api/now"), self.registry.paths())
-        self.assertEqual([p for _, p in self.registry.paths() if p.startswith("/api/now")], ["/api/now"])
+        self.assertEqual(
+            [p for _, p in self.registry.paths() if p.startswith("/api/now")], ["/api/now"]
+        )
 
     def test_closed_until_the_provider_authorises_and_a_write_is_405(self):
         self.assertEqual(self.js("GET", "/api/now")[0], 403)

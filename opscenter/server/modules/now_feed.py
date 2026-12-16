@@ -76,7 +76,11 @@ def _when(value):
 
 
 def _iso(epoch):
-    return dt.datetime.fromtimestamp(epoch, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if epoch else None
+    return (
+        dt.datetime.fromtimestamp(epoch, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if epoch
+        else None
+    )
 
 
 def _url(value):
@@ -236,7 +240,12 @@ def _provider_lanes(provider, taken, errors):
         if not isinstance(key, str) or not LANE_KEY.match(key):
             errors.append({"source": "lanes", "error": "a lane with no usable key was left out"})
         elif key in taken:
-            errors.append({"source": key, "error": "the lane key is already taken, the provider lane was left out"})
+            errors.append(
+                {
+                    "source": key,
+                    "error": "the lane key is already taken, the provider lane was left out",
+                }
+            )
         elif len(taken) < MAX_LANES:
             taken.add(key)
             out.append((key, _clip(lane.get("label"), 60) or key))
@@ -248,7 +257,11 @@ def _fresh(items, now):
     out = []
     for i in items:
         since = _when(i["since"])
-        if i["state"] == "finished" and since is not None and (now - since) / 3600.0 > FINISHED_HOURS:
+        if (
+            i["state"] == "finished"
+            and since is not None
+            and (now - since) / 3600.0 > FINISHED_HOURS
+        ):
             continue
         out.append(i)
     return out
@@ -266,7 +279,9 @@ def build(provider, now=None):
             rows, why = _bounded(_CORE_READERS[key])
         else:
             fn = op.method(provider, "lane_items")
-            rows, why = _bounded(fn, key, now) if fn else (None, "the provider has no lane_items method")
+            rows, why = (
+                _bounded(fn, key, now) if fn else (None, "the provider has no lane_items method")
+            )
         if why:
             errors.append({"source": key, "error": why})
             continue
@@ -279,20 +294,32 @@ def build(provider, now=None):
                 seen.add((key, row["id"]))
                 items.append(row)
         if dropped:
-            errors.append({"source": key, "error": f"{dropped} item(s) were left out (no id or title, or an unknown state)"})
+            errors.append(
+                {
+                    "source": key,
+                    "error": f"{dropped} item(s) were left out (no id or title, or an unknown state)",
+                }
+            )
     items = _fresh(items, now)
     order = {s: n for n, s in enumerate(STATES)}
     items.sort(key=lambda i: i["since"] or "", reverse=True)
     items.sort(key=lambda i: order[i["state"]])
     counts = {s: sum(1 for i in items if i["state"] == s) for s in STATES}
-    lane_counts = {k: {s: sum(1 for i in items if i["lane"] == k and i["state"] == s) for s in STATES} for k, _ in lanes}
+    lane_counts = {
+        k: {s: sum(1 for i in items if i["lane"] == k and i["state"] == s) for s in STATES}
+        for k, _ in lanes
+    }
     return {
         "fetched_utc": _iso(now),
         "states": [{"key": s, "label": STATE_LABELS[s]} for s in STATES],
         "lanes": [{"key": k, "label": label} for k, label in lanes],
         "counts": counts,
         "lane_counts": lane_counts,
-        "badge": {"needs_you": counts["needs_you"], "stuck": counts["stuck"], "running": counts["running"]},
+        "badge": {
+            "needs_you": counts["needs_you"],
+            "stuck": counts["stuck"],
+            "running": counts["running"],
+        },
         "items": items[:MAX_ITEMS],
         "truncated": max(0, len(items) - MAX_ITEMS),
         "errors": errors,
