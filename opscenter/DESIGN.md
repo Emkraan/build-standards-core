@@ -1542,7 +1542,7 @@ the app shows; the consumer supplies one command, `OPSCENTER_RUNTIME_CMD` (a JSO
   started, log, surface, session_id, has_context, error, ticket, last_active, live`). `live` is launching or running, not archived, active
   within 72 hours. A start for an fp with a live session returns it.
 - Routes: `GET /api/tackle`, `POST /api/tackle {fp, context, mode}`, `POST /api/tackle/resolve`, `POST /api/jira/tackle {key, context}`,
-  `POST /api/pr/discuss {repo, pr, context}` (a discussion of the pull request by repository and number). Differences from the running code:
+  `POST /api/pr/discuss {repo, pr, context}` (a discussion of the pull request by repository and number). An optional `sessions` verb lists open chats (see the section The runtime `sessions` verb). Differences from the running code:
   it launched one agent's desktop chat and matched sessions by prompt in that agent's database; that is the consumer's command now.
 
 ### 12.24 The core consumption panel

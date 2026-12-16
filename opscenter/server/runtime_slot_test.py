@@ -27,6 +27,17 @@ FAKE = textwrap.dedent(
         if os.environ.get("FAKE_NOPROMPT"):
             sys.exit(2)
         print("{}")
+    elif verb == "sessions":
+        if os.environ.get("FAKE_BADSESSIONS"):
+            print(json.dumps({"sessions": ["x", {"title": "no id"}, {"id": "ok", "title": "T" * 300}]}))
+            sys.exit(0)
+        rows = [
+            {"id": "chat-1", "title": "Alpha chat", "source": "desktop", "last_active": "2026-12-01T10:00:00Z"},
+            {"id": "chat-2", "title": "Beta chat", "source": "cli", "last_active": "2026-12-01T09:00:00Z"},
+        ]
+        q = arg.get("q", "").lower()
+        rows = [r for r in rows if q in r["title"].lower() and arg.get("id") in (None, r["id"])]
+        print(json.dumps({"sessions": rows[: arg["limit"]]}))
     elif verb == "status":
         if os.environ.get("FAKE_NOSTATUS"):
             sys.exit(1)
@@ -164,6 +175,72 @@ class Slot(unittest.TestCase):
     def test_the_command_may_be_a_shell_split_string(self):
         os.environ["OPSCENTER_RUNTIME_CMD"] = f"{sys.executable} {self.d / 'fake.py'}"
         self.assertEqual(self.rt.post_tackle({"fp": "ac_1"})["state"], "running")
+
+
+class Chats(Slot):
+    """The optional `sessions` verb (see DESIGN.md): null state first, then on against the fake command."""
+
+    def configure_verb(self):
+        self.configure()
+        os.environ["OPSCENTER_RUNTIME_VERBS"] = "sessions"
+
+    def setUp(self):
+        super().setUp()
+        os.environ.pop("OPSCENTER_RUNTIME_VERBS", None)
+        os.environ.pop("FAKE_BADSESSIONS", None)
+
+    def test_off_by_default_no_verb_no_flag_no_call(self):
+        self.configure()
+        self.assertFalse(self.rt.has_verb("sessions"))
+        self.assertEqual(self.rt.get()["runtime"], {"configured": True})
+        with self.assertRaises(self.rt.NoRuntime):
+            self.rt.chats()
+        self.assertEqual(self.calls(), [])
+
+    def test_a_declared_verb_without_a_command_is_still_off(self):
+        os.environ["OPSCENTER_RUNTIME_VERBS"] = "sessions"
+        self.assertFalse(self.rt.has_verb("sessions"))
+        with self.assertRaises(self.rt.NoRuntime) as cm:
+            self.rt.chats()
+        self.assertEqual(str(cm.exception), "no runtime configured")
+
+    def test_on_lists_filters_and_flags_the_runtime(self):
+        self.configure_verb()
+        self.assertEqual(self.rt.get()["runtime"], {"configured": True, "sessions": True})
+        self.assertEqual([c["id"] for c in self.rt.chats()["sessions"]], ["chat-1", "chat-2"])
+        self.assertEqual([c["id"] for c in self.rt.chats("beta")["sessions"]], ["chat-2"])
+        self.assertEqual(len(self.rt.chats(limit=1)["sessions"]), 1)
+        verb, arg = self.calls()[-1]
+        self.assertEqual((verb, arg["limit"]), ("sessions", 1))
+
+    def test_a_reply_off_contract_is_dropped_and_fields_are_capped(self):
+        self.configure_verb()
+        os.environ["FAKE_BADSESSIONS"] = "1"
+        rows = self.rt.chats()["sessions"]
+        self.assertEqual([r["id"] for r in rows], ["ok"])
+        self.assertEqual(len(rows[0]["title"]), 140)
+
+    def test_a_start_into_a_chat_sends_target_session_only_when_the_runtime_lists_it(self):
+        self.configure_verb()
+        out = self.rt.start("ac_1", title="T", target_session="chat-2")
+        self.assertEqual(out["state"], "running")
+        start = [a for v, a in self.calls() if v == "start"][0]
+        self.assertEqual(start["target_session"], "chat-2")
+        with self.assertRaises(ValueError):
+            self.rt.start("ac_2", title="T", target_session="gone")
+        self.assertEqual(len([1 for v, _ in self.calls() if v == "start"]), 1)
+
+    def test_a_plain_start_carries_no_target_session(self):
+        self.configure_verb()
+        self.rt.start("ac_1", title="T")
+        start = [a for v, a in self.calls() if v == "start"][0]
+        self.assertNotIn("target_session", start)
+
+    def test_a_target_chat_with_the_verb_off_answers_501(self):
+        self.configure()
+        with self.assertRaises(self.rt.NoRuntime):
+            self.rt.start("ac_1", title="T", target_session="chat-1")
+        self.assertEqual(self.calls(), [])
 
 
 class Loop(Slot):
