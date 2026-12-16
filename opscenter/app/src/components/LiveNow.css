@@ -1,0 +1,31 @@
+/* The work feed of the Live tab. Spacing and colour come from tokens only. */
+.now-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.now-blurb {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.now-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.now-row-age {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.now-row-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+.now-link {
+  color: var(--accent);
+}
