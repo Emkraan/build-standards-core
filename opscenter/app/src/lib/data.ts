@@ -6,6 +6,8 @@ import type { ExtensionManifest, ExtensionRows, ExtensionsState } from './extens
 import type { PlatformArea } from './platformAreas'
 import { apiTopic, dataTopic, declare, onStatus, stretchedMs, subscribe } from './live'
 import { PEOPLE_OFF_BOARD } from './peopleSlot'
+import type { RuntimeCaps } from './runtimeCaps'
+import { RUNTIME_OFF, runtimeCaps } from './runtimeCaps'
 import { TRACKER_OFF } from './trackerSlot'
 
 const BASE = import.meta.env.BASE_URL || './'
@@ -2869,8 +2871,23 @@ async function planPost<T>(path: string, body: Record<string, unknown>): Promise
   return (await res.json()) as T
 }
 // Follow up: start a runtime session that moves one tracker forward. 501 with the reason when no runtime is configured.
-export const postPlanFollowUp = (slug: string, context = '') =>
-  planPost<TackleSession & { fp: string }>('api/plans/follow-up', { slug, context })
+export const postPlanFollowUp = (slug: string, context = '', sessionId = '') =>
+  planPost<TackleSession & { fp: string }>('api/plans/follow-up', { slug, context, session_id: sessionId || undefined })
+// The optional runtime `sessions` verb (DESIGN.md, The runtime sessions verb): an open chat a Follow up can go into.
+export interface RuntimeChat {
+  id: string
+  title: string
+  source: string
+  last_active: string
+}
+export const fetchRuntimeChats = (q = '') =>
+  fetchApi<{ sessions: RuntimeChat[] }>(`api/runtime/sessions?q=${encodeURIComponent(q)}`).then((r) => r.sessions)
+// What the runtime can do (lib/runtimeCaps.ts): `sessions` is true only when the runtime declared the verb.
+export const fetchRuntimeCaps = async (): Promise<RuntimeCaps> => {
+  const res = await fetch(`${BASE}api/tackle`)
+  return res.ok ? runtimeCaps(await res.json().catch(() => null)) : RUNTIME_OFF
+}
+export const useRuntimeCaps = createLiveStore(() => fetchRuntimeCaps(), 60_000)
 export const postPlanArchive = (path: string, version: string, onConflict?: PlanChoice) =>
   planPost<PlanMove>('api/plans/archive', { path, version, on_conflict: onConflict })
 export const postPlanDelete = (path: string, version: string) =>

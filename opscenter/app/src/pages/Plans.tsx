@@ -20,6 +20,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useCopyDialog } from '../components/CopyDialog'
 import { HubHeader } from '../components/HubHeader'
 import { Markdown } from '../components/Markdown'
+import { FollowUpModal } from '../components/PlanFollowUp'
 import { LoadError } from '../components/StateBlocks'
 import type {
   PlanChoice,
@@ -47,8 +48,10 @@ import {
   postPlanRestore,
   postPlanUndelete,
   usePlans,
+  useRuntimeCaps,
   useTackleSessions,
 } from '../lib/data'
+import { pickerOn } from '../lib/runtimeCaps'
 import { stamp } from '../lib/time'
 import './Plans.css'
 
@@ -974,7 +977,14 @@ export default function Plans() {
     reload()
   }
   const { data: sessions, reload: reloadSessions } = useTackleSessions()
+  // The picker shows only when the runtime declared the optional `sessions` verb. Otherwise the button starts a new session at once.
+  const { data: caps } = useRuntimeCaps()
+  const [picking, setPicking] = useState<PlanProject | null>(null)
   const followUp = async (p: PlanProject) => {
+    if (pickerOn(caps)) {
+      setPicking(p)
+      return
+    }
     setBusy(`follow-${p.slug}`)
     try {
       await postPlanFollowUp(p.slug)
@@ -1239,6 +1249,7 @@ export default function Plans() {
         onClose={() => setClash(null)}
         onChoose={(ch) => clash?.run(ch) ?? Promise.resolve()}
       />
+      {picking && <FollowUpModal key={picking.slug} p={picking} onClose={() => setPicking(null)} />}
       {dialog}
     </div>
   )
