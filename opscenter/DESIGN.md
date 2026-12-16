@@ -1542,7 +1542,7 @@ the app shows; the consumer supplies one command, `OPSCENTER_RUNTIME_CMD` (a JSO
   started, log, surface, session_id, has_context, error, ticket, last_active, live`). `live` is launching or running, not archived, active
   within 72 hours. A start for an fp with a live session returns it.
 - Routes: `GET /api/tackle`, `POST /api/tackle {fp, context, mode}`, `POST /api/tackle/resolve`, `POST /api/jira/tackle {key, context}`,
-  `POST /api/pr/discuss {repo, pr, context}` (a discussion of the pull request by repository and number). Differences from the running code:
+  `POST /api/pr/discuss {repo, pr, context}` (a discussion of the pull request by repository and number). An optional `sessions` verb lists open chats (12.136). Differences from the running code:
   it launched one agent's desktop chat and matched sessions by prompt in that agent's database; that is the consumer's command now.
 
 ### 12.24 The core consumption panel
@@ -3021,3 +3021,13 @@ The page for the worktree cleanup slot of 12.116. It is an item of Host and acce
 ### 12.135 Optional slots are one file each
 
 An optional module is a slot, and a slot is one file on each side. On the server it is `server/slots/<name>.py`, a `Slot(...)` descriptor naming the settings that turn it on, the module to import and the provider setting; `optional.py` lists that folder, imports only the modules of the slots that are on, and returns their names in name order. In the app it is `src/pages/operations/slots/<name>.tsx`, a descriptor with the tab (section, key, label), a hook that says whether the server answers, and the page body; `Operations.tsx` finds the files and `sections.ts` receives only the items that are on. No file names every slot, so a pull request that adds a slot edits no line another slot's pull request edits (the fleet rule "Shared append-only files"). `tools/settings_inventory.py` reads the settings named in a `Slot(...)` call, so `SETTINGS.md` keeps listing them.
+
+### 12.136 The runtime `sessions` verb (the Follow up session picker, server half)
+
+The runtime command (12.23) gains one optional verb, `sessions`, so a Follow up can go into a chat that is already open instead of a new one. The core never reads a runtime database. The verb is how a consumer shows the chats it has.
+
+- **Null state.** A consumer declares the verb in `OPSCENTER_RUNTIME_VERBS` (comma separated, default none, only `sessions` is known). Without a command or without the declaration `GET /api/runtime/sessions` is not registered (404), `GET /api/tackle` answers `runtime: {configured}` with no `sessions` flag, and a start that names a `target_session` answers 501 before anything runs. The app shows no picker.
+- **On state.** `<cmd> sessions '{q, limit, id?}'` answers `{sessions: [{id, title, source, last_active}]}`, newest first. The core keeps only rows that carry a string id, caps each field (title 140), caps the list at 40 and drops every other key. `GET /api/runtime/sessions?q=&limit=` serves it read only. A runtime that fails or answers badly gives 501 `the runtime could not list sessions`.
+- **Follow up into a chat.** `POST /api/plans/follow-up {slug, context?, session_id?}` accepts `session_id`. The core asks the verb whether that id is a listed chat (`id` in the payload) and answers 400 `that chat is not open any more` when it is not, so a stale pick never reaches the runtime. A listed chat is passed to `start` as `target_session` and the command sends the brief there. A start without a pick sends no `target_session`.
+- **Not changed.** The prompt, the store, the live session reuse and the other verbs. The picker UI is the next change.
+

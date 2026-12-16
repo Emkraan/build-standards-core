@@ -30,6 +30,9 @@ import time
 import stores
 
 TIMEOUT_S = 60
+CHAT_MAX = 40
+CHAT_FIELD_MAX = 140
+OPTIONAL_VERBS = ("sessions",)
 LIVE_WINDOW_S = 72 * 3600
 NO_RUNTIME = "no runtime configured"
 
@@ -56,6 +59,18 @@ def hold_s():
         return max(1.0, float(os.environ.get("OPSCENTER_LAUNCH_HOLD_S") or 90))
     except ValueError:
         return 90.0
+
+
+def verbs():
+    """The optional verbs the runtime command declares in OPSCENTER_RUNTIME_VERBS (comma separated, default none)."""
+    if command() is None:
+        return set()
+    raw = os.environ.get("OPSCENTER_RUNTIME_VERBS") or ""
+    return {v for v in (x.strip().lower() for x in raw.split(",")) if v in OPTIONAL_VERBS}
+
+
+def has_verb(name):
+    return name in verbs()
 
 
 def _hash(token):
@@ -160,9 +175,53 @@ def sessions():
             if changed:
                 _save(store)
     runtime = {"configured": cmd is not None}
+    if has_verb("sessions"):
+        runtime["sessions"] = True
     if cmd is None:
         runtime["state"] = NO_RUNTIME
     return {"sessions": {fp: _public(r) for fp, r in store.items()}, "runtime": runtime}
+
+
+def chats(q="", limit=25, ident=None):
+    """The chats a follow up can be sent into, from the runtime's `sessions` verb. {sessions: [{id, title, source, last_active}]}.
+    A runtime that did not declare the verb answers 501. A reply that is not the contract is dropped, never passed on."""
+    if command() is None:
+        raise NoRuntime(NO_RUNTIME)
+    if not has_verb("sessions"):
+        raise NoRuntime("the runtime does not list sessions")
+    try:
+        limit = max(1, min(int(limit), CHAT_MAX))
+    except (TypeError, ValueError):
+        limit = 25
+    payload = {"q": str(q or "")[:80], "limit": limit}
+    if ident is not None:
+        payload["id"] = str(ident)[:200]
+    try:
+        out = _run(command(), "sessions", payload)
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as exc:
+        raise NoRuntime(f"the runtime could not list sessions: {str(exc)[:200]}") from None
+    rows = []
+    for r in out.get("sessions") if isinstance(out.get("sessions"), list) else []:
+        if not isinstance(r, dict) or not isinstance(r.get("id"), str) or not r["id"]:
+            continue
+        rows.append(
+            {
+                "id": r["id"][:200],
+                "title": str(r.get("title") or "")[:CHAT_FIELD_MAX],
+                "source": str(r.get("source") or "")[:30],
+                "last_active": str(r.get("last_active") or "")[:30],
+            }
+        )
+    if ident is not None:
+        rows = [r for r in rows if r["id"] == str(ident)]
+    return {"sessions": rows[:limit]}
+
+
+def chat_open(ident):
+    """True when the runtime lists that chat as one a follow up can go into."""
+    if not ident or not isinstance(ident, str) or len(ident) > 200:
+        return False
+    return bool(chats(ident=ident)["sessions"])
 
 
 def _prompt(kind, fp, title, item, context, claim=""):
@@ -182,8 +241,9 @@ def _prompt(kind, fp, title, item, context, claim=""):
     return "\n".join(lines)
 
 
-def start(fp, kind="item", title="", item=None, context="", mode=None):
-    """Start (or return the live) session for fp. Raises NoRuntime when no command is configured."""
+def start(fp, kind="item", title="", item=None, context="", mode=None, target_session=None):
+    """Start (or return the live) session for fp. Raises NoRuntime when no command is configured. `target_session` sends the brief
+    into that open chat instead of a new one: it must be a chat the `sessions` verb lists, else ValueError."""
     cmd = command()
     if cmd is None:
         raise NoRuntime(NO_RUNTIME)
@@ -191,6 +251,8 @@ def start(fp, kind="item", title="", item=None, context="", mode=None):
     if not fp:
         raise ValueError("fp is required")
     title = title or (item or {}).get("title") or fp
+    if target_session is not None and not chat_open(target_session):
+        raise ValueError("that chat is not open any more, pick another or start a new one")
     # One launch at a time. A second start waits up to the hold time for the one in flight, then gives up with Busy and starts nothing.
     if not _lock.acquire(timeout=hold_s()):
         raise Busy("another launch is still starting, try again shortly")
@@ -212,19 +274,18 @@ def start(fp, kind="item", title="", item=None, context="", mode=None):
             "has_context": bool(context),
             "claim_hash": _hash(claim),
         }
+        sent = {
+            "fp": fp,
+            "kind": kind,
+            "title": title,
+            "prompt": _prompt(kind, fp, title, item, context, claim),
+            "context": context,
+            "mode": mode,
+        }
+        if target_session is not None:
+            sent["target_session"] = target_session
         try:
-            out = _run(
-                cmd,
-                "start",
-                {
-                    "fp": fp,
-                    "kind": kind,
-                    "title": title,
-                    "prompt": _prompt(kind, fp, title, item, context, claim),
-                    "context": context,
-                    "mode": mode,
-                },
-            )
+            out = _run(cmd, "start", sent)
             rec.update(
                 session=str(out.get("session_id") or ""),
                 session_id=str(out.get("session_id") or ""),
@@ -407,6 +468,10 @@ def post_report(payload):
         payload.get("owner") is True,
         payload.get("pct"),
     )
+
+
+def get_chats(q="", limit=25):
+    return chats(q, limit)
 
 
 def post_prompt(payload):

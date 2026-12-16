@@ -609,6 +609,11 @@ class Routes(unittest.TestCase):
             s, body = self.js("POST", path, payload)
             self.assertEqual((s, body["error"]), (501, "no runtime configured"), path)
 
+    def test_the_sessions_route_is_absent_without_the_verb(self):
+        os.environ["OPSCENTER_RUNTIME_CMD"] = json.dumps([sys.executable, "-c", "print('{}')"])
+        self.assertEqual(self.js("GET", "/api/runtime/sessions")[0], 404)
+        self.assertNotIn("runtime_slot.get_chats", {r.name for r in self.registry.routes})
+
     def test_the_documentation_coverage_page_answers_empty_without_files(self):
         s, body = self.js("GET", "/api/doc-coverage")
         self.assertEqual((s, body["things"], body["open_count"]), (200, [], 0))
@@ -761,6 +766,52 @@ class RoutesWithDataFiles(unittest.TestCase):
             "POST", "/api/jira/needs-me/decide", {"key": "A-1", "decision": "close"}
         )
         self.assertEqual(s, 404)
+
+class RoutesWithChats(unittest.TestCase):
+    """The runtime declares the optional `sessions` verb: the picker route exists and a follow up can target a chat."""
+
+    def setUp(self):
+        self.fake = Path(tempfile.mkdtemp(prefix="chats-fake-")) / "rt.py"
+        self.fake.write_text(
+            "import json, sys\na = json.loads(sys.argv[2])\n"
+            "if sys.argv[1] == 'sessions':\n"
+            "    rows = [{'id': 'chat-1', 'title': 'Alpha', 'source': 'cli', 'last_active': ''}]\n"
+            "    print(json.dumps({'sessions': [r for r in rows if a.get('id') in (None, r['id'])]}))\n"
+            "elif sys.argv[1] == 'start':\n"
+            "    print(json.dumps({'session_id': a.get('target_session') or 's-new'}))\n"
+            "else:\n    print('{}')\n"
+        )
+        self.pre = dict(os.environ)
+        os.environ["OPSCENTER_RUNTIME_CMD"] = json.dumps([sys.executable, str(self.fake)])
+        os.environ["OPSCENTER_RUNTIME_VERBS"] = "sessions"
+        self.inner = Routes("test_modules_that_are_present_answer_with_an_empty_state")
+        self.inner.setUp()
+        os.environ["OPSCENTER_RUNTIME_CMD"] = json.dumps([sys.executable, str(self.fake)])
+        os.environ["OPSCENTER_RUNTIME_VERBS"] = "sessions"
+
+    def tearDown(self):
+        self.inner.tearDown()
+        os.environ.clear()
+        os.environ.update(self.pre)
+        shutil.rmtree(self.fake.parent, ignore_errors=True)
+
+    def test_the_route_lists_chats_and_a_follow_up_goes_into_the_picked_one(self):
+        js = self.inner.js
+        s, body = js("GET", "/api/runtime/sessions?q=alp")
+        self.assertEqual((s, [c["id"] for c in body["sessions"]]), (200, ["chat-1"]))
+        self.assertTrue(js("GET", "/api/tackle")[1]["runtime"]["sessions"])
+        root = Path(str(sys.modules["plans"].PLANS))
+        (root / "projects/pickerplan").mkdir(parents=True, exist_ok=True)
+        (root / "projects/pickerplan/tracker.md").write_text(
+            "---\ntitle: Synthetic\ntype: tracker\nstatus: active\nupdated: 2026-10-20\n---\n## Next steps\n- [ ] one\n",
+            encoding="utf-8",
+        )
+        s, body = js("POST", "/api/plans/follow-up", {"slug": "pickerplan", "session_id": "gone"})
+        self.assertEqual(s, 400)
+        self.assertIn("not open any more", body["error"])
+        s, body = js("POST", "/api/plans/follow-up", {"slug": "pickerplan", "session_id": "chat-1"})
+        self.assertEqual((s, body["session_id"]), (200, "chat-1"))
+
 
 
 if __name__ == "__main__":
