@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-16 (v2.181.0, runtime: the command can list open chats and a Follow up can go into one)
+
+- Changed: `POST /api/plans/follow-up` accepts `session_id` and sends the brief into a chat the runtime lists. A chat it does not list answers 400.
+- Added: the optional `sessions` verb of the runtime command, declared in `OPSCENTER_RUNTIME_VERBS`, and `GET /api/runtime/sessions` (registered only when declared). Tests cover the null state and the on state.
+- Adoption risk: low. Without the setting nothing registers and nothing is sent, so a consumer sees no change.
+## 2026-12-16 (v2.180.0, opscenter: an optional change gate switch and waiver module)
+
+- Added: `server/modules/change_gate.py` and its slot `server/slots/change_gate.py`. A consumer that sets `OPSCENTER_CHANGE_GATE_PROVIDER` gets `GET /api/change-gate`, `GET /api/change-gate/waivers`, `POST /api/change-gate/bypass` and `POST /api/change-gate/waiver`: a switch for the gate's exemption of the owner's own pull requests, and a per head waiver that says one pull request needs no change. The code host is the provider, so the core names no host, repository or variable.
+- Added: the writer rules on both writes: `confirm: true`, `dry_run` runs every guard and writes nothing, the result is read back (a change that did not take is a 502), a failed read before a write refuses it, and every change is logged to `change-gate-log.jsonl`.
+- Added: tests for both states in `server/modules/change_gate_test.py`. With no provider no route is registered and no file is created. With a fixture host the tests cover the switch, the case oddity, a failed read, the waiver guards, the 140 character cut, revoke, who counts as active, a host that does not echo the status, a missing provider method and a failed log write.
+- Added: the setting `OPSCENTER_CHANGE_GATE_PROVIDER` and a design section.
+- Adoption risk: low. Off by default and nothing else changes. A consumer opts in with a provider that supplies the code host methods.
 ## 2026-12-16 (v2.179.0, opscenter: the freeze bypass has an optional route layer)
 
 - Added: `server/modules/freeze_bypass_routes.py` and its slot `server/slots/freeze_bypass.py`. A consumer that sets `OPSCENTER_FREEZE_BYPASS_PROVIDER` gets `GET /api/freeze-bypass`, `POST /api/freeze-bypass/pr` and `POST /api/freeze-bypass/all` over the existing human freeze bypass engine. Every write needs `confirm: true`, `dry_run: true` writes nothing, the change is read back from the store and a switch that did not take answers 502.
