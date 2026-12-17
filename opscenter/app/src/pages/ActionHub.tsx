@@ -7,8 +7,9 @@ import { lazy, Suspense } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
 import { HubHeader } from '../components/HubHeader'
 import { useActionCounts } from '../lib/counts'
-import { useActiveBuilds, useDrafts, useTackleSessions } from '../lib/data'
+import { useActiveBuilds, useDrafts, useNowFeed, useTackleSessions } from '../lib/data'
 import { liveCount } from '../lib/liveWork'
+import { nowCount } from '../lib/nowFeed'
 import ActionCenter from './ActionCenter'
 import ActionRouting from './ActionRouting'
 import Alerts from './Alerts'
@@ -17,6 +18,7 @@ import './Action.css'
 
 // The Live tab loads after first paint so the Now tab keeps its first load budget.
 const LiveWork = lazy(() => import('../components/LiveWork'))
+const LiveNow = lazy(() => import('../components/LiveNow'))
 const Drafts = lazy(() => import('../components/Drafts'))
 
 // `fixedTab` is for a route with no :tab segment of its own (/action/drafts); every other tab comes from /action/:tab.
@@ -26,7 +28,11 @@ export default function ActionHub({ fixedTab }: { fixedTab?: string }) {
   const c = useActionCounts()
   const { data: sessions } = useTackleSessions()
   const { data: builds } = useActiveBuilds()
-  const live = liveCount(sessions, builds)
+  // The work feed is a provider slot: with none (a 404 on /api/now) the tab is what it was, sessions and builds only.
+  const { data: nowFeed } = useNowFeed()
+  const feedOn = !!nowFeed?.configured
+  const acting = liveCount(sessions, builds)
+  const live = acting + nowCount(nowFeed)
   // The Drafts tab exists only when the server has a drafts provider (a 404 on /api/drafts hides it).
   const { data: drafts } = useDrafts()
   const draftsOn = !!drafts?.configured
@@ -49,7 +55,8 @@ export default function ActionHub({ fixedTab }: { fixedTab?: string }) {
       <div className="hub-body">
         {tab === 'live' ? (
           <Suspense fallback={null}>
-            <LiveWork />
+            {feedOn && <LiveNow />}
+            {(!feedOn || acting > 0) && <LiveWork />}
           </Suspense>
         ) : tab === 'drafts' && draftsOn ? (
           <Suspense fallback={null}>

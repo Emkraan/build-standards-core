@@ -87,6 +87,7 @@ class Off(Base):
                         "/api/reports",
                         "/api/log-sink",
                         "/api/active-builds",
+                        "/api/now",
                         "/api/disk",
                     )
                 )
@@ -95,6 +96,7 @@ class Off(Base):
         self.assertEqual(self.js("GET", "/api/log-streams")[0], 404)
         self.assertEqual(self.js("GET", "/api/dashboards")[0], 404)
         self.assertEqual(self.js("GET", "/api/active-builds")[0], 404)
+        self.assertEqual(self.js("GET", "/api/now")[0], 404)
         self.assertEqual(self.js("GET", "/api/disk")[0], 404)
         self.assertFalse((self.state / "disk-cleanup.json").exists())
         self.assertFalse((self.d / "intake.db").exists() or (self.d / "reports.db").exists())
@@ -123,7 +125,7 @@ class Off(Base):
     def test_nothing_is_imported_either(self):
         code = (
             f"import sys; sys.path.insert(0, {str(HERE)!r}); import routes; routes.build(); "
-            "print([m for m in ('log_intake', 'reports', 'active_builds', 'disk_cleanup', 'worktree_cleanup') if m in sys.modules])"
+            "print([m for m in ('log_intake', 'reports', 'active_builds', 'disk_cleanup', 'worktree_cleanup', 'now_feed') if m in sys.modules])"
         )
         env = {k: v for k, v in os.environ.items() if not k.startswith("OPSCENTER_")}
         out = subprocess.run(
@@ -786,6 +788,79 @@ class BuildsNoStop(BuildsBase):
         self.assertEqual(self.post("/api/active-builds/stop", {"id": "a"}, ADMIN)[0], 404)
         rows = self.js("GET", "/api/active-builds", None, READER)[2]["builds"]
         self.assertFalse(any(b["stoppable"] for b in rows))
+
+
+NOW_PROVIDER = textwrap.dedent(
+    """
+    class P:
+        def authorize(self, headers, action, key=None):
+            who = headers.get("X-User")
+            if who == "admin":
+                return "admin"
+            if who == "reader" and action == "now.read":
+                return "reader"
+            return None
+
+        def lanes(self):
+            return [{"key": "build", "label": "Builds"}]
+
+        def lane_items(self, key, now):
+            return [
+                {"id": "a", "title": "Fix the importer", "state": "running", "since": now - 600, "links": [{"label": "Run", "url": "https://example.test/r/1"}]},
+                {"id": "b", "title": "Docs pass", "state": "needs_you", "since": now - 60, "next": "Review it", "app": "/reviews"},
+            ]
+    """
+)
+
+
+class NowFeed(Served):
+    """The Live feed is opt in by its provider, read only, closed until the provider authorises it, and reads the core lanes only when kept."""
+
+    def make_registry(self):
+        os.environ.pop("OPSCENTER_NOW_PROVIDER", None)
+        os.environ["OPSCENTER_NOW_LANES"] = "none"
+        self.state = self.d / "state"
+        os.environ["OPSCENTER_STATE_DIR"] = str(self.state)
+        pf = self.d / "now_provider.py"
+        pf.write_text(NOW_PROVIDER)
+        os.environ["OPSCENTER_NOW_PROVIDER"] = f"{pf}:P"
+        import routes  # noqa: I001
+        import optional_provider
+        import swr
+
+        optional_provider._cache.clear()
+        swr.invalidate("now:feed")
+        return routes.build()
+
+    def tearDown(self):
+        os.environ.pop("OPSCENTER_NOW_PROVIDER", None)
+        os.environ.pop("OPSCENTER_NOW_LANES", None)
+        super().tearDown()
+
+    def test_only_the_one_read_route_is_added(self):
+        self.assertIn(("GET", "/api/now"), self.registry.paths())
+        self.assertEqual(
+            [p for _, p in self.registry.paths() if p.startswith("/api/now")], ["/api/now"]
+        )
+
+    def test_closed_until_the_provider_authorises_and_a_write_is_405(self):
+        self.assertEqual(self.js("GET", "/api/now")[0], 403)
+        self.assertEqual(self.js("GET", "/api/now", None, {"X-User": "stranger"})[0], 403)
+        self.assertEqual(self.call("POST", "/api/now", {}, ADMIN)[0], 405)
+
+    def test_a_reader_gets_the_items_the_states_and_the_badge(self):
+        status, _, body = self.js("GET", "/api/now", None, READER)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["counts"]["needs_you"], 1)
+        self.assertEqual(body["counts"]["running"], 1)
+        self.assertEqual([i["id"] for i in body["items"]], ["b", "a"])
+        self.assertEqual(body["items"][0]["app"], "/reviews")
+        self.assertEqual(body["lanes"], [{"key": "build", "label": "Builds"}])
+        self.assertEqual(body["errors"], [])
+
+    def test_it_creates_no_file(self):
+        self.js("GET", "/api/now", None, READER)
+        self.assertFalse(self.state.exists() and any(self.state.iterdir()))
 
 
 class ExtensionsBase(Base):

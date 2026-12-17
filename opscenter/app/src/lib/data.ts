@@ -2,6 +2,7 @@
 // bundled under public/data by bundle_data.py. This hook fetches once and caches.
 import { useEffect, useRef, useState } from 'react'
 import type { ActiveBuildsFeed, ActiveBuildsState, StopAnswer } from './activeBuilds'
+import type { NowFeed, NowFeedState } from './nowFeed'
 import type { ExtensionManifest, ExtensionRows, ExtensionsState } from './extensions'
 import type { PlatformArea } from './platformAreas'
 import { apiTopic, dataTopic, declare, onStatus, stretchedMs, subscribe } from './live'
@@ -1030,6 +1031,14 @@ export const useActiveBuilds = createLiveStore<ActiveBuildsState>(async () => {
   if (!res.ok) throw new Error(`api/active-builds -> ${res.status}`)
   return { configured: true, ...((await res.json()) as ActiveBuildsFeed) }
 }, 30_000)
+// GET /api/now exists only when the consumer configured a work feed provider (server/modules/now_feed.py), so a 404 means there is none and the
+// Live tab draws no feed. It is read only. The server holds a ten second cache, so polling faster than that only repeats an answer.
+export const useNowFeed = createLiveStore<NowFeedState>(async () => {
+  const res = await fetch(`${BASE}api/now`, { cache: 'no-cache' })
+  if (res.status === 404) return { configured: false }
+  if (!res.ok) throw new Error(`api/now -> ${res.status}`)
+  return { configured: true, ...((await res.json()) as NowFeed) }
+}, 15_000)
 // POST /api/active-builds/stop exists only when the builds provider can stop. The first call is a dry run that returns the plan and its
 // approval, the second carries the typed title and that approval. A failure throws the server's sentence.
 export const postActiveBuildStop = (body: Record<string, unknown>) => docPost<StopAnswer>('api/active-builds/stop', body)
