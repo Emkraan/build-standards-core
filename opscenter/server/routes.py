@@ -119,7 +119,15 @@ def _plan_follow_up(mod):
         p = req.payload()
         item = mod.follow_up_item(str(p.get("slug") or ""))
         fp = item["refs"][0]
-        return dict(rt.start(fp, "item", item["title"], item, str(p.get("context") or "")), fp=fp)
+        target = p.get("session_id")
+        if target is not None and not isinstance(target, str):
+            raise ValueError("session_id must be a chat id")
+        return dict(
+            rt.start(
+                fp, "item", item["title"], item, str(p.get("context") or ""), None, target or None
+            ),
+            fp=fp,
+        )
 
     return h
 
@@ -891,6 +899,12 @@ def build(registry=None):
     r.post(
         "/api/tackle/report", lambda q: rt.post_report(q.payload()), name="runtime_slot.post_report"
     )
+    if rt.has_verb("sessions"):  # route absent unless the runtime declares the verb
+        r.get(
+            "/api/runtime/sessions",
+            lambda q: rt.get_chats(q.arg("q"), q.arg("limit") or 25),
+            name="runtime_slot.get_chats",
+        )
     r.post(
         "/api/pr/discuss", lambda q: rt.post_discuss(q.payload()), name="runtime_slot.post_discuss"
     )
