@@ -1,3 +1,0 @@
-### The first load budget moves to 175 KB gzip
-
-The first load budget goes from 160 to 175 KB gzip. Measured on main, first load grew from 153.7 KB (12 December) to 166.2 KB (17 December) with the feature work of those days (the sessions verb, the change gate switch, the stat row and notice tray in the shell), and `opscenter-app` has failed its build step on every pull request since 16 December for that one reason. The entry chunk is 39.6 KB against its own 70 KB budget. The two open pull requests that add the Live feed and the session picker each add about 1.7 KB, so 175 KB leaves room for both. The next step is splitting the shared chunks the shell preloads, not another raise.

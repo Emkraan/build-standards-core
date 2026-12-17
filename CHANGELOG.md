@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-17 (v2.182.0, opscenter: the first load bundle budget moves from 160 to 175 KB gzip)
+
+- Changed: `tools/check-bundle-size.mjs` fails the build above 175 KB gzip of first load (was 160). Main measures 166.2 KB after the December feature work; the entry chunk budget stays at 70 KB.
+- Adoption risk: none. A consumer that sets `BUNDLE_BUDGET_FIRST_LOAD_KB` keeps its own value.
 ## 2026-12-16 (v2.181.0, runtime: the command can list open chats and a Follow up can go into one)
 
 - Changed: `POST /api/plans/follow-up` accepts `session_id` and sends the brief into a chat the runtime lists. A chat it does not list answers 400.
