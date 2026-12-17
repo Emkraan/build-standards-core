@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-16 (v2.183.0, plans: the Follow up button can send the brief into an open chat)
+
+- Changed: when the runtime declares the optional `sessions` verb the Follow up button on a project opens a picker (New session or Existing session with a title search). Without the verb the button starts a session at once, as before.
+- Added: `components/PlanFollowUp.tsx`, `lib/runtimeCaps.ts` and `tests/planFollowUpPicker.test.mjs` (null state and on state).
+- Adoption risk: low. The picker needs the stacked runtime sessions verb change and a runtime that declares it. A consumer that does not sees no change.
 ## 2026-12-17 (v2.182.0, opscenter: the first load bundle budget moves from 160 to 175 KB gzip)
 
 - Changed: `tools/check-bundle-size.mjs` fails the build above 175 KB gzip of first load (was 160). Main measures 166.2 KB after the December feature work; the entry chunk budget stays at 70 KB.
