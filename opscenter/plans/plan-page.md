@@ -45,6 +45,8 @@ Stuck is a thing that needs the owner and is counted: `GET /api/badges` carries 
 
 `POST /api/plans/follow-up` with `{slug}` builds the prompt on the server from the index (never from the browser) and starts one session through the runtime slot, fp `plan-<slug>`, kind `item`. The prompt carries the tracker path, the ticket status, the review flags, what landed after the last write and the open steps, and a fixed neutral rule set: verify each step against live, ask the owner at a decision, never archive or delete, send nothing. A second press returns the live session. `session_id` sends the brief into a chat the runtime lists through its optional `sessions` verb (`OPSCENTER_RUNTIME_VERBS`, the design section The runtime `sessions` verb) and answers 400 for a chat it does not list. With no `OPSCENTER_RUNTIME_CMD` the route answers 501 `no runtime configured`. A consumer that needs its own paths, repositories or voice in the prompt sends them as `context`, or wraps the `start` verb of its runtime command.
 
+The app shows a picker (New session or Existing session) on the Follow up button only when `GET /api/tackle` reports `runtime.sessions`. Without it the button posts at once.
+
 ## What stays out of the core
 
 - No plan screen, route, tab or navigation entry in the core app.
