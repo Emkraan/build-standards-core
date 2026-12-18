@@ -550,6 +550,230 @@ class GroupingPending(Base):
         self.assertTrue(self.ec.grouping_pending()["wake"])
 
 
+class CloseCommand(Base):
+    """eng_curate.py close: the Status line of one entry, the evidence rules, the idempotence and the reminders."""
+
+    NOON = dt.datetime(2026, 12, 17, 17, 0, tzinfo=dt.timezone.utc)
+    WS = """
+## TD-050: Synthetic workstream (NEW 2026-10-30)
+
+- **Severity**: Medium
+- **Members** (each keeps its own text, status reads folded into this entry):
+  - TD-051: Synthetic member one (was open)
+  - TD-052: Synthetic member two (was open)
+  - TD-053: Synthetic member three (was open)
+- **Owner**: Pat Example
+- **Status**: OPEN 2026-10-30 (workstream)
+
+---
+
+## TD-051: Synthetic member one
+
+- **Severity**: Low
+- **Owner**: Pat Example
+- **Status**: folded into TD-050 (Synthetic workstream) 2026-10-30 (grouped by curation, same theme). Earlier: OPEN 2026-10-01
+
+---
+
+## TD-052: Synthetic member two
+
+- **Owner**: Pat Example
+- **Status**: shipped 2026-12-01 in PR 1. Stays open until a build runs. Earlier: folded into TD-050 (Synthetic workstream) 2026-10-30. Earlier: OPEN 2026-10-02
+
+---
+
+## TD-053: Synthetic member three
+
+- **Status**: OPEN 2026-10-05 (listed in the Members of TD-050 only, its status never said folded)
+
+---
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.ec._now = lambda: self.NOON
+        self.eb._now = lambda: self.NOON
+        p = self.dir / "td.md"
+        p.write_text(p.read_text(encoding="utf-8").rstrip("\n") + "\n" + self.WS, encoding="utf-8")
+
+    def text(self, name="td.md"):
+        return (self.dir / name).read_text(encoding="utf-8")
+
+    def test_status_line_is_word_date_evidence_earlier(self):
+        out = self.ec.close("TD-010", "infra PR 9 merged and live.", "fixed")
+        self.assertEqual(out["result"], "closed")
+        self.assertEqual(
+            self.row("TD-010")["status"],
+            "fixed 2026-12-17 infra PR 9 merged and live. Earlier: OPEN 2026-10-20",
+        )
+        self.assertEqual(self.row("TD-010")["bucket"], "done")
+
+    def test_default_word_is_closed_and_every_word_is_read_as_done_or_parked(self):
+        for rid, word, bucket in (
+            ("TD-010", "closed", "done"),
+            ("IMP-200", "shipped", "done"),
+            ("IMP-204", "fixed", "done"),
+        ):
+            self.ec.close(rid, "Checked.", word)
+            self.assertTrue(
+                self.row(rid)["status"].startswith(f"{word} 2026-12-17 Checked. Earlier: "), rid
+            )
+            self.assertEqual(self.row(rid)["bucket"], bucket, rid)
+        self.ec.close("TD-011", "A residual that needs an owner.", "accepted")
+        self.assertEqual(self.row("TD-011")["bucket"], "done")  # the heading says RESOLVED
+        with self.assertRaises(ValueError):
+            self.ec.close("IMP-200", "x", "accepted")
+        with self.assertRaises(ValueError):
+            self.ec.close("TD-010", "x", "wontfix")
+
+    def test_date_is_the_cores_day_stamp(self):
+        late = dt.datetime(2026, 12, 18, 2, 30, tzinfo=dt.timezone.utc)
+        self.ec._now = lambda: late
+        self.ec.close("TD-010", "Checked.")
+        self.assertIn("closed 2026-12-18 ", self.row("TD-010")["status"])
+
+    def test_refuses_semicolon_dashes_and_non_ascii_naming_the_character(self):
+        cases = (
+            ("a; b", "semicolon"),
+            ("a \u2014 b", "em dash"),
+            ("a \u2013 b", "en dash"),
+            ("caf\u00e9", "non-ASCII"),
+            ("it\u2019s", "non-ASCII"),
+        )
+        before = self.text()
+        for ev, name in cases:
+            with self.assertRaises(ValueError) as cm:
+                self.ec.close("TD-010", ev)
+            self.assertIn(name, str(cm.exception))
+        with self.assertRaises(ValueError):
+            self.ec.close("TD-010", "   ")
+        with self.assertRaises(ValueError):
+            self.ec.close(
+                "TD-010", "fine. Earlier: something"
+            )  # undo reads the old status after this marker
+        self.assertEqual(self.text(), before)
+
+    def test_cli_exit_codes_and_character_in_the_message(self):
+        import contextlib
+        import io
+
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(self.ec.main(["close", "TD-010", "--evidence", "a; b"]), 2)
+            self.assertIn("semicolon", err.getvalue())
+            self.assertEqual(self.ec.main(["close", "TD-998", "--evidence", "x"]), 2)
+            self.assertIn("TD-998", err.getvalue())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(
+                self.ec.main(["close", "TD-010", "--evidence", "Done.", "--status", "fixed"]), 0
+            )
+        self.assertIn(
+            "- **Status**: fixed 2026-12-17 Done. Earlier: OPEN 2026-10-20", out.getvalue()
+        )
+
+    def test_unknown_id_is_refused_and_nothing_is_written(self):
+        before = (self.text(), self.text("imp.md"))
+        for key in ("TD-998", "IMP-998", "nonsense"):
+            with self.assertRaises(ValueError) as cm:
+                self.ec.close(key, "Checked.")
+            self.assertIn("no TD or IMP entry", str(cm.exception))
+        self.assertEqual((self.text(), self.text("imp.md")), before)
+
+    def test_second_close_with_the_same_word_and_date_changes_nothing(self):
+        self.ec.close("TD-010", "First.", "fixed")
+        after = self.text()
+        again = self.ec.close("TD-010", "Different evidence.", "fixed")
+        self.assertEqual(again["result"], "already recorded")
+        self.assertEqual(self.text(), after)
+        self.assertNotIn("Different evidence", self.text())
+        self.assertEqual(self.ec.close_lines(again)[0][:17], "already recorded:")
+        # another word on the same day is a real change and keeps the old line after Earlier:
+        self.assertEqual(self.ec.close("TD-010", "Second.", "closed")["result"], "closed")
+        self.assertTrue(
+            self.row("TD-010")["status"].startswith(
+                "closed 2026-12-17 Second. Earlier: fixed 2026-12-17 First."
+            )
+        )
+
+    def test_dry_run_prints_the_line_and_writes_nothing(self):
+        before = (self.text(), self.text("imp.md"))
+        out = self.ec.close("TD-010", "Checked.", dry=True)
+        self.assertEqual(out["result"], "dry run")
+        self.assertEqual((self.text(), self.text("imp.md")), before)
+        lines = self.ec.close_lines(out)
+        self.assertEqual(
+            lines[1], "- **Status**: closed 2026-12-17 Checked. Earlier: OPEN 2026-10-20"
+        )
+
+    def test_only_the_named_entry_changes(self):
+        before = self.text().splitlines()
+        self.ec.close("TD-010", "Checked.")
+        after = self.text().splitlines()
+        self.assertEqual(len(before), len(after))
+        changed = [i for i, (a, b) in enumerate(zip(before, after)) if a != b]
+        self.assertEqual(len(changed), 1)
+        self.assertTrue(after[changed[0]].startswith("- **Status**: closed 2026-12-17 Checked."))
+        self.assertTrue(self.text().endswith("---\n"))
+        self.assertEqual(self.text().count("\n---\n"), before.count("---"))
+
+    def test_improvement_entries_and_the_trailing_newline(self):
+        before = self.text("imp.md")
+        self.ec.close("IMP-205", "infra #510 merged.", "shipped")
+        after = self.text("imp.md")
+        self.assertEqual(after.endswith("\n"), before.endswith("\n"))
+        self.assertIn(
+            "- **Status**: shipped 2026-12-17 infra #510 merged. Earlier: In review, infra #510",
+            after,
+        )
+        self.assertEqual(self.row("IMP-204")["status"], "Investigating 2026-10-29")
+
+    def test_entry_without_a_status_line_gets_one_before_the_separator(self):
+        p = self.dir / "td.md"
+        p.write_text(
+            p.read_text(encoding="utf-8")
+            + "\n## TD-060: No status here\n\n- **Severity**: Low\n\n---\n",
+            encoding="utf-8",
+        )
+        self.ec.close("TD-060", "Checked.")
+        lines = self.text().splitlines()
+        self.assertEqual(lines[-1], "---")
+        self.assertEqual(lines[-3], "- **Status**: closed 2026-12-17 Checked.")
+        self.assertEqual(self.row("TD-060")["status"], "closed 2026-12-17 Checked.")
+
+    def test_workstream_member_prints_a_reminder_naming_the_workstream(self):
+        for rid in (
+            "TD-051",
+            "TD-052",
+            "TD-053",
+        ):  # folded, shipped with the fold in Earlier, listed only in the Members
+            out = self.ec.close(rid, "Checked.")
+            self.assertEqual([w["id"] for w in out["workstreams"]], ["TD-050"], rid)
+            reminder = [x for x in self.ec.close_lines(out) if x.startswith("reminder:")]
+            self.assertEqual(len(reminder), 1)
+            self.assertIn("TD-050", reminder[0])
+        plain = self.ec.close("TD-010", "Checked.")
+        self.assertEqual(plain["workstreams"], [])
+        self.assertFalse([x for x in self.ec.close_lines(plain) if x.startswith("reminder:")])
+        # a repeat still names the workstream
+        self.assertEqual(
+            [w["id"] for w in self.ec.close("TD-051", "Checked.")["workstreams"]], ["TD-050"]
+        )
+
+    def test_closing_clears_a_page_decision_recorded_for_the_entry(self):
+        uid = self.row("TD-010")["uid"]
+        handled = self.dir / "handled.json"
+        handled.write_text(
+            json.dumps({"handled": {uid: {"act": "snooze"}, "other": {"act": "snooze"}}})
+        )
+        self.ec.close("TD-010", "Checked.")
+        self.assertEqual(json.loads(handled.read_text())["handled"], {"other": {"act": "snooze"}})
+        # a dry run leaves it alone
+        handled.write_text(json.dumps({"handled": {self.row("IMP-200")["uid"]: {"act": "snooze"}}}))
+        self.ec.close("IMP-200", "Checked.", dry=True)
+        self.assertEqual(len(json.loads(handled.read_text())["handled"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
 

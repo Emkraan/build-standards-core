@@ -16,6 +16,11 @@ Front door (sessions and crons):
   backlog.py pending [--brief]   open single entries with workstream and sibling match hints, a duplicate pair
                                  shortlist, workstreams over 15 members and a wake verdict. Writes nothing.
   backlog.py mark                records that the grouping session has looked at every current single entry.
+  backlog.py close TD-123 --evidence "..." [--status closed|fixed|shipped|accepted] [--dry-run]
+                                 records a finished entry: Status becomes "<word> <date> <evidence> Earlier: <old status>".
+                                 Evidence is ASCII only with no semicolons or dashes, an unknown id is refused, the same
+                                 word and date twice prints "already recorded", and a workstream member prints a reminder
+                                 naming the workstream. Touches only that entry's Status line.
   backlog.py run [--dry-run]                       the scheduled curation pass.
 
 Scheduled pass (auto actions are logged and undoable from the page, nothing is deleted):
@@ -543,6 +548,109 @@ def workstream(kind, title, why, members, goal="", effort="M overall, each membe
             "group",
         )
     return {"id": eid, "members": [r["id"] for r in rows_m]}
+
+
+# ---------------------------------------------------------------- close
+
+CLOSE_WORDS = ("closed", "fixed", "shipped", "accepted")
+_BAD_CHARS = {";": "semicolon", "\u2014": "em dash", "\u2013": "en dash"}
+
+
+def check_evidence(text):
+    """The evidence text, whitespace collapsed. Refuses what the Status line must never carry, naming the character."""
+    text = re.sub(r"\s+", " ", text or "").strip()
+    if not text:
+        raise ValueError("--evidence is required, say what proves the entry is finished")
+    for i, ch in enumerate(text, 1):
+        if ch in _BAD_CHARS or ord(ch) > 126 or ord(ch) < 32:
+            name = _BAD_CHARS.get(ch) or (
+                "non-ASCII character" if ord(ch) > 126 else "control character"
+            )
+            raise ValueError(
+                f"evidence contains {name} ({ch!r}, U+{ord(ch):04X}) at position {i}. "
+                "Use commas, periods or parentheses and plain ASCII"
+            )
+    if "Earlier:" in text:
+        raise ValueError(
+            "evidence cannot contain 'Earlier:', undo reads the old status after that marker"
+        )
+    return text
+
+
+def workstreams_of(row, rows):
+    """Workstream rows (a Members list) that name this entry, or that its old status folded it into."""
+    ids = set(re.findall(r"folded into ((?:TD|IMP)-\d{3})", row["status"] or ""))
+    listed = re.compile(
+        r"(?m)^\s*-\s+"
+        + re.escape(row["id"])
+        + r"\b|Members:[^\n]*\b"
+        + re.escape(row["id"])
+        + r"\b"
+    )
+    for r in rows:
+        if r["id"] != row["id"] and "Members" in r["body"] and listed.search(r["body"]):
+            ids.add(r["id"])
+    ids.discard(row["id"])
+    found = {}
+    for r in rows:
+        if r["id"] in ids and (r["id"] not in found or found[r["id"]]["bucket"] == "done"):
+            found[r["id"]] = r
+    return [found[i] for i in sorted(found)]
+
+
+def close(key, evidence, word="closed", dry=False):
+    """Record a finished TD or IMP entry. Returns what happened, writes only that entry's Status line."""
+    word = (word or "closed").strip().lower()
+    if word not in CLOSE_WORDS:
+        raise ValueError("--status must be one of " + ", ".join(CLOSE_WORDS))
+    evidence = check_evidence(evidence)
+    rows = eb.all_rows()
+    try:
+        row = eb.resolve_id(key, rows)
+    except KeyError as e:
+        msg = str(e).strip("'\"")
+        raise ValueError(msg if "ambiguous" in msg else f"no TD or IMP entry {msg}") from None
+    if row["kind"] == "IMP" and word == "accepted":
+        raise ValueError(
+            "accepted applies to debt (TD) only, an improvement is shipped, closed, fixed or declined"
+        )
+    prefix = f"{word} {_today()}"
+    old = row["status"]
+    out = {
+        "id": row["id"],
+        "file": row["file"],
+        "workstreams": [{"id": w["id"], "title": w["title"]} for w in workstreams_of(row, rows)],
+    }
+    if old == prefix or old.lower().startswith(prefix + " "):
+        return out | {"result": "already recorded", "status": old}
+    new_status = f"{prefix} {evidence}" + (f" Earlier: {old}" if old else "")
+    out |= {"result": "dry run" if dry else "closed", "status": new_status}
+    if dry:
+        return out
+    eb.rewrite_status(row, new_status)
+    handled = eb._load_handled()
+    if handled.pop(row["uid"], None) is not None:
+        eb._save_handled(handled)
+    return out
+
+
+def close_lines(out):
+    """What the close command prints: the result, the new Status line, and a reminder per workstream."""
+    if out["result"] == "already recorded":
+        lines = [f"already recorded: {out['id']} already reads {out['status'][:100]}"]
+    elif out["result"] == "dry run":
+        lines = [
+            f"dry run, nothing written. {out['id']} would read:",
+            f"- **Status**: {out['status']}",
+        ]
+    else:
+        lines = [f"closed {out['id']} in {out['file']}", f"- **Status**: {out['status']}"]
+    for w in out["workstreams"]:
+        lines.append(
+            f"reminder: {out['id']} is a member of workstream {w['id']} ({w['title'][:70]}). "
+            f"Update {w['id']} and close it when its last member is done."
+        )
+    return lines
 
 
 def add(kind, title, text="", status="", goal="", effort="", severity="", into="", force_new=False):
@@ -1078,6 +1186,15 @@ def main(argv=None):
         "mark",
         help="record that the grouping session has looked at every current open single entry",
     )
+    c = sub.add_parser("close", help="record a finished TD or IMP entry (Status line only)")
+    c.add_argument("id", help="TD-123 or IMP-123")
+    c.add_argument(
+        "--evidence", required=True, help="what proves it, ASCII, no semicolons or dashes"
+    )
+    c.add_argument("--status", default="closed", choices=CLOSE_WORDS)
+    c.add_argument(
+        "--dry-run", action="store_true", help="print the new Status line and write nothing"
+    )
     sub.add_parser("next-id").add_argument("kind", choices=("IMP", "TD"))
     ns = ap.parse_args(argv)
     try:
@@ -1131,6 +1248,9 @@ def _dispatch(ns):
             }
     elif ns.cmd == "mark":
         out = grouping_mark()
+    elif ns.cmd == "close":
+        print("\n".join(close_lines(close(ns.id, ns.evidence, ns.status, ns.dry_run))))
+        return 0
     else:
         out = {"id": reserve_id(ns.kind)}
     print(json.dumps(out, indent=1))
