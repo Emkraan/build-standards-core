@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-17 (v2.185.0, automerge: use the merge App credentials)
+
+- Changed: automerge.yml passes MERGE_APP_ID and MERGE_APP_PRIVATE_KEY instead of the deploy App credentials.
+- Adoption risk: low. Only this repository merge identity changes.
 ## 2026-12-16 (v2.184.0, live: the Live tab gets a work feed with lane providers)
 
 - Added: `GET /api/now` and `server/modules/now_feed.py`, one list of every moving piece in one item shape (`id`, `lane`, `state`, `title`, `what`, `next`, `since`, `links`, `app`) with five states (needs me, running, waiting, stuck, just finished), a ten second cache through `swr`, per state and per lane counts and a badge count (needs me plus stuck). It is a lane provider slot: a consumer names its lanes (`lanes()`) and returns the items of each (`lane_items(key, now)`), and `authorize(headers, "now.read")` opens the route, closed by default. Opt in with `OPSCENTER_NOW_PROVIDER`. With none there is no route, nothing is imported and no file is created.
