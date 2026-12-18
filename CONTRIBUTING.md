@@ -49,8 +49,9 @@
 - Shared Hermes skills are named `core-<name>` and live in `hermes/skills/`. Any shareable improvement
   found in a consumer comes back here in the same piece of work (`hermes/README.md` section 4).
 - Do not force-push `main`. Changes land by pull request.
-- Repository secrets: `DEPLOY_APP_PRIVATE_KEY` (with the variable `DEPLOY_APP_ID`) is the private key of the
-  GitHub App the merge workflow `automerge.yml` signs in as. It is the only secret the workflows read; the
+- Repository secrets: `MERGE_APP_PRIVATE_KEY` (with the variable `MERGE_APP_ID`) is the private key of the
+  GitHub App the merge workflow `automerge.yml` signs in as. `DEPLOY_APP_PRIVATE_KEY` (with the variable
+  `DEPLOY_APP_ID`) is the deploy App key that `fold.yml` uses. They are the only secrets the workflows read; the
   built-in `GITHUB_TOKEN` is the rest. `repo_checks.py` (RC010) fails a workflow secret named nowhere in the docs.
 - Declare the issue outcome in every pull request body: `Closes #N` when the change finishes the issue,
   `Refs #N` when it only moves it, or `No issue: <reason>` when there is none.
