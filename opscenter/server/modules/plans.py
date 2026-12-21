@@ -52,7 +52,7 @@ ENGINE = Path(__file__).resolve().parents[2] / "engine"
 
 def _cfg():
     """PLANS_CONFIG (default <state>/plans-config.json): default_repo, untracked_repos, project, extra_prefixes,
-    browse_url. project and browse_url fall back to the tracker parameters. Every key is optional."""
+    browse_url, title_doc. project and browse_url fall back to the tracker parameters. Every key is optional."""
     f = os.environ.get("PLANS_CONFIG") or str(paths.state_dir() / "plans-config.json")
     try:
         d = json.loads(Path(f).read_text(encoding="utf-8"))
@@ -940,6 +940,24 @@ def _mark_duplicates(plist, library):
         ]
 
 
+def _untracked_title(pr):
+    """The name of a project with no tracker. With title_doc set (a document name such as BRIEF.md) the
+    project takes that document's title, less a leading "<stem>:" label, so two untracked projects never
+    look alike because both fell back to a humanized folder name. Without it, or when that document has
+    no real title, the folder name."""
+    name = str(_cfg().get("title_doc") or "")
+    doc = next((d for d in pr["docs"] if name and d["name"] == name), None)
+    stem = name[:-3] if name.lower().endswith(".md") else name
+    title = ""
+    if doc:
+        title = re.sub(
+            r"^" + re.escape(stem) + r"\s*[:\-]\s*", "", doc["title"], flags=re.I
+        ).strip()
+        if title.lower() in (stem.lower(), name.lower(), _humanize(name).lower()):
+            title = ""
+    return title or _humanize(pr["slug"])
+
+
 def items():
     rows = [r for r in (_item(p) for p in _files()) if r]
     usnap, ucand = _untracked_candidates(rows)
@@ -974,7 +992,7 @@ def items():
     for pr in projects.values():
         pr["docs"].sort(key=lambda d: (TYPES.index(d["type"]), d["title"].lower()))
         t = pr["tracker"]
-        pr["title"] = t["title"] if t else _humanize(pr["slug"])
+        pr["title"] = t["title"] if t else _untracked_title(pr)
         pr["status"] = t["status"] if t else "active"
         if pr["status"] == "done" and t and t["progress"]["done"] < t["progress"]["total"]:
             # Done means nothing left. A tracker that claims done with open steps shows as active.
