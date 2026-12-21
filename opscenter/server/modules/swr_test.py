@@ -63,8 +63,8 @@ class Swr(unittest.TestCase):
         self.assertEqual(swr.cached("k", 0.01, fn, max_stale=0.02), 2)
 
     def test_a_ttl_at_or_past_max_stale_still_gets_a_stale_window(self):
-        # A 30 minute view with the default 30 minute MAX_STALE_S used to expire straight into an inline
-        # compute (a 14 s sprint trend on a cold Jira). The stale window now spans at least two TTLs.
+        # A view whose TTL equals the default MAX_STALE_S used to expire straight into an inline
+        # compute on every request after the TTL. The stale window now spans at least two TTLs.
         def slow():
             time.sleep(0.3)
             return "new"
