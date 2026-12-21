@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-21 (v2.189.0, opscenter: a plan with no tracker can take its title from a named document)
+
+- Added: `title_doc` in `PLANS_CONFIG`. A project folder with no tracker yet takes the title of that document (for example `BRIEF.md`), less a leading `BRIEF:` label, instead of a humanized folder name. Two untracked projects no longer look alike, and a folder slug such as `ops-sweep-2026-12` no longer shows as "Ops sweep 2026 12".
+- Unchanged by default: with no `title_doc`, or when that document has no title of its own, the folder name is used as before.
+- Adoption risk: none until a consumer sets the key.
 ## 2026-12-21 (v2.188.0, opscenter: a long-TTL cached view keeps its stale-while-revalidate window)
 
 - Changed: `opscenter/server/modules/swr.py` `cached_at` widens the stale window to at least two TTLs. A view whose TTL reached `MAX_STALE_S` (30 minutes) expired straight into an inline compute, so a page waited on the upstream every time the TTL ran out instead of getting the last value at once and a background refresh. A slow upstream behind such a view made the page wait its full cold time once per TTL.
