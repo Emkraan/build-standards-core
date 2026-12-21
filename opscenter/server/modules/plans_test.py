@@ -126,6 +126,7 @@ class PlansTest(unittest.TestCase):
         self.write("projects/named-build/BRIEF.md", "# BRIEF: Rebuild the intake queue\n\nbody\n")
         self.write("projects/bare-heading/BRIEF.md", "# BRIEF\n\nbody\n")
         self.write("projects/notes-only/notes.md", "# Some notes\n")
+        self.write("projects/dash-label/BRIEF.md", "# Brief - Move the archive job\n\nbody\n")
 
         def titles():
             return {p["slug"]: p["title"] for p in self.m.items()["projects"]}
@@ -137,6 +138,7 @@ class PlansTest(unittest.TestCase):
         self.assertEqual(got["named-build"], "Rebuild the intake queue")
         self.assertEqual(got["bare-heading"], "Bare heading")
         self.assertEqual(got["notes-only"], "Notes only")
+        self.assertEqual(got["dash-label"], "Move the archive job")
 
     def test_index_shapes(self):
         d = self.m.items()
