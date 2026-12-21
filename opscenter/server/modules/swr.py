@@ -3,7 +3,7 @@ swr.py
 Purpose: Stale-while-revalidate cache shared by every Ops Center backend module. A fresh entry is
          served as is. An expired entry is still served at once and ONE background refresh starts
          (single flight per key), so a page GET never waits on gh, Jira or Anthropic once the
-         cache is warm. Only a cold key, an entry older than MAX_STALE_S, or fresh=True computes
+         cache is warm. Only a cold key, an entry older than MAX_STALE_S (never less than two TTLs), or fresh=True computes
          inline, and concurrent callers of the same key share that one computation.
          invalidate() after a write makes the next read compute inline (live-actions rule 4).
 Date:    2026-10-13
@@ -62,6 +62,9 @@ def _background(key, fn):
 
 def cached_at(key, ttl, fn, fresh=False, max_stale=MAX_STALE_S):
     """(value, computed_at epoch). See the module docstring for the serving rules."""
+    # A view whose TTL reaches MAX_STALE_S would expire straight into an inline compute and never get the
+    # stale-while-revalidate window, so the stale window always spans at least two TTLs.
+    max_stale = max(max_stale, 2 * ttl)
     now = time.time()
     with _lock:
         ent = _mem.get(key)

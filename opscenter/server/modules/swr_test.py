@@ -62,6 +62,20 @@ class Swr(unittest.TestCase):
         time.sleep(0.05)
         self.assertEqual(swr.cached("k", 0.01, fn, max_stale=0.02), 2)
 
+    def test_a_ttl_at_or_past_max_stale_still_gets_a_stale_window(self):
+        # A view whose TTL equals the default MAX_STALE_S used to expire straight into an inline
+        # compute on every request after the TTL. The stale window now spans at least two TTLs.
+        # Wide margins: the entry is 0.25 s old against a 0.2 s TTL, so the window ends at 0.4 s.
+        def slow():
+            time.sleep(1.0)
+            return "new"
+
+        swr.cached("k", 0.2, lambda: "old")
+        time.sleep(0.25)
+        started = time.monotonic()
+        self.assertEqual(swr.cached("k", 0.2, slow, max_stale=0.21), "old")
+        self.assertLess(time.monotonic() - started, 0.5)
+
     def test_concurrent_cold_callers_share_one_computation(self):
         n = [0]
         gate = threading.Event()

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-21 (v2.187.0, hermes: the contribution skill covers porting a consumer feature and handing a consumer repo to the porter)
+
+- Changed: `hermes/skills/core-improvement-pr/SKILL.md` section 1 asks to confirm with `git grep` that the code lives in the core before planning a core pull request, routes agent runtime defects to the backlog instead, and withdraws an improvement whose measured cost dropped to noise after a local fix.
+- Changed: section 3 covers porting a feature built on a consumer (`git apply --check` first, then by hand piece by piece) and the three tiers every piece is sorted into (core, parameter, optional module or slot with a null adapter, where off means no route, no page and no file).
+- Changed: section 3 and section 6 describe the change fragment in `changelog.d/` instead of a `CHANGELOG.md` entry, and section 6 adds two bullets, answer a fair review concern in the description, and rerun a hung or failed run only after its cancel has landed.
+- Added: section 7, making a consumer repo complete for the core owner (zero mirror drift, synthetic samples with guard and boot tests, a drift audit, a written handoff with a lockstep rule and an unattended session bootstrap).
+- Adoption risk: none. Skill text only, no code or setting changes.
 ## 2026-12-18 (v2.186.0, opscenter: the curation tool gets a close command and the board gets a dated deadline reminder)
 
 - Added: `eng_curate.py close ID --evidence "..." [--status closed|fixed|shipped|accepted] [--dry-run]` records a finished debt or improvement entry the same way every time. The Status line of that one entry becomes `<word> <date> <evidence> Earlier: <old status>`, so Undo on the page still restores it, and nothing else in the file changes. It refuses evidence with a semicolon, an em or en dash, other non-ASCII or the text `Earlier:` (exit 2, the message names the character), an unknown or ambiguous id, and `accepted` on an improvement. A repeat with the same word and date prints `already recorded` and writes nothing. A workstream member prints a reminder naming the workstream. A page decision recorded for the entry is cleared.
