@@ -122,6 +122,24 @@ class PlansTest(unittest.TestCase):
         self.assertEqual(st["half"], "active")
         self.assertEqual(st["whole"], "done")
 
+    def test_untracked_project_takes_its_title_doc(self):
+        self.write("projects/named-build/BRIEF.md", "# BRIEF: Rebuild the intake queue\n\nbody\n")
+        self.write("projects/bare-heading/BRIEF.md", "# BRIEF\n\nbody\n")
+        self.write("projects/notes-only/notes.md", "# Some notes\n")
+        self.write("projects/dash-label/BRIEF.md", "# Brief - Move the archive job\n\nbody\n")
+
+        def titles():
+            return {p["slug"]: p["title"] for p in self.m.items()["projects"]}
+
+        # Off by default: the folder name, as before.
+        self.assertEqual(titles()["named-build"], "Named build")
+        self.cfg.write_text(json.dumps({"title_doc": "BRIEF.md"}))
+        got = titles()
+        self.assertEqual(got["named-build"], "Rebuild the intake queue")
+        self.assertEqual(got["bare-heading"], "Bare heading")
+        self.assertEqual(got["notes-only"], "Notes only")
+        self.assertEqual(got["dash-label"], "Move the archive job")
+
     def test_index_shapes(self):
         d = self.m.items()
         self.assertEqual([p["slug"] for p in d["projects"]], ["synthetic"])
