@@ -62,6 +62,19 @@ class Swr(unittest.TestCase):
         time.sleep(0.05)
         self.assertEqual(swr.cached("k", 0.01, fn, max_stale=0.02), 2)
 
+    def test_a_ttl_at_or_past_max_stale_still_gets_a_stale_window(self):
+        # A 30 minute view with the default 30 minute MAX_STALE_S used to expire straight into an inline
+        # compute (a 14 s sprint trend on a cold Jira). The stale window now spans at least two TTLs.
+        def slow():
+            time.sleep(0.3)
+            return "new"
+
+        swr.cached("k", 0.05, lambda: "old")
+        time.sleep(0.07)
+        started = time.monotonic()
+        self.assertEqual(swr.cached("k", 0.05, slow, max_stale=0.06), "old")
+        self.assertLess(time.monotonic() - started, 0.2)
+
     def test_concurrent_cold_callers_share_one_computation(self):
         n = [0]
         gate = threading.Event()
