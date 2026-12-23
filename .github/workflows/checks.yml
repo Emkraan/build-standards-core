@@ -50,6 +50,7 @@ jobs:
       - name: Conventional Commit PR title
         if: github.event_name == 'pull_request'
         env:
+          GH_TOKEN: ${{ github.token }}
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: python3 templates/overlay/scripts/core-ci.py pr-title
       - name: PR declares its issue outcome
@@ -64,6 +65,7 @@ jobs:
       - name: Commit subjects, attribution and identity
         if: github.event_name == 'pull_request'
         env:
+          GH_TOKEN: ${{ github.token }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
           BASE: ${{ github.event.pull_request.base.sha }}
