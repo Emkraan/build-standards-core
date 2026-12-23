@@ -325,7 +325,7 @@ def cmd_params(argv: list) -> int:
 
 
 def cmd_pr_title(argv: list) -> int:
-    title = argv[0] if argv else os.environ.get("PR_TITLE", "")
+    title = argv[0] if argv else pr_text()[0]
     if CC.match(title.strip()):
         say("pr-title: ok")
         return 0
@@ -436,16 +436,20 @@ def live_pr_text() -> tuple:
             data = json.loads(resp.read().decode())
         return str(data.get("title") or ""), str(data.get("body") or "")
     except Exception as exc:  # noqa: BLE001
-        say(
-            f"::notice::pr-issue: live PR text unavailable ({type(exc).__name__}), using the event payload"
-        )
+        say(f"::notice::live PR text unavailable ({type(exc).__name__}), using the event payload")
         return None
+
+
+def pr_text() -> tuple:
+    """(title, body) every PR text check reads: the live PR, else the PR_TITLE and PR_BODY of the event.
+    One source for all of them: a check that reads the frozen payload stays red after the text is fixed,
+    however often it is re-run, until someone pushes a commit."""
+    return live_pr_text() or (os.environ.get("PR_TITLE", ""), os.environ.get("PR_BODY", ""))
 
 
 def cmd_pr_issue(argv: list) -> int:
     env = os.environ.get
-    live = live_pr_text()
-    title, body = live if live else (env("PR_TITLE", ""), env("PR_BODY", ""))
+    title, body = pr_text()
     bad = pr_issue_findings(
         title,
         body,
@@ -556,10 +560,7 @@ def cmd_attribution(argv: list) -> int:
     if len(argv) < 2:
         say("usage: core-ci.py attribution BASE HEAD")
         return 2
-    texts = [
-        ("PR title", os.environ.get("PR_TITLE", "")),
-        ("PR body", os.environ.get("PR_BODY", "")),
-    ]
+    texts = list(zip(("PR title", "PR body"), pr_text(), strict=True))
     texts += [(f"commit {c[0][:8]}", c[2]) for c in commits(argv[0], argv[1])]
     bad = []
     for where, text in texts:

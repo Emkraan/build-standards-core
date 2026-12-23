@@ -141,8 +141,8 @@ class PrHygiene(Overlay):
         self.assertEqual((rc, "needs a line" in out), (1, True))
         self.assertEqual(run("Remaining: x")[0], 1)
 
-    def test_pr_issue_reads_the_live_body_when_it_can(self):
-        """A re-run of the check re-reads the frozen event payload; with a token it reads the PR."""
+    def test_pr_text_checks_read_the_live_pr_when_they_can(self):
+        """A re-run of a check re-reads the frozen event payload; with a token it reads the PR."""
         import http.server
         import threading
 
@@ -175,6 +175,18 @@ class PrHygiene(Overlay):
             self.assertEqual(self.ci("pr-issue", env=live_env)[0], 0)  # the live body declares
             live["body"] = "still nothing"
             self.assertEqual(self.ci("pr-issue", env=live_env)[0], 1)
+            # The title and attribution checks follow the same rule, both ways.
+            head = self.commit("feat: one", {"a": "1"})
+            frozen = {"PR_TITLE": "Add x", "PR_BODY": f"Written with {WORD} help"}
+            for args in (("pr-title",), ("attribution", self.base, head)):
+                self.assertEqual(self.ci(*args, env={**base, **frozen})[0], 1, args)
+                self.assertEqual(self.ci(*args, env={**live_env, **frozen})[0], 0, args)
+            live.update(title=f"Add {WORD}", body="")
+            for args in (("pr-title",), ("attribution", self.base, head)):
+                self.assertEqual(self.ci(*args, env=live_env)[0], 1, args)
+            gone = {**live_env, "GITHUB_API_URL": "http://127.0.0.1:9"}  # nothing listens there
+            rc, out = self.ci("pr-title", env=gone)
+            self.assertEqual((rc, "using the event payload" in out), (0, True))
         finally:
             srv.shutdown()
             srv.server_close()

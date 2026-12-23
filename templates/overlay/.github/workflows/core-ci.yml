@@ -80,6 +80,7 @@ jobs:
       - name: core-pr-title
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
+          GH_TOKEN: ${{ github.token }}
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: python3 "$OVERLAY/scripts/core-ci.py" pr-title
 
@@ -100,6 +101,7 @@ jobs:
       - name: core-attribution
         if: ${{ !cancelled() && github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' }}
         env:
+          GH_TOKEN: ${{ github.token }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: python3 "$OVERLAY/scripts/core-ci.py" attribution "$BASE" "$HEAD"
