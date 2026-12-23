@@ -126,5 +126,41 @@ class Failures(unittest.TestCase):
         self.assertEqual(fg.changed_paths_for_pr("o/r", 7, run), (["a.js", "b.js"], None))
 
 
+class Stamps(unittest.TestCase):
+    now = datetime(2026, 12, 10, 4, 30, tzinfo=timezone.utc)
+
+    def config(self, *windows):
+        return {"timezone": "UTC", "windows": list(windows), "deploy_impact": CFG["deploy_impact"]}
+
+    def decide(self, *windows):
+        return fg.decide(self.config(*windows), ["app/server/index.js"], self.now)
+
+    def test_an_offset_stamp_is_converted_to_the_file_zone(self):
+        # 04:00Z to 05:00Z, written with a -05:00 offset
+        got, code = self.decide(
+            {
+                "name": "a",
+                "start": "2026-12-09T23:00:00-05:00",
+                "end": "2026-12-10T00:00:00-05:00",
+            }
+        )
+        self.assertEqual((got["verdict"], got["in_freeze"], code), ("HOLD", True, fg.EXIT_HOLD))
+
+    def test_an_unreadable_stamp_holds(self):
+        bad = {"id": "b", "name": "b", "start": "next week", "end": None}
+        got, code = self.decide(bad)
+        self.assertEqual((got["verdict"], got["in_freeze"], code), ("HOLD", None, fg.EXIT_HOLD))
+        self.assertIn("cannot be read", got["reason"])
+        self.assertEqual(fg.status(self.config(bad), self.now)[1], fg.EXIT_HOLD)
+
+    def test_an_unreadable_window_already_over_is_ignored(self):
+        old = {"name": "old", "start": "soon", "end": "2026-01-01T00:00:00Z"}
+        self.assertEqual(self.decide(old)[0]["verdict"], "MERGE_OK")
+
+    def test_a_go_live_never_holds(self):
+        go = {"name": "g", "kind": "go-live", "start": "2026-12-01T00:00:00", "end": None}
+        self.assertEqual(self.decide(go)[0]["verdict"], "MERGE_OK")
+
+
 if __name__ == "__main__":
     unittest.main()

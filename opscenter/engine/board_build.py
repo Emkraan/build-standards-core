@@ -44,6 +44,7 @@ from zoneinfo import ZoneInfo
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import collect  # noqa: E402
+import freeze_stamp  # noqa: E402
 
 STATE = collect.STATE
 OUT_DIRS = [
@@ -111,7 +112,8 @@ def _freeze_sync(status_path, now_utc=None):
 
 def freeze_status(p, now_utc=None, sync_status=None):
     """Current and next change-freeze window from the freeze file ({"timezone", "windows": [{name, start, end,
-    exception, kind?}], "synced"}). Window times are wall clock in the file's zone (default UTC). A window of kind
+    exception, kind?}], "synced"}). Window times are wall clock in the file's zone (default UTC);
+    freeze_stamp.py reads them, and `unreadable` names the windows it cannot. A window of kind
     go-live is not a freeze: it goes to `go_live` (awareness) and never moves in_freeze, current or next. When the
     freeze sync status file exists (sync_status, else OPSCENTER_FREEZE_SYNC_STATUS, else freeze-sync-status.json
     beside the freeze file) the answer also carries `sync` (see _freeze_sync). With no status file the answer has no
@@ -123,20 +125,24 @@ def freeze_status(p, now_utc=None, sync_status=None):
         zone = ZoneInfo("UTC")
     now = (now_utc or dt.datetime.now(dt.timezone.utc)).astimezone(zone).replace(tzinfo=None)
     current, upcoming = None, None
-    go_live = []
-    for w in sorted(cf.get("windows") or [], key=lambda w: w.get("start") or ""):
+    go_live, unreadable = [], []
+    windows = cf.get("windows") or []
+    for w in sorted(
+        (w for w in windows if isinstance(w, dict)), key=lambda w: str(w.get("start") or "")
+    ):
         try:
-            start, end = dt.datetime.fromisoformat(w["start"]), dt.datetime.fromisoformat(w["end"])
-        except (KeyError, TypeError, ValueError):
+            start, end = freeze_stamp.read_window(w, zone)
+        except ValueError:
+            unreadable.append(freeze_stamp.window_name(w))
             continue
         # A go-live is awareness, never a freeze: it is listed on its own and takes no part in current, next or in_freeze.
-        if str(w.get("kind") or "").lower().replace("_", "-") == "go-live":
-            if end >= now:
+        if freeze_stamp.is_go_live(w):
+            if (end or start) >= now:
                 go_live.append(
                     {
                         "name": w.get("name"),
                         "start": w["start"],
-                        "end": w["end"],
+                        "end": w.get("end"),
                         "days_out": max(0, (start.date() - now.date()).days),
                     }
                 )
@@ -144,10 +150,10 @@ def freeze_status(p, now_utc=None, sync_status=None):
         rec = {
             "name": w.get("name"),
             "start": w["start"],
-            "end": w["end"],
+            "end": w.get("end"),
             "exception": w.get("exception"),
         }
-        if start <= now <= end:
+        if start <= now and (end is None or now <= end):
             current = rec
         elif start > now and upcoming is None:
             upcoming = {**rec, "days_out": (start.date() - now.date()).days}
@@ -156,6 +162,7 @@ def freeze_status(p, now_utc=None, sync_status=None):
         "current": current,
         "next": upcoming,
         "go_live": go_live[:5],
+        "unreadable": unreadable,
         "synced": cf.get("synced") or (cf.get("source_workbook") or {}).get("last_synced"),
     }
     status = (

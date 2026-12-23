@@ -147,5 +147,35 @@ class Bypass(unittest.TestCase):
         self.assertEqual(lines[0]["decision"], "freeze_bypassed")
 
 
+class Stamps(unittest.TestCase):
+    setUp, tearDown, call = Bypass.setUp, Bypass.tearDown, Bypass.call
+
+    def write(self, **window):
+        self.freeze.write_text(
+            json.dumps({"timezone": "America/New_York", "windows": [{**WINDOW, **window}]})
+        )
+
+    def test_an_offset_stamp_reads_as_frozen(self):
+        self.write(start="2026-11-02T14:00:00Z", end="2026-11-02T16:00:00+00:00")
+        self.assertEqual(fb.active_window(self.freeze, self.now)["id"], "w-nov")
+        self.call(fb.set_pr, "o/r#7", True)
+        self.assertEqual(self.call(fb.status)["prs"], ["o/r#7"])
+
+    def test_an_unreadable_window_holds_and_has_no_bypass(self):
+        self.write(start="bad")
+        self.assertTrue(self.call(fb.status)["in_freeze"])
+        with self.assertRaises(ov.OverrideRefused):
+            self.call(fb.set_pr, "o/r#7", True)
+        with self.assertRaises(ov.OverrideRefused):
+            self.call(fb.set_all, True)
+
+    def test_an_open_ended_window_is_on_and_a_bypass_of_it_expires(self):
+        self.write(end=None)
+        self.call(fb.set_pr, "o/r#7", True)
+        self.assertEqual(self.call(fb.status)["prs"], ["o/r#7"])
+        self.now = self.now + dt.timedelta(days=1)
+        self.assertEqual(self.call(fb.status)["prs"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

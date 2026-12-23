@@ -67,6 +67,9 @@ from pathlib import Path
 import paths
 from gh_run_jobs import run_jobs
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
+import freeze_stamp  # noqa: E402
+
 HOME = Path.home()
 HERE = Path(__file__).resolve().parent
 ENGINE_PY = HERE / "pr_review.py"
@@ -223,28 +226,19 @@ def rollup_state(rollup, ignore=""):
 
 
 def active_freeze(now_utc=None):
-    """The active change-freeze window dict, or None. Windows are local wall
-    times in the file's timezone."""
-    data = eng.load_json(FREEZE_FILE, {})
-    windows = data.get("windows") or []
-    if not windows:
-        return None
-    try:
-        from zoneinfo import ZoneInfo
-
-        tz = ZoneInfo(data.get("timezone") or "America/New_York")
-    except Exception:  # noqa: BLE001 - fall back to EDT offset if tzdata is missing
-        tz = dt.timezone(dt.timedelta(hours=-4))
+    """The active change-freeze window dict, or None. engine/freeze_stamp.py reads the stamps. A freeze file or a
+    window that cannot be read comes back as a stand-in marked `unreadable`: the freeze holds."""
+    data = eng.load_json(FREEZE_FILE, None)
+    if not isinstance(data, dict):
+        if not FREEZE_FILE.exists():
+            return None
+        return freeze_stamp.held_window(freeze_stamp.UnreadableWindow({"name": FREEZE_FILE.name}))
+    tz = freeze_stamp.zone(data.get("timezone"), "America/New_York")
     local = (now_utc or NOW).astimezone(tz).replace(tzinfo=None)
-    for w in windows:
-        try:
-            start = dt.datetime.fromisoformat(w["start"])
-            end = dt.datetime.fromisoformat(w["end"])
-        except (KeyError, ValueError):
-            continue
-        if start <= local <= end:
-            return w
-    return None
+    try:
+        return freeze_stamp.active(data.get("windows"), local, tz)[0]
+    except freeze_stamp.UnreadableWindow as err:
+        return freeze_stamp.held_window(err)
 
 
 def _freeze_bypass_mod():
@@ -1220,8 +1214,11 @@ def evaluate(pr, cfg, pol, rec, force=False, mine=None):
             by = freeze_bypassed(pr, w)
             if by:
                 _freeze_bypass_mod().note_once(rec, pr["number"], pr["headRefOid"], w, by, log)
+            elif w.get("unreadable"):
+                return "held", f"change freeze window {w['name']} cannot be read", None
             elif not (cfg.get("freeze_ci_only") and freeze_exempt(pol, pr, rec, w, cfg)):
-                return "held", f"change freeze {w.get('id', '')} until {w.get('end', '')}", None
+                until = w.get("end") or "further notice"
+                return "held", f"change freeze {w.get('id', '')} until {until}", None
     head = pr["headRefOid"]
     # A held head is re-checked every 30 min, or at once when the PR changes
     # (a new comment such as a triage reply, a label, a review bumps updatedAt).

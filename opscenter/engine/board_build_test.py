@@ -140,6 +140,28 @@ class Board(unittest.TestCase):
         self.assertEqual([g["name"] for g in out["go_live"]], ["Launch", "Next launch"])
         self.assertEqual(out["go_live"][1]["days_out"], 2)
 
+    def test_freeze_status_reads_offset_stamps_and_names_unreadable_windows(self):
+        now = dt.datetime.now(dt.timezone.utc)
+        f = self.d / "freeze3.json"
+        offset = dt.timezone(dt.timedelta(hours=-5))
+        f.write_text(
+            json.dumps(
+                {
+                    "windows": [
+                        {
+                            "name": "offset",
+                            "start": (now - dt.timedelta(hours=1)).astimezone(offset).isoformat(),
+                            "end": (now + dt.timedelta(hours=1)).astimezone(offset).isoformat(),
+                        },
+                        {"name": "broken", "start": "soon", "end": None},
+                    ]
+                }
+            )
+        )
+        out = self.B.freeze_status(f)
+        self.assertEqual((out["in_freeze"], out["current"]["name"]), (True, "offset"))
+        self.assertEqual(out["unreadable"], ["broken"])
+
     def test_freeze_status_reads_the_file_zone(self):
         zone = ZoneInfo("Pacific/Auckland")
         now = dt.datetime.now(zone).replace(tzinfo=None)
