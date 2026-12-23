@@ -19,7 +19,7 @@ Usage:
 Freeze file (JSON):
   timezone        zone the window stamps are written in (default UTC)
   windows[]       {id, name, start, end, exception}; stamps are YYYY-MM-DDTHH:MM:SS; end null means
-                  open ended
+                  open ended; a stamp with a UTC offset is converted to the file's zone
   deploy_impact   {deploy_paths[], client_globs[], non_deploying_prefixes[], non_deploying_suffixes[],
                   quiet_heads[]}: which changed paths cause a deploy on push to main
 
@@ -42,6 +42,10 @@ import json
 import subprocess
 import sys
 from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
+import freeze_stamp  # noqa: E402
 
 try:
     from zoneinfo import ZoneInfo
@@ -99,25 +103,22 @@ def now_local(tz_name, now=None):
     return datetime.now()
 
 
-def parse_stamp(value):
-    if not value:
-        return None
-    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%S")
-
-
 def active_window(config, now=None):
-    """Return (window, open_ended) for the freeze covering right now, else (None, False)."""
-    current = now_local(config.get("timezone", "UTC"), now)
-    for window in config.get("windows", []):
-        start = parse_stamp(window.get("start"))
-        end = parse_stamp(window.get("end"))
-        if start is None or current < start:
-            continue
-        if end is None:
-            return window, True  # open ended: fail closed
-        if current <= end:
-            return window, False
-    return None, False
+    """Return (window, open_ended) for the freeze covering right now, else (None, False). Raises
+    freeze_stamp.UnreadableWindow when a window that may cover now cannot be read."""
+    name = config.get("timezone", "UTC")
+    current = now_local(name, now)
+    return freeze_stamp.active(config.get("windows", []), current, freeze_stamp.zone(name))
+
+
+def unreadable(error):
+    """The fail closed answer for a window that cannot be read."""
+    return hold(
+        f"Freeze window {error.name} has a stamp that cannot be read, so freeze posture is unknown. "
+        "Failing closed: no auto-merge.",
+        None,
+        error.window.get("id") if isinstance(error.window, dict) else None,
+    )
 
 
 def changed_paths_for_pr(repo, number, run=subprocess.run):
@@ -163,7 +164,10 @@ def classify(paths, impact):
 
 def decide(config, paths, now=None):
     """The whole decision for a list of changed paths. Returns (payload, exit code)."""
-    window, open_ended = active_window(config, now)
+    try:
+        window, open_ended = active_window(config, now)
+    except freeze_stamp.UnreadableWindow as err:
+        return unreadable(err)
     in_freeze = window is not None
     if not paths:
         return hold(
@@ -229,7 +233,10 @@ def decide(config, paths, now=None):
 
 
 def status(config, now=None):
-    window, open_ended = active_window(config, now)
+    try:
+        window, open_ended = active_window(config, now)
+    except freeze_stamp.UnreadableWindow as err:
+        return unreadable(err)
     in_freeze = window is not None
     if in_freeze:
         said = f"IN FREEZE: {window.get('name')}{', end date not published' if open_ended else ''}."

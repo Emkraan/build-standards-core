@@ -659,6 +659,16 @@ win = [
 expect("freeze held", pr(), "held", "change freeze test-freeze", freeze=win)
 past = [{"id": "old", "start": "2026-01-01T00:00:00", "end": "2026-01-02T00:00:00"}]
 expect("past freeze ignored, clean ready", pr(), "ready", "0 high", freeze=past)
+offset = [
+    {
+        "id": "offset",
+        "start": (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1)).isoformat(),
+        "end": (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=1)).isoformat(),
+    }
+]
+expect("offset stamps held", pr(), "held", "change freeze offset", freeze=offset)
+bad = [{"id": "bad", "name": "bad", "start": "soon", "end": None}]
+expect("unreadable window held", pr(), "held", "cannot be read", freeze=bad)
 
 # the human freeze bypass (freeze_bypass.py, built on the override store): one PR for this window, or all until midnight
 import freeze_bypass as fbp  # noqa: E402

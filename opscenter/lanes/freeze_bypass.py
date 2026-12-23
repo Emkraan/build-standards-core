@@ -30,6 +30,9 @@ sys.path.insert(0, str(HERE.parent / "server" / "modules"))
 import override_store as ov  # noqa: E402
 import paths  # noqa: E402
 
+sys.path.insert(0, str(HERE.parent / "engine"))
+import freeze_stamp  # noqa: E402
+
 DEFAULT_TZ = "America/New_York"
 
 
@@ -52,34 +55,37 @@ def _load(p):
 
 
 def _tz(freeze):
-    try:
-        from zoneinfo import ZoneInfo
-
-        return ZoneInfo(freeze.get("timezone") or DEFAULT_TZ)
-    except Exception:  # noqa: BLE001 - tzdata missing: the same fixed fallback the lane uses
-        return dt.timezone(dt.timedelta(hours=-4))
+    return freeze_stamp.zone(freeze.get("timezone"), DEFAULT_TZ)
 
 
 def active_window(freeze_file=None, now=None):
-    """The change-freeze window on right now (its stamps are wall times in the file's zone), or None."""
+    """The change-freeze window on right now, or None (freeze_stamp.py reads the stamps). A window that cannot be read
+    comes back as a stand-in marked `unreadable`: the freeze holds."""
     freeze = _load(freeze_file or _freeze_file())
-    local = (now or dt.datetime.now(dt.timezone.utc)).astimezone(_tz(freeze)).replace(tzinfo=None)
-    for w in freeze.get("windows") or []:
-        try:
-            if (
-                dt.datetime.fromisoformat(w["start"])
-                <= local
-                <= dt.datetime.fromisoformat(w["end"])
-            ):
-                return w
-        except (KeyError, TypeError, ValueError):
-            continue
-    return None
+    tz = _tz(freeze)
+    local = (now or dt.datetime.now(dt.timezone.utc)).astimezone(tz).replace(tzinfo=None)
+    try:
+        return freeze_stamp.active(freeze.get("windows"), local, tz)[0]
+    except freeze_stamp.UnreadableWindow as err:
+        return freeze_stamp.held_window(err)
 
 
-def window_end_utc(window, freeze):
-    end = dt.datetime.fromisoformat(window["end"]).replace(tzinfo=_tz(freeze))
-    return end.astimezone(dt.timezone.utc)
+def window_end_utc(window, freeze, now=None):
+    """When a bypass made for this window expires: the window's end, or the next midnight when it is open ended."""
+    tz = _tz(freeze)
+    end = freeze_stamp.parse_stamp(window.get("end"), tz)
+    if end is None:
+        return ov.expires_at_local_midnight(tz, now)
+    return end.replace(tzinfo=tz).astimezone(dt.timezone.utc)
+
+
+def _refuse_unless_bypassable(window):
+    if not window:
+        raise ov.OverrideRefused("No change freeze is on, so there is nothing to bypass.", 409)
+    if window.get("unreadable"):
+        raise ov.OverrideRefused(
+            f"Freeze window {window.get('name')} cannot be read. Fix the freeze file first.", 409
+        )
 
 
 def make_store(store_file=None, clock=None, read_pr=None, self_login=""):
@@ -123,8 +129,7 @@ def set_all(on, who="", store=None, freeze_file=None, now=None):
     store = store or make_store()
     w = active_window(freeze_file, now)
     if on:
-        if not w:
-            raise ov.OverrideRefused("No change freeze is on, so there is nothing to bypass.", 409)
+        _refuse_unless_bypassable(w)
         freeze = _load(freeze_file or _freeze_file())
         until = ov.expires_at_local_midnight(_tz(freeze), now)
         store.set("*", None, until, who=who, window=w["id"])
@@ -139,13 +144,12 @@ def set_pr(key, on, who="", head=None, store=None, freeze_file=None, now=None):
     store = store or make_store()
     w = active_window(freeze_file, now)
     if on:
-        if not w:
-            raise ov.OverrideRefused("No change freeze is on, so there is nothing to bypass.", 409)
+        _refuse_unless_bypassable(w)
         freeze = _load(freeze_file or _freeze_file())
         store.set(
             key,
             None,
-            window_end_utc(w, freeze),
+            window_end_utc(w, freeze, now),
             who=who,
             window=w["id"],
             extra={"head": head} if head else None,

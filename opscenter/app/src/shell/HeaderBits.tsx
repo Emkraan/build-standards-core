@@ -20,12 +20,15 @@ import {
 
 interface FeedFreeze {
   in_freeze: boolean
-  current: { name: string; start: string; end: string; exception?: string } | null
-  next: { name: string; start: string; end: string; days_out: number } | null
+  current: { name: string; start: string; end: string | null; exception?: string } | null
+  next: { name: string; start: string; end: string | null; days_out: number } | null
+  /** Windows whose stamps cannot be read: the merge side holds on them. */
+  unreadable?: string[]
   /** Upcoming and current go-lives: awareness, never a freeze. */
-  go_live?: { name: string; start: string; end: string; days_out: number }[]
+  go_live?: { name: string; start: string; end: string | null; days_out: number }[]
 }
 const md = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+const until = (end: string | null) => (end ? `until ${md(end)}` : 'until further notice')
 /** A go-live as awareness: a notice that something launches, in the feed beside the freeze status and never mistaken for it. */
 export function goLiveAnnouncement(f: FeedFreeze | null): Omit<FeedItem, 'id'> | null {
   const g = f?.go_live?.[0]
@@ -41,16 +44,23 @@ const SEVERITY: Record<FeedItem['tone'], number> = { critical: 0, warning: 1, in
 /** Change-freeze status as a feed announcement (CAB workbook mirror, freeze.json). Red in a window, amber inside 7 days. */
 function freezeAnnouncement(f: FeedFreeze | null): Omit<FeedItem, 'id'> | null {
   if (!f) return null
+  if (f.unreadable?.length) {
+    return {
+      tone: 'critical',
+      title: `Change freeze window cannot be read: ${f.unreadable.join(', ')}.`,
+      body: 'Automatic merges are held until the freeze file is fixed.',
+    }
+  }
   if (f.in_freeze && f.current) {
     return {
       tone: 'critical',
-      title: `Change freeze is on: ${f.current.name}, until ${md(f.current.end)}.`,
+      title: `Change freeze is on: ${f.current.name}, ${until(f.current.end)}.`,
       body: `${f.current.exception || 'Break-fix only'}.`,
     }
   }
   if (!f.next) return { tone: 'success', title: 'No change freeze.', body: 'Nothing on the CAB calendar.' }
   const d = f.next.days_out
-  const span = `${f.next.name}, ${md(f.next.start)} to ${md(f.next.end)}.`
+  const span = `${f.next.name}, from ${md(f.next.start)} ${until(f.next.end)}.`
   if (d <= 7) return { tone: 'warning', title: `Change freeze starts in ${d} day${d === 1 ? '' : 's'}.`, body: span }
   return { tone: 'info', title: 'No change freeze.', body: `Next: ${span} ${d} days out.` }
 }
