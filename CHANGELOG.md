@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-23 (v2.192.0, freeze: one stamp reader for the board and the merge side)
+
+- Fixed: a freeze window stamp with a UTC offset crashed the board and two lanes, and read as no freeze in the
+  bypass lane. It is now converted to the file's zone (#465).
+- Changed: a window whose stamps cannot be read holds merges, has no bypass and is named on the board header
+  (`unreadable` in freeze.json). A freeze file that exists but cannot be parsed holds the own pull request lane.
+- Changed: an open ended window is on in every reader, and a go-live never holds a merge (12.98).
+- Added: `opscenter/engine/freeze_stamp.py`.
+- Adoption risk: low. A file with well formed naive stamps reads as before.
 ## 2026-12-23 (v2.191.0, core-ci: the title and attribution checks read the live PR text)
 
 - Fixed: `core-ci.py pr-title` and `attribution` read the pull request as it is now, the way `pr-issue` already did. They read the event payload, which is frozen when a run starts, so a PR whose title or body was corrected stayed red through every re-run until someone pushed a commit.
