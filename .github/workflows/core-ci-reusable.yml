@@ -79,7 +79,13 @@ jobs:
           set -euo pipefail
           dir="$RUNNER_TEMP/core"
           git init -q "$dir"
-          git -C "$dir" fetch -q --depth 1 "https://github.com/$CORE_REPO" "$CORE_REF"
+          # A dropped connection is not a failed check, so the fetch gets three attempts.
+          for wait in 5 15 0; do
+            if git -C "$dir" fetch -q --depth 1 "https://github.com/$CORE_REPO" "$CORE_REF"; then break; fi
+            if [ "$wait" = 0 ]; then echo "::error::core-fetch: $CORE_REPO could not be fetched in three attempts"; exit 1; fi
+            echo "core-fetch: attempt failed, next one in $wait s"
+            sleep "$wait"
+          done
           git -C "$dir" checkout -q --detach FETCH_HEAD
           echo "core-fetch: $CORE_REPO at $(git -C "$dir" rev-parse HEAD)"
           echo "CORE_CI=$dir/templates/overlay/scripts/core-ci.py" >> "$GITHUB_ENV"
