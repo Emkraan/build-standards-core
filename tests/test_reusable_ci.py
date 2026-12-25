@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import textwrap
 import unittest
 
 from support import ROOT, Work, load
@@ -217,6 +218,36 @@ class Overlay(Work):
             env=env,
         )
         self.assertEqual(r.stdout.strip(), str(SCRIPTS.parent.resolve()), r.stderr)
+
+
+class CoreFetch(Work):
+    def fetch_with(self, failures):
+        """Runs the core-fetch step with a git whose first `failures` fetches fail. Returns (exit code, fetches)."""
+        text = REUSABLE.read_text(encoding="utf8")
+        step = text[text.index("      - name: core-fetch") : text.index("      - name: core-setup")]
+        script = textwrap.dedent(step[step.index("        run: |\n") + len("        run: |\n") :])
+        d = self.dir
+        (d / "n").unlink(missing_ok=True)
+        (d / "bin").mkdir(exist_ok=True)
+        git = f'#!/bin/sh\ncase "$*" in *" fetch "*) echo x >> "{d}/n"; [ "$(wc -l < "{d}/n")" -gt {failures} ];; esac\n'
+        for name, body in (("git", git), ("sleep", "#!/bin/sh\n")):
+            (d / "bin" / name).write_text(body, encoding="utf8")
+            (d / "bin" / name).chmod(0o755)
+        env = {
+            **os.environ,
+            "PATH": f"{d / 'bin'}{os.pathsep}{os.environ['PATH']}",
+            "RUNNER_TEMP": str(d),
+            "GITHUB_ENV": str(d / "env"),
+            "CORE_REPO": "OWNER/core",
+            "CORE_REF": SHA,
+        }
+        r = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True, env=env)
+        return r.returncode, len((d / "n").read_text(encoding="utf8").splitlines())
+
+    def test_a_dropped_connection_is_tried_again(self):
+        self.assertEqual(self.fetch_with(0), (0, 1))
+        self.assertEqual(self.fetch_with(2), (0, 3))
+        self.assertEqual(self.fetch_with(9), (1, 3))
 
 
 if __name__ == "__main__":
