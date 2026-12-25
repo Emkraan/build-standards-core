@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25 (v2.193.0, core-ci: a dropped connection no longer fails the core fetch)
+
+- Fixed: the `core-fetch` step of `core-ci-reusable.yml` tries the fetch of the core three times, with 5 and 15 seconds in between. One dropped connection to GitHub turned every later step red, although nothing was wrong with the pull request.
+- Added: a test that runs the step against a git whose first fetches fail.
+- Adoption risk: low. A fetch that works the first time runs as before.
 ## 2026-12-23 (v2.192.0, freeze: one stamp reader for the board and the merge side)
 
 - Fixed: a freeze window stamp with a UTC offset crashed the board and two lanes, and read as no freeze in the
