@@ -34,5 +34,8 @@
   "description": "The ops center app: React, TypeScript and Vite on the shared kit (opscenter/DESIGN.md section 4).",
   "engines": {
     "node": ">=22.22"
+  },
+  "overrides": {
+    "es-toolkit": "1.53.1"
   }
 }

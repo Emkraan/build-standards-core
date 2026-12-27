@@ -60,6 +60,7 @@
   "overrides": {
     "@scalar/json-magic": {
       "undici": "8.14.1"
-    }
+    },
+    "es-toolkit": "1.53.1"
   }
 }
