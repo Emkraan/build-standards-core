@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-27 (v2.194.0, opscenter: the app and the kit install a patched es-toolkit)
+
+- Changed: `opscenter/app` and `opscenter/kit` override `es-toolkit` to 1.53.1, the first release with the fix for
+  GHSA-mc5p-3gj7-h877. It comes in only through `recharts`, whose newest release still accepts older versions, so
+  updating `recharts` does not move it. The lock files held 1.53.0 and 1.52.0.
+- Adoption risk: low. No source change; the version stays inside the range `recharts` asks for.
 ## 2026-12-25 (v2.193.0, core-ci: a dropped connection no longer fails the core fetch)
 
 - Fixed: the `core-fetch` step of `core-ci-reusable.yml` tries the fetch of the core three times, with 5 and 15 seconds in between. One dropped connection to GitHub turned every later step red, although nothing was wrong with the pull request.
