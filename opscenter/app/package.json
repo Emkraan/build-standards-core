@@ -36,6 +36,6 @@
     "node": ">=22.22"
   },
   "overrides": {
-    "es-toolkit": "1.53.1"
+    "es-toolkit": "1.54.0"
   }
 }
