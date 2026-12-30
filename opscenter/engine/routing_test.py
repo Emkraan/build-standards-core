@@ -241,6 +241,8 @@ class ExtChatAdapter(unittest.TestCase):
         by = {c["source"]: c for c in out}
         self.assertEqual(set(by), {"ext.1on1", "ext.channel", "ext.mention"})
         self.assertEqual(by["ext.1on1"]["addressed"], "direct")
+        self.assertTrue(by["ext.1on1"]["msgs"][-1]["x"], "the report keeps each message apart")
+        self.assertNotIn("msgs", by["ext.channel"])
         self.assertEqual(by["ext.mention"]["cid"], "ext:C1:200.2")
         self.assertIn(
             "status update",

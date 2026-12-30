@@ -286,6 +286,10 @@ def from_chat(roles, cut, feed_path, prefix, label, team_posts=False):
                 "text": body[-6000:],
                 "refs": _refs(body),
                 "link": last.get("web_url"),
+                # The last messages one by one, so a handled card only returns on a message about it (handled.py).
+                "msgs": [
+                    {"t": m.get("created"), "x": (m.get("text") or "")[:300]} for m in msgs[-30:]
+                ],
                 "extra": {
                     "replied_after_last": any(
                         m.get("from_name") == cfg()["owner_name"]
@@ -607,7 +611,11 @@ def report(result, items_away=None):
         "counts": counts,
         "considered": sum(1 for c in result["candidates"] if c["route"] == "action_center"),
         "considered_list": [
-            {k: c.get(k) for k in ("cid", "source", "actor", "title", "received", "link", "rule")}
+            {
+                k: c.get(k)
+                for k in ("cid", "source", "actor", "title", "received", "link", "rule", "msgs")
+                if k != "msgs" or c.get(k)
+            }
             for c in result["candidates"]
             if c["route"] == "action_center"
         ],
