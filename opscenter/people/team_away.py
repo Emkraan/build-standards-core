@@ -52,7 +52,7 @@ def _pull(people, gm=None):
     if gm is None:
         import one_on_ones
 
-        gm = one_on_ones._gm
+        gm = one_on_ones._gm  # the meetings slot command the consumer configures (GM_CMD)
     emails = [p["email"] for p in people if p.get("email")]
     if people and not emails:
         raise RuntimeError("no directory address for anyone on the team")
