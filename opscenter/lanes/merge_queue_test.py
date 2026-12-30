@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -38,6 +39,8 @@ class FakeGh:
         threads=None,
         direct_error=None,
         draft=False,
+        checks=None,
+        rerun_cures=True,
     ):
         self.auto, self.queued, self.state, self.head = auto, queued, state, head
         self.enqueue_takes, self.has_queue, self.no_method_ok = (
@@ -49,6 +52,8 @@ class FakeGh:
         self.threads = [list(t) for t in (threads or [])]
         self.direct_error = direct_error
         self.draft = draft
+        self.checks, self.rerun_cures = checks or [], rerun_cures
+        self.attempts, self.checks_fail = {}, False
         self.calls = []
 
     def _blocked(self):
@@ -125,6 +130,18 @@ class FakeGh:
                 else None,
             }
             return json.dumps({"data": {"repository": {"pullRequest": pr}}})
+        if args[0] == "api" and "/check-runs" in args[1]:
+            if self.checks_fail:
+                raise RuntimeError("rate limited")
+            return "\n".join(json.dumps(c) for c in self.checks)
+        if args[0] == "api" and "/actions/runs/" in args[1]:
+            n = self.attempts.get(int(args[1].rsplit("/", 1)[1]), 1)
+            return json.dumps({"run_attempt": n, "status": "completed"})
+        if args[:2] == ["run", "rerun"]:
+            self.attempts[int(args[2])] = 2
+            if self.rerun_cures:
+                self.direct_error = None
+            return ""
         if "--disable-auto" in args:
             self.auto = None
             return ""
@@ -330,6 +347,96 @@ class EnqueueTest(unittest.TestCase):
             run(g)
         self.assertIn("it is a draft", str(cm.exception))
         self.assertEqual(g.merges(), [])
+
+
+def check(name, rid, conclusion, started):
+    return {
+        "name": name,
+        "status": "completed",
+        "conclusion": conclusion,
+        "started_at": started,
+        "details_url": f"https://example.test/actions/runs/{rid}/job/1",
+    }
+
+
+T1, T2 = "2026-01-05T10:00:00Z", "2026-01-05T10:00:01Z"
+REFUSED = "Required status check policy is cancelled"
+
+
+class HealTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.state = Path(tmp.name) / "heal.json"
+
+    def gh(self, checks=None, **kw):
+        dup = [check("policy", 11, "cancelled", T1), check("policy", 12, "success", T2)]
+        g = FakeGh(auto=None, enqueue_takes=False, direct_error=REFUSED, checks=checks or dup, **kw)
+        arm = g.__call__
+
+        def call(args, timeout=60, raw=False):
+            out = arm(args, timeout=timeout, raw=raw)
+            if args[:2] == ["pr", "merge"] and "--auto" in args:
+                g.auto = "SQUASH"  # armed, never queued
+            return out
+
+        return g, call
+
+    def go(self, call):
+        return mq.enqueue(REPO, 434, HEAD, gh=call, sleep=lambda s: None, heal_state=self.state)
+
+    @staticmethod
+    def reruns(g):
+        return [c[2] for c in g.calls if c[:2] == ["run", "rerun"]]
+
+    def test_a_superseded_cancelled_check_is_rerun_once_and_the_pr_enters(self):
+        g, call = self.gh()
+        res = self.go(call)
+        self.assertEqual((res["status"], res["healed_runs"]), ("queued", [11]))
+        self.assertIn("after re-running 1 cancelled duplicate", res["text"])
+        self.assertEqual(self.reruns(g), ["11"])
+
+    def test_a_rerun_that_does_not_cure_it_is_never_repeated_on_that_head(self):
+        g, call = self.gh(rerun_cures=False)
+        for _ in range(2):
+            with self.assertRaises(mq.MergeQueueError) as cm:
+                self.go(call)
+            self.assertIn(REFUSED, str(cm.exception))
+        self.assertEqual(self.reruns(g), ["11"])
+
+    def test_a_cancelled_check_nothing_later_beat_is_real_and_heals_nothing(self):
+        for checks in (
+            [check("policy", 11, "cancelled", T1)],
+            [check("policy", 11, "cancelled", T2), check("policy", 12, "success", T1)],
+            [
+                check("policy", 11, "cancelled", T1),
+                check("policy", 12, "success", T2),
+                check("tests", 13, "cancelled", T1),
+            ],
+        ):
+            g, call = self.gh(checks=checks)
+            with self.assertRaises(mq.MergeQueueError):
+                self.go(call)
+            self.assertEqual(self.reruns(g), [])
+
+    def test_an_unreadable_check_list_or_budget_fails_closed(self):
+        g, call = self.gh()
+        g.checks_fail = True
+        with self.assertRaises(mq.MergeQueueError):
+            self.go(call)
+        self.assertEqual(self.reruns(g), [])
+        g, call = self.gh()
+        self.state.write_text("not json")
+        with self.assertRaises(mq.MergeQueueError):
+            self.go(call)
+        self.assertEqual(self.reruns(g), [])
+
+    def test_another_refusal_never_reads_the_checks(self):
+        g, call = self.gh()
+        g.direct_error = "a review is required"
+        with self.assertRaises(mq.MergeQueueError):
+            self.go(call)
+        self.assertFalse([c for c in g.calls if "/check-runs" in str(c)])
 
 
 if __name__ == "__main__":

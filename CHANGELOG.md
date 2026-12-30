@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-30 (v2.198.0, reviews: every configured repo has its own tab)
+
+- Fixed: the Pull requests tabs come from the server's `repo_reviews` list and labels. They were two fixed names, so a consumer's own repo address fell back to the platform tab. The search palette lists the same repos.
+- Fixed: a server with no review configuration says that no review queue is configured, not that the queue was never updated.
+- Added: with the people slot in its data file form the server answers `GET /api/action-center/replied` from `people/replied.json` (empty when the file is missing). The reopen write stays absent.
+- Adoption risk: low. The two old tabs show only when their repos are in `repo_reviews`.
+## 2026-12-30 (v2.197.0, phone access: the edge certificate is one a phone accepts, and one client cannot hold the listener)
+
+- Fixed: `tls` signs with SHA-256. Some openssl builds sign a request with SHA-1 by default, and a phone refuses that certificate even with the authority trusted. A SHA-1 certificate, or one with no authority key identifier, is replaced on the next `tls` run and the authority is kept, so nothing is reinstalled on the phone.
+- Fixed: each TLS handshake runs in its connection's own thread with a 10 second limit. A client that connected and said nothing blocked every other client.
+- Added: a failed handshake is one log line with the client address and the reason, and https sent to the trust port is one line instead of a traceback.
+- Changed: the iPhone steps on the trust page name each tap: download, install the profile, turn on full trust.
+- Adoption risk: low. Run `tls` again with the same names, then restart the edge.
 ## 2026-12-30 (v2.196.0, phone access: the Device access steps match a host with no LAN login and the app's own menus)
 
 - Changed: with no LAN login the first card is titled Trust the certificate and holds only the certificate steps. It no longer says to sign in as the LAN user, to tick Trust this device, or offers Open https address, and the empty Trusted devices card is hidden. A host with a LAN login, or where the login is unknown, is unchanged.
