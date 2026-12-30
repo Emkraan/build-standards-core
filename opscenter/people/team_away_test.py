@@ -62,6 +62,36 @@ class TeamAwayTest(unittest.TestCase):
         self.assertIn("timed out", d["error"])
         self.assertEqual(len(d["people"][0]["blocks"]), 1)
 
+    def test_team_takes_addresses_from_the_directory_roster(self):
+        import importlib
+        from unittest import mock
+
+        import one_on_ones
+
+        m = importlib.reload(self.m)
+        report = {"name": "Pat Report", "first": "Pat", "group": "report", "email": "p@example.com"}
+        partner = {
+            "name": "Sam Partner",
+            "first": "Sam",
+            "group": "partner",
+            "email": "s@example.com",
+        }
+        with mock.patch.object(one_on_ones, "roster", lambda: [report, partner]):
+            self.assertEqual(m.team(), [report])
+
+    def test_one_person_without_an_address_does_not_break_the_rest(self):
+        self.m.team = lambda: PEOPLE + [{"name": "New Hire", "first": "New"}]
+        d = self.m.snapshot(gm=self.gm_ok, now=T0)
+        self.assertIsNone(d["error"])
+        self.assertEqual(len(d["people"][0]["blocks"]), 1)
+        self.assertEqual(d["people"][1]["error"], "no directory address")
+
+    def test_nobody_with_an_address_is_an_error(self):
+        self.m.team = lambda: [{"name": "New Hire", "first": "New"}]
+        d = self.m.snapshot(gm=self.gm_ok, now=T0)
+        self.assertIn("no directory address", d["error"])
+        self.assertEqual(self.calls, 0)
+
     def test_failed_first_read_is_an_error_not_an_empty_team(self):
         d = self.m.snapshot(gm=self.gm_fail, now=T0)
         self.assertTrue(d["error"])

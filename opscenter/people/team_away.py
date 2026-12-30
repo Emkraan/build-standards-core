@@ -3,7 +3,7 @@
 Who on the owner's team is out today and in the next two weeks, for the Action Center.
 
 Source: the meetings slot's `away` command (free/busy, status out of office only, DESIGN.md 12.14) for the owner's direct
-reports in one_on_ones.ROSTER. Times only, never subjects. The board composer (OPSCENTER_TEAM_AWAY) calls
+reports in one_on_ones.roster(). Times only, never subjects. The board composer (OPSCENTER_TEAM_AWAY) calls
 `snapshot()` on every refresh. The read runs at most every REFRESH_S, and the last good
 result is kept with an error note when a read fails, so a failed read never shows the team
 as all in (unknown never hides).
@@ -44,7 +44,8 @@ def _save(d):
 def team():
     import one_on_ones
 
-    return [p for p in one_on_ones.ROSTER if p.get("group", "report") == "report"]
+    # roster(), not ROSTER: a parameters entry may hold a name only, the address then comes from the directory pull.
+    return [p for p in one_on_ones.roster() if p.get("group", "report") == "report"]
 
 
 def _pull(people, gm=None):
@@ -52,13 +53,15 @@ def _pull(people, gm=None):
         import one_on_ones
 
         gm = one_on_ones._gm
-    raw = gm(
-        ["away", "--emails", ",".join(p["email"] for p in people), "--days", str(DAYS)], timeout=60
-    )
+    emails = [p["email"] for p in people if p.get("email")]
+    if people and not emails:
+        raise RuntimeError("no directory address for anyone on the team")
+    raw = gm(["away", "--emails", ",".join(emails), "--days", str(DAYS)], timeout=60)
     by_email = raw.get("people") or {}
     out = []
     for p in people:
-        r = by_email.get(p["email"].lower()) or {"error": "schedule missing", "blocks": []}
+        missing = "schedule missing" if p.get("email") else "no directory address"
+        r = by_email.get((p.get("email") or "").lower()) or {"error": missing, "blocks": []}
         out.append(
             {
                 "name": p["name"],
