@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -706,6 +707,85 @@ class Certificate(Work):
         self.assertEqual(code, 1)
         self.assertEqual(json.loads(out)["certificate"]["uncovered"], ["192.0.2.50"])
         self.assertNotIn("PRIVATE KEY", out)
+
+
+class SignatureStrength(Work):
+    def test_a_sha1_certificate_is_replaced_and_the_authority_kept(self):
+        tls = make_tls(self.dir / "tls")
+        self.assertTrue(pa.strong_leaf(tls / "edge.crt"))
+        ca = (tls / "ca.crt").read_bytes()
+        pa.openssl(
+            "x509", "-req", "-sha1", "-in", str(tls / "edge.csr"), "-CA", str(tls / "ca.crt"),
+            "-CAkey", str(tls / "ca.key"), "-CAserial", str(tls / "ca.srl"), "-CAcreateserial",
+            "-days", "90", "-extfile", str(tls / "leaf.cnf"), "-extensions", "v3",
+            "-out", str(tls / "edge.crt"),
+        )  # fmt: skip
+        self.assertFalse(pa.strong_leaf(tls / "edge.crt"))
+        make_tls(tls)
+        self.assertTrue(pa.strong_leaf(tls / "edge.crt"))
+        self.assertEqual((tls / "ca.crt").read_bytes(), ca)
+
+
+class EdgeHandshake(Work):
+    """One client cannot hold the listener, and a client that refuses the certificate is logged."""
+
+    def setUp(self):
+        super().setUp()
+        self.tls = make_tls(self.dir / "tls")
+        self.edge = pa.serve_edge("127.0.0.1", 0, "http://127.0.0.1:1", self.tls)
+        threading.Thread(target=self.edge.serve_forever, daemon=True).start()
+        self.addCleanup(self.edge.server_close)
+        self.addCleanup(self.edge.shutdown)
+
+    def connect(self):
+        return socket.create_connection(("127.0.0.1", self.edge.server_port), timeout=4)
+
+    def wait_for(self, err, text):
+        for _ in range(100):
+            if text in err.getvalue():
+                return
+            time.sleep(0.05)
+        self.fail(f"{text!r} not logged: {err.getvalue()!r}")
+
+    def test_a_silent_connection_does_not_block_the_next_client(self):
+        ctx = ssl.create_default_context(cafile=str(self.tls / "ca.crt"))
+        with redirect_stderr(io.StringIO()), self.connect():
+            time.sleep(0.2)
+            conn = http.client.HTTPSConnection(
+                "localhost", self.edge.server_port, context=ctx, timeout=4
+            )
+            self.addCleanup(conn.close)
+            conn.request("GET", "/health")
+            self.assertEqual(conn.getresponse().status, 502)  # answered: the upstream is down
+
+    def test_a_silent_connection_is_dropped_and_logged(self):
+        err = io.StringIO()
+        with mock.patch.object(pa, "HANDSHAKE_SECONDS", 0.2), redirect_stderr(err), self.connect():
+            self.wait_for(err, "edge: 127.0.0.1 handshake failed")
+
+    def test_a_client_that_refuses_the_certificate_is_logged(self):
+        err = io.StringIO()
+        with redirect_stderr(err):
+            raw = self.connect()
+            self.addCleanup(raw.close)
+            with self.assertRaises(ssl.SSLError):
+                ssl.create_default_context().wrap_socket(raw, server_hostname="localhost")
+            self.wait_for(err, "edge: 127.0.0.1 ")
+        self.assertIn("failed", err.getvalue())
+
+    def test_https_sent_to_the_trust_port_is_one_log_line(self):
+        plain = pa.serve_trust_listener("127.0.0.1", 0, {"dir": str(self.tls), "edge_port": 1})
+        threading.Thread(target=plain.serve_forever, daemon=True).start()
+        self.addCleanup(plain.server_close)
+        self.addCleanup(plain.shutdown)
+        err = io.StringIO()
+        with (
+            redirect_stderr(err),
+            socket.create_connection(("127.0.0.1", plain.server_port), timeout=4) as s,
+        ):
+            s.sendall(b"\x16\x03\x01 \x00\x01 \x02 \x03\r\n")
+            self.wait_for(err, "edge-trust: 127.0.0.1 unreadable request")
+        self.assertNotIn("Traceback", err.getvalue())
 
 
 class TrustPage(Work):
