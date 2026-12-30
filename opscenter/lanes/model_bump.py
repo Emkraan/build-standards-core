@@ -65,6 +65,7 @@ def _targets():
             "state_file": "model-bump.json",
             "tag": "[primary MODEL BUMP]",
             "ticket": "bump",
+            "ignore_checks_regex": "",
         },
         "secondary": {
             "repo": "owner/secondary-repo",
@@ -74,6 +75,7 @@ def _targets():
             "tag": "[secondary MODEL BUMP]",
             "ticket": "bump",
             "config_file": "secondary-model-bump.json",
+            "ignore_checks_regex": "",
         },
     }
     for name, over in cfg.items():
@@ -171,7 +173,14 @@ def version(provider, model_id):
 def bump_config():
     pol = load_json(POLICY, {})
     cfg = (pol.get("model_bump") or {}) if TARGET == "primary" else pol
-    return {"ticket": str(cfg.get("ticket", _T["ticket"])), "enabled": cfg.get("enabled", True)}
+    ignore = cfg.get(
+        "ignore_checks_regex", pol.get("ignore_checks_regex", _T.get("ignore_checks_regex", ""))
+    )
+    return {
+        "ticket": str(cfg.get("ticket", _T["ticket"])),
+        "enabled": cfg.get("enabled", True),
+        "ignore_checks_regex": ignore or "",
+    }
 
 
 def models_at(ref):
@@ -209,11 +218,21 @@ def shape_problems(files, base, head):
     return problems
 
 
-def checks_state(rollup):
-    """(green, red_names, pending_names, ai_review_result) from statusCheckRollup."""
+def checks_state(rollup, ignore=""):
+    """(green, red_names, pending_names, ai_review_result) from statusCheckRollup.
+    Checks whose name matches `ignore` (ignore_checks_regex) never count, the same
+    way the own pull request lane reads a rollup: a repository can carry a check
+    that always fails by design, such as a preview deployment the host refuses for
+    a non member author. An unreadable pattern ignores nothing (fail closed)."""
+    try:
+        skip = re.compile(ignore) if ignore else None
+    except re.error:
+        skip = None
     best = {}
     for c in rollup or []:
         name = c.get("name") or c.get("context") or "?"
+        if skip and skip.search(name):
+            continue
         val = (c.get("conclusion") or c.get("state") or c.get("status") or "PENDING").upper()
         ts = c.get("startedAt") or c.get("startedat") or ""
         if name not in best or ts >= best[name][0]:
@@ -253,7 +272,7 @@ def open_bump_prs(prefix):
     return [p for p in prs if p["headRefName"].startswith(prefix)]
 
 
-def progress_pr(st, pr, out):
+def progress_pr(st, pr, out, cfg):
     n = pr["number"]
     v = gh(
         [
@@ -271,7 +290,8 @@ def progress_pr(st, pr, out):
     _, base_json, _ = models_at("main")
     _, head_json, _ = models_at(head)
     problems = shape_problems(files, base_json, head_json)
-    green, red, pending, ai = checks_state(v.get("statusCheckRollup"))
+    ignore = cfg.get("ignore_checks_regex", "")
+    green, red, pending, ai = checks_state(v.get("statusCheckRollup"), ignore)
     rec = st.setdefault("prs", {}).setdefault(str(n), {})
     if v.get("mergeable") == "CONFLICTING":
         problems.append("merge conflict with main")
@@ -469,7 +489,7 @@ def tick():
         prefix = f"{cfg['ticket']}-review-model-bump-"
         prs = open_bump_prs(prefix)
         for pr in prs:
-            progress_pr(st, pr, out)
+            progress_pr(st, pr, out, cfg)
         due = NOW.timestamp() - float(st.get("last_discovery_epoch", 0)) >= DISCOVERY_INTERVAL_S
         if not prs and due:
             st["last_discovery_epoch"] = NOW.timestamp()
