@@ -89,6 +89,7 @@ class Off(Base):
                         "/api/active-builds",
                         "/api/now",
                         "/api/disk",
+                        "/api/post-merge",
                     )
                 )
             ]
@@ -125,7 +126,7 @@ class Off(Base):
     def test_nothing_is_imported_either(self):
         code = (
             f"import sys; sys.path.insert(0, {str(HERE)!r}); import routes; routes.build(); "
-            "print([m for m in ('log_intake', 'reports', 'active_builds', 'disk_cleanup', 'worktree_cleanup', 'now_feed') if m in sys.modules])"
+            "print([m for m in ('log_intake', 'reports', 'active_builds', 'disk_cleanup', 'worktree_cleanup', 'now_feed', 'post_merge_checks') if m in sys.modules])"
         )
         env = {k: v for k, v in os.environ.items() if not k.startswith("OPSCENTER_")}
         out = subprocess.run(
