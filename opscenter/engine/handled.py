@@ -22,6 +22,12 @@ Rules (automation-safety 1.6, a dismissed item stays dismissed until its problem
     similarity at or above TITLE_THRESHOLD. Ref and source matches also need topic_overlap >=
     TOPIC_MIN, because one ticket or one 1:1 thread carries unrelated asks and the model sometimes
     mis-cites them.
+  - A repeat under the SAME fp whose source got a newer message takes a recurrence fp, derived from
+    the previous fp and the time of the decision, so it shows again, a Resolve on it sticks, and the
+    next message brings it back once more.
+  - A 1:1 chat carries many topics under one cid. When its messages are known (msgs in the report), only a
+    newer message about the item counts as evidence, and a decision taken after that message on the
+    same topic keeps the item hidden. Unknown text shows the item.
   - A matched item takes the handled fingerprint (fp) and keeps its own in fp_alias_of, so the app
     files it with that decision instead of showing it as new, and Restore still works.
 """
@@ -29,6 +35,7 @@ Rules (automation-safety 1.6, a dismissed item stays dismissed until its problem
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import re
 
 ALIAS_ACTS = ("resolved", "ignored", "ignored_forever", "snoozed")
@@ -38,6 +45,17 @@ TOPIC_MIN = 0.2
 TITLE_WINDOW_DAYS = 30
 RESOLVED_WINDOW_DAYS = 30
 MIN_TOKENS = 3
+# Topic overlap at which a later decision stands in for the one a message reopened.
+SUPERSEDE_MIN = 0.3
+RECURRENCE_HOPS = 20  # resolve then new message cycles followed on one item
+CHAT_TOPIC_MIN = 2
+# Generic chat words that say nothing about which topic a message is on.
+CHAT_WORDS = """
+take hand give get make off team list ask asks confirm check send sent update decide
+answer reply follow up do done you we this that what will can should would just ok okay
+yes need it ticket tickets pr
+"""
+CHAT_GENERIC = set(CHAT_WORDS.split())
 
 # Words that carry status or tone, not the issue. The model changes these run to run.
 STOP = {
@@ -142,30 +160,62 @@ def is_deterministic(item: dict) -> bool:
     return str(item.get("key") or "").strip().lower().startswith(DETERMINISTIC_PREFIXES)
 
 
-def evidence_from_report(report: dict | None) -> dict | None:
+class Evidence(dict):
+    """{cid: newest received iso}, plus .msgs {cid: [(iso, text), ...]} for chat threads that carry many
+    topics (a whole 1:1 chat is one cid). A plain dict still works as evidence."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.msgs = {}
+
+
+def evidence_from_report(report: dict | None) -> Evidence | None:
     """{cid: newest received iso} from ac-routing-report.json considered_list. None when the
-    report is missing or has no list, so callers can tell unknown from nothing new."""
+    report is missing or has no list, so callers can tell unknown from nothing new. An entry that
+    carries its recent messages ("msgs", 1:1 threads) fills .msgs too."""
     if not isinstance(report, dict) or not isinstance(report.get("considered_list"), list):
         return None
-    out = {}
+    out = Evidence()
     for c in report["considered_list"]:
         cid, rcv = (c or {}).get("cid"), (c or {}).get("received")
         if cid and rcv and (cid not in out or str(rcv) > str(out[cid])):
             out[cid] = rcv
+        if cid and isinstance((c or {}).get("msgs"), list):
+            out.msgs[cid] = [
+                (m.get("t"), m.get("x") or "") for m in c["msgs"] if isinstance(m, dict)
+            ]
     return out
+
+
+def on_topic(item: dict, text: str) -> bool:
+    """A chat message is about the item when it names one of the item's tickets, or shares at least
+    CHAT_TOPIC_MIN distinctive words with the item's title and key."""
+    up = str(text or "").upper()
+    for ref in item.get("refs") or []:
+        ref = str(ref or "").upper().strip()
+        if ref and re.search(rf"(?<![A-Z0-9]){re.escape(ref)}(?![A-Z0-9])", up):
+            return True
+    key = str(item.get("key") or "").replace("-", " ")
+    topic = _tokens(f"{item.get('title') or ''} {key}") - CHAT_GENERIC
+    return len(topic & _tokens(text)) >= CHAT_TOPIC_MIN
 
 
 def has_new_evidence(item: dict, rec: dict, evidence: dict | None):
     """True when a source of the item got a message after the owner's decision, False when not,
-    None when the evidence report is unreadable."""
+    None when the evidence report is unreadable. In a chat thread whose messages are known, only a
+    newer message on the item's topic counts. Unknown message text fails toward showing."""
     if evidence is None:
         return None
     at = _parse(rec.get("at"))
     if not at:
         return None
+    msgs_by_cid = getattr(evidence, "msgs", {})
     for cid in item.get("cids") or []:
         rcv = _parse(evidence.get(cid))
-        if rcv and rcv > at:
+        if not (rcv and rcv > at):
+            continue
+        newer = [x for t, x in msgs_by_cid.get(cid) or [] if (_parse(t) or rcv) > at]
+        if not newer or any(not x.strip() or on_topic(item, x) for x in newer):
             return True
     return False
 
@@ -231,6 +281,7 @@ def find_match(item: dict, handled: dict, now=None, evidence=None, first_seen=No
     title = item.get("title") or ""
     first_seen_at = _parse((first_seen or {}).get(item.get("fp_alias_of") or item.get("fp")))
     best, best_reason, best_score, rank = None, None, 0.0, {"key": 3, "ref": 2, "source": 1}
+    unhidden = []  # same chat matches that a newer message on the topic brought back
     for fp, rec in handled.items():
         if not isinstance(rec, dict) or not _active(rec, now):
             continue
@@ -240,22 +291,94 @@ def find_match(item: dict, handled: dict, now=None, evidence=None, first_seen=No
         if rec.get("act") != "ignored_forever":
             fresh = has_new_evidence(item, rec, evidence)
             if fresh:
+                if cids & set((rec.get("item") or {}).get("cids") or []):
+                    unhidden.append(rec)
                 continue  # the conversation moved on after the owner's decision, show it
             if fresh is None and rec.get("act") == "resolved":
                 continue  # unknown never hides a resolved repeat
         s = rank.get(reason, 0) + score
         if s > best_score:
             best, best_reason, best_score = fp, reason, s
+    if not best and unhidden:
+        best, best_reason = superseding_decision(item, unhidden, handled, now, evidence)
     return (best, best_reason) if best else (None, None)
 
 
+def newest_on_topic(item: dict, after: dt.datetime, evidence) -> dt.datetime | None:
+    """Time of the newest chat message on the item's topic after `after`, None when no known
+    message qualifies (unknown text never counts)."""
+    newest = None
+    msgs_by_cid = getattr(evidence, "msgs", {}) or {}
+    for cid in item.get("cids") or []:
+        for t, x in msgs_by_cid.get(cid) or []:
+            tt = _parse(t)
+            if tt and tt > after and on_topic(item, x) and (newest is None or tt > newest):
+                newest = tt
+    return newest
+
+
+def superseding_decision(item: dict, unhidden: list, handled: dict, now, evidence):
+    """A newer message on the topic brought a same chat match back, but the owner may have decided the
+    topic again AFTER that message, under a card that never recorded the chat. The item then repeats the
+    latest such decision when its topic overlap is at least SUPERSEDE_MIN. Returns (fp, reason)."""
+    last = None
+    for rec in unhidden:
+        at0 = _parse(rec.get("at"))
+        t = newest_on_topic(item, at0, evidence) if at0 else None
+        if t is None:
+            return None, None  # message text unknown for this match, fail toward showing
+        last = t if last is None or t > last else last
+    if last is None:
+        return None, None
+    best, best_at = None, None
+    for fp, rec in handled.items():
+        if not isinstance(rec, dict) or not _active(rec, now):
+            continue
+        at = _parse(rec.get("at"))
+        if not at or at <= last or at > now:
+            continue
+        score = topic_overlap(item, rec.get("item") or {})
+        if score >= SUPERSEDE_MIN and (best_at is None or at > best_at):
+            best, best_at = (fp, f"superseded {score:.2f}"), at
+    return best or (None, None)
+
+
+def recurrence_fp(item: dict, handled: dict, evidence: dict | None):
+    """The fp an item takes when it repeats a decision under the SAME fp and a source got a message
+    after that decision. Each recurrence fp is derived from the previous fp and the time of the decision
+    it follows, so a Resolve on the recurrence sticks and a later message brings it back again. None when
+    nothing recurred, the evidence is unreadable, or the decision is ignored_forever."""
+    fp = item.get("fp")
+    rec = handled.get(fp) if fp else None
+    if not isinstance(rec, dict) or evidence is None or is_deterministic(item):
+        return None
+    moved = False
+    for _ in range(RECURRENCE_HOPS):
+        if rec.get("act") == "ignored_forever" or has_new_evidence(item, rec, evidence) is not True:
+            break
+        fp = "ac_" + hashlib.sha1(f"recur:{fp}@{rec.get('at')}".encode()).hexdigest()[:12]
+        moved = True
+        rec = handled.get(fp)
+        if not isinstance(rec, dict):
+            break
+    return fp if moved else None
+
+
 def alias_items(items: list, handled: dict, now=None, evidence=None, first_seen=None) -> list:
-    """Re-point items that repeat a handled decision at that decision's fp.
+    """Re-point items that repeat a handled decision at that decision's fp, or at a recurrence fp when
+    the decision is on the item's own fp and its source moved on after it.
     Items must already carry their own "fp". Returns [(old_fp, new_fp, reason)]."""
     out = []
     for it in items:
         fp = it.get("fp")
-        if not fp or fp in handled:
+        if not fp:
+            continue
+        if fp in handled:
+            new = recurrence_fp(it, handled, evidence)
+            if new:
+                it["fp_alias_of"] = fp
+                it["fp"] = new
+                out.append((fp, new, "recurred"))
             continue
         match, reason = find_match(it, handled, now, evidence, first_seen)
         if match and match != fp:

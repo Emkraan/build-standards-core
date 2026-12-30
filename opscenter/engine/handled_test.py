@@ -264,5 +264,121 @@ class AliasTest(unittest.TestCase):
         self.assertNotIn("why", out["a"])
 
 
+class RecurrenceTest(unittest.TestCase):
+    """The same key comes back when its source moved on after the decision."""
+
+    AT = "2026-10-14T19:10:00Z"
+
+    def item(self):
+        return {"fp": "ac_k", "key": "k", "title": "T", "cids": ["chat:2"]}
+
+    def test_same_key_repeat_with_a_newer_message_recurs(self):
+        handled = {"ac_k": rec("resolved", "T", key="k", at=self.AT)}
+        it = self.item()
+        moved = H.alias_items([it], handled, NOW, evidence={"chat:2": "2026-10-14T19:20:00Z"})
+        self.assertEqual(moved[0][2], "recurred")
+        self.assertEqual(it["fp_alias_of"], "ac_k")
+        self.assertNotIn(it["fp"], handled)
+
+    def test_resolving_the_recurrence_sticks_until_the_next_message(self):
+        base = {"ac_k": rec("resolved", "T", key="k", at=self.AT)}
+        ev = {"chat:2": "2026-10-14T19:20:00Z"}
+        first, again, later = self.item(), self.item(), self.item()
+        H.alias_items([first], base, NOW, evidence=ev)
+        handled = dict(
+            base, **{first["fp"]: rec("resolved", "T", key="k", at="2026-10-14T20:00:00Z")}
+        )
+        H.alias_items([again], handled, NOW, evidence=ev)
+        self.assertEqual(again["fp"], first["fp"])
+        H.alias_items([later], handled, NOW, evidence={"chat:2": "2026-10-14T21:00:00Z"})
+        self.assertNotIn(later["fp"], handled)
+
+    def test_no_newer_message_unknown_evidence_or_ignored_forever_stays(self):
+        old, new = {"chat:2": "2026-10-14T19:00:00Z"}, {"chat:2": "2026-10-14T19:20:00Z"}
+        for act, ev in (("resolved", old), ("resolved", None), ("ignored_forever", new)):
+            it = self.item()
+            handled = {"ac_k": rec(act, "T", key="k", at=self.AT)}
+            self.assertEqual(H.alias_items([it], handled, NOW, evidence=ev), [])
+            self.assertEqual(it["fp"], "ac_k")
+
+
+class ChatTopicTest(unittest.TestCase):
+    """One 1:1 chat is one source, so only a newer message about the item counts."""
+
+    CID = "chat.1on1:person-a"
+    WHEN = dt.datetime(2026, 10, 29, 12, 0, tzinfo=dt.timezone.utc)
+
+    def setUp(self):
+        self.handled = {
+            "ac_old": rec(
+                "resolved",
+                "Send the vendor address list to the network group",
+                key="vendor-address-list",
+                refs=["OPS-43"],
+                cids=[self.CID],
+                at="2026-10-28T21:00:00Z",
+                why="The vendor address list is ready",
+            )
+        }
+        self.item = {
+            "fp": "ac_new",
+            "key": "vendor-address-handoff",
+            "title": "Send the vendor address list to the network group",
+            "refs": ["OPS-43"],
+            "cids": [self.CID],
+            "why": "The vendor address list is ready",
+        }
+
+    def fp(self, *msgs, extra=None):
+        entry = {"cid": self.CID, "received": max(t for t, _ in msgs)}
+        entry["msgs"] = [{"t": t, "x": x} for t, x in msgs]
+        ev = H.evidence_from_report({"considered_list": [entry]})
+        H.alias_items([self.item], dict(self.handled, **(extra or {})), self.WHEN, evidence=ev)
+        return self.item["fp"]
+
+    def test_an_unrelated_message_keeps_it_hidden(self):
+        self.assertEqual(self.fp(("2026-10-29T00:03:00Z", "Lunch on Friday?")), "ac_old")
+
+    def test_a_message_naming_the_ticket_brings_it_back(self):
+        self.assertEqual(self.fp(("2026-10-29T00:03:00Z", "OPS-43 is on hold")), "ac_new")
+
+    def test_a_longer_ticket_number_is_not_the_ticket(self):
+        self.assertEqual(self.fp(("2026-10-29T00:03:00Z", "OPS-431 is on hold")), "ac_old")
+
+    def test_a_message_sharing_topic_words_brings_it_back(self):
+        self.assertEqual(self.fp(("2026-10-29T00:03:00Z", "the vendor address is wrong")), "ac_new")
+
+    def test_a_message_with_no_text_shows_the_item(self):
+        self.assertEqual(self.fp(("2026-10-29T00:03:00Z", "")), "ac_new")
+
+    def test_a_report_with_no_messages_shows_the_item(self):
+        ev = H.evidence_from_report(
+            {"considered_list": [{"cid": self.CID, "received": "2026-10-29T00:03:00Z"}]}
+        )
+        H.alias_items([self.item], self.handled, self.WHEN, evidence=ev)
+        self.assertEqual(self.item["fp"], "ac_new")
+
+    def later(self, title):
+        return {"ac_later": rec("resolved", title, at="2026-10-29T06:00:00Z")}
+
+    def test_a_later_decision_on_the_topic_keeps_it_hidden(self):
+        msg = ("2026-10-29T00:03:00Z", "the vendor address list changed")
+        extra = self.later("Vendor address list resent to firewall owners")
+        self.assertEqual(self.fp(msg, extra=extra), "ac_later")
+
+    def test_a_message_after_that_decision_or_an_unrelated_decision_shows_it(self):
+        extra = self.later("Vendor address list resent to firewall owners")
+        self.assertEqual(
+            self.fp(("2026-10-29T07:00:00Z", "the vendor address list changed"), extra=extra),
+            "ac_new",
+        )
+        self.setUp()
+        extra = self.later("Approve the storage budget")
+        self.assertEqual(
+            self.fp(("2026-10-29T00:03:00Z", "the vendor address list changed"), extra=extra),
+            "ac_new",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

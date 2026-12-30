@@ -1773,7 +1773,7 @@ The app adopts the ops center layout standard (`standards/ops-center-layout.md`)
 
 **Page renderer** (`engine/doc_render.py`). Repo markdown to docs home HTML (the shallowest heading becomes the top heading, code byte-exact, ASCII normalized, no prose semicolons), `stamp()` for the verified-against footer and `sanitize_check()` with configured internal terms (`DOC_RENDER_INTERNAL_TERMS`). Ordered lists render as bullets, as in the reference.
 
-**Compared and unchanged.** The resolved card that returns when a new message lands under the same key is already in `engine/handled.py` (module and tests identical to the reference apart from wording); nothing to lift.
+**Handled items that move on.** `engine/handled.py` gives an item that repeats a decision under the same key a recurrence id once its source gets a newer message, so it shows again and a Resolve on it sticks until the next message. In a 1:1 chat (`msgs` in the routing report, the last 30 messages, 300 characters each) only a newer message about the item counts, and a later decision on the same topic keeps the item hidden. A message with no readable text shows the item.
 ### 12.58 The optional reports module, parts two to five (dates, definitions, grants, preview)
 
 All of it sits under `server/modules/reports/`, is imported only when `OPSCENTER_REPORTS` is set, and has no import side effect (12.57).
