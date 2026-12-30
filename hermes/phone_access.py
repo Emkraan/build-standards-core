@@ -539,7 +539,7 @@ def make_trust_handler(trust: dict):
                 if path
                 else "unreadable request, not http"
             )
-            edge_log(f"edge-trust: {self.client_address[0]} {what}")
+            getattr(self.server, "log", edge_log)(f"edge-trust: {self.client_address[0]} {what}")
 
         def _go(self):
             if serve_trust(self, trust):
@@ -931,6 +931,9 @@ def edge_log(line: str) -> None:
     sys.stderr.write(line + "\n")
 
 
+HANDSHAKE_SECONDS = 10
+
+
 class EdgeServer(ThreadingHTTPServer):
     """The TLS listener. Each handshake runs in its connection's own thread with a time limit, so a
     client that connects and says nothing cannot keep the next one waiting. A failed handshake is one
@@ -941,15 +944,17 @@ class EdgeServer(ThreadingHTTPServer):
 
     def __init__(self, address, handler, ctx: ssl.SSLContext):
         self.ctx = ctx
+        self.log = edge_log
+        self.handshake_seconds = HANDSHAKE_SECONDS
         super().__init__(address, handler)
 
     def finish_request(self, request, client_address):
-        request.settimeout(HANDSHAKE_SECONDS)
+        request.settimeout(self.handshake_seconds)
         try:
             tls = self.ctx.wrap_socket(request, server_side=True)
         except OSError as exc:  # ssl.SSLError and the timeout are both OSError
             reason = getattr(exc, "reason", None) or type(exc).__name__
-            edge_log(f"edge: {client_address[0]} handshake failed: {reason}")
+            self.log(f"edge: {client_address[0]} handshake failed: {reason}")
             return
         try:
             tls.settimeout(None)
@@ -957,16 +962,13 @@ class EdgeServer(ThreadingHTTPServer):
         except (
             ssl.SSLError
         ) as exc:  # with TLS 1.3 a refused certificate is only heard at the first read
-            edge_log(f"edge: {client_address[0]} connection failed: {exc.reason}")
+            self.log(f"edge: {client_address[0]} connection failed: {exc.reason}")
         except (ConnectionError, TimeoutError):
             pass  # the client went away
         finally:
             with contextlib.suppress(OSError):
                 tls.shutdown(socket.SHUT_WR)
             tls.close()
-
-
-HANDSHAKE_SECONDS = 10
 
 
 def serve_edge(

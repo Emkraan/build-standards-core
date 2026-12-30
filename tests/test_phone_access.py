@@ -740,12 +740,10 @@ class EdgeHandshake(Work):
     def connect(self):
         return socket.create_connection(("127.0.0.1", self.edge.server_port), timeout=4)
 
-    def capture(self):
-        """The log lines, taken at the function: tests that run side by side share sys.stderr."""
+    def capture(self, server):
+        """The log lines of this server only: tests that run side by side share the module and stderr."""
         lines = []
-        patch = mock.patch.object(pa, "edge_log", lines.append)
-        patch.start()
-        self.addCleanup(patch.stop)
+        server.log = lines.append
         return lines
 
     def wait_for(self, err, text):
@@ -757,7 +755,7 @@ class EdgeHandshake(Work):
 
     def test_a_silent_connection_does_not_block_the_next_client(self):
         ctx = ssl.create_default_context(cafile=str(self.tls / "ca.crt"))
-        self.capture()
+        self.capture(self.edge)
         with self.connect():
             time.sleep(0.2)
             conn = http.client.HTTPSConnection(
@@ -768,12 +766,13 @@ class EdgeHandshake(Work):
             self.assertEqual(conn.getresponse().status, 502)  # answered: the upstream is down
 
     def test_a_silent_connection_is_dropped_and_logged(self):
-        err = self.capture()
-        with mock.patch.object(pa, "HANDSHAKE_SECONDS", 0.2), self.connect():
+        err = self.capture(self.edge)
+        self.edge.handshake_seconds = 0.2
+        with self.connect():
             self.wait_for(err, "edge: 127.0.0.1 handshake failed")
 
     def test_a_client_that_refuses_the_certificate_is_logged(self):
-        err = self.capture()
+        err = self.capture(self.edge)
         raw = self.connect()
         self.addCleanup(raw.close)
         with self.assertRaises(ssl.SSLError):
@@ -785,7 +784,7 @@ class EdgeHandshake(Work):
         threading.Thread(target=plain.serve_forever, daemon=True).start()
         self.addCleanup(plain.server_close)
         self.addCleanup(plain.shutdown)
-        err = self.capture()
+        err = self.capture(plain)
         with socket.create_connection(("127.0.0.1", plain.server_port), timeout=4) as s:
             s.sendall(b"\x16\x03\x01 \x00\x01 \x02 \x03\r\n")
             self.wait_for(err, "edge-trust: 127.0.0.1 unreadable request")
