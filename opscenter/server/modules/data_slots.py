@@ -11,6 +11,7 @@ Files:    tracker/sprint.json      {sprint, me, items[]}                       G
           tracker/approvals.json   {pending[], inflight[]}                     GET /api/jira/approvals
           tracker/needs-me.json    {items[]}                                   GET /api/jira/needs-me
           people/board.json        {people[], sources}                         GET /api/one-on-ones
+          people/replied.json      {replied[]}                                 GET /api/action-center/replied
           A missing file answers the empty page, never a 404 (a 404 means the slot is off). A file that is not a JSON object is an error the
           page shows (HTTP 502), never an empty page. generated_utc is the file's modification time unless the file carries one, and
           count is the length of items when the file does not carry it.
@@ -113,6 +114,11 @@ def board(fresh=False):
     return d
 
 
+def replied():
+    """The Replied chips of the Action Center. Read only: the reopen write stays absent."""
+    return {"replied": _listed(_read("people/replied.json", {"replied": []}), "replied")["replied"]}
+
+
 def register(r, tracker=False, people=False):
     """The read routes of the slots that are in files mode."""
     if tracker:
@@ -127,3 +133,4 @@ def register(r, tracker=False, people=False):
         r.add("GET", "/api/jira/needs-me", lambda q: needs_me(), name="data_slots.needs_me")
     if people:
         r.add("GET", "/api/one-on-ones", lambda q: board(), name="data_slots.board")
+        r.add("GET", "/api/action-center/replied", lambda q: replied(), name="data_slots.replied")
