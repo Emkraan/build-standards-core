@@ -2127,6 +2127,8 @@ export interface PlatformReviews {
   // Epoch seconds of the last My PRs rebuild (the server refreshes it in the background).
   my_prs_refreshed?: number | null
   generated_utc: string
+  // False when the server has no review configuration, so there is no queue to age.
+  configured?: boolean
   queue_updated: string | null
   needs_me: PlatformNeed[]
   needs_in_flight?: PlatformNeed[]

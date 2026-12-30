@@ -6,11 +6,12 @@ import type { PaletteItem } from '@kit'
 import { CommandPalette, IconSearch, openCommandPalette, useShell, useShortcut, useTheme } from '@kit'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { IconFile, IconLink, IconPalette, IconUser, IconZap } from '../components/icons'
+import { IconFile, IconLink, IconPalette, IconPullRequest, IconUser, IconZap } from '../components/icons'
 import type { SearchHit } from '../lib/data'
-import { fetchSearch, hermesSessionUrl, useData, useExtensions, useJiraNeedsMe, useOneOnOnes } from '../lib/data'
+import { fetchSearch, hermesSessionUrl, useData, useExtensions, useJiraNeedsMe, useOneOnOnes, useRepoReviews } from '../lib/data'
 import { pagesAll } from '../lib/extensions'
 import { hostOf, LINK_GROUPS } from '../pages/links/catalog'
+import { reviewRepos } from '../lib/reviewRepos'
 import { peopleSlot } from '../lib/peopleSlot'
 import { trackerSlot } from '../lib/trackerSlot'
 import { groupsFor } from './nav'
@@ -48,6 +49,7 @@ export default function SearchPalette() {
   const peopleOn = peopleSlot(oo) === 'on'
   const { data: nm } = useJiraNeedsMe()
   const { data: ext } = useExtensions()
+  const { data: rr } = useRepoReviews()
   const trackerOn = trackerSlot(nm) !== 'off'
   const [open, setOpen] = useState(false)
   const [typed, setTyped] = usePaletteQuery()
@@ -110,6 +112,10 @@ export default function SearchPalette() {
         out.push({ id: `nav-${p.to}`, label: p.label, kind: 'Page', icon: n.icon, keywords: [p.to], onSelect: () => nav(p.to) })
       }
     }
+    for (const r of reviewRepos(rr?.repos)) {
+      const to = `/reviews/${r.slug}`
+      out.push({ id: `nav-${to}`, label: `Pull requests: ${r.label}`, kind: 'Page', icon: <IconPullRequest />, keywords: [to], onSelect: () => nav(to) })
+    }
     out.push({ id: 'nav-/search', label: 'Search page', kind: 'Page', icon: <IconSearch />, onSelect: () => nav('/search') })
     // The Links page catalog: picking one opens the console in a new tab.
     for (const g of LINK_GROUPS) {
@@ -165,7 +171,7 @@ export default function SearchPalette() {
       })
     }
     return out
-  }, [q, hits, ac, oo, peopleOn, trackerOn, ext, nav, setChoice, shell])
+  }, [q, hits, ac, oo, peopleOn, trackerOn, ext, rr, nav, setChoice, shell])
 
   return (
     <CommandPalette

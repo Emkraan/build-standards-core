@@ -732,6 +732,16 @@ class RoutesWithDataFiles(unittest.TestCase):
             self.assertTrue(body["generated_utc"], path)
         s, body = self.inner.js("GET", "/api/jira/needs-me")
         self.assertEqual((body["count"], body["live_ok"]), (0, True))
+        self.assertEqual(self.inner.js("GET", "/api/action-center/replied"), (200, {"replied": []}))
+
+    def test_the_replied_chips_come_from_their_file_and_have_no_reopen_write(self):
+        self.put("people/replied.json", json.dumps({"replied": [{"id": "a", "first": "Sam"}]}))
+        s, body = self.inner.js("GET", "/api/action-center/replied")
+        self.assertEqual((s, body["replied"][0]["id"]), (200, "a"))
+        self.put("people/replied.json", json.dumps({"replied": "x"}))
+        self.assertEqual(self.inner.js("GET", "/api/action-center/replied")[0], 502)
+        s, _ = self.inner.js("POST", "/api/action-center/replied/reopen", {"id": "a"})
+        self.assertEqual(s, 404)
 
     def test_a_file_is_served_with_its_own_rows_and_a_derived_count(self):
         self.put("tracker/backlog.json", json.dumps({"items": [{"key": "A-1"}, {"key": "A-2"}]}))
