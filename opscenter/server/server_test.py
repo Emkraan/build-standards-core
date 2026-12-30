@@ -609,6 +609,12 @@ class Routes(unittest.TestCase):
             s, body = self.js("POST", path, payload)
             self.assertEqual((s, body["error"]), (501, "no runtime configured"), path)
 
+    def test_a_curation_hint_dismiss_has_a_route_and_an_unknown_entry_is_a_404(self):
+        for payload in ({}, {"uid": "no-such-entry", "key": "stale:"}):
+            s, body = self.js("POST", "/api/eng-backlog/dismiss", payload)
+            self.assertEqual(s, 404)
+            self.assertNotEqual(body.get("error"), "not found")
+
     def test_the_sessions_route_is_absent_without_the_verb(self):
         os.environ["OPSCENTER_RUNTIME_CMD"] = json.dumps([sys.executable, "-c", "print('{}')"])
         self.assertEqual(self.js("GET", "/api/runtime/sessions")[0], 404)
@@ -732,6 +738,16 @@ class RoutesWithDataFiles(unittest.TestCase):
             self.assertTrue(body["generated_utc"], path)
         s, body = self.inner.js("GET", "/api/jira/needs-me")
         self.assertEqual((body["count"], body["live_ok"]), (0, True))
+        self.assertEqual(self.inner.js("GET", "/api/action-center/replied"), (200, {"replied": []}))
+
+    def test_the_replied_chips_come_from_their_file_and_have_no_reopen_write(self):
+        self.put("people/replied.json", json.dumps({"replied": [{"id": "a", "first": "Sam"}]}))
+        s, body = self.inner.js("GET", "/api/action-center/replied")
+        self.assertEqual((s, body["replied"][0]["id"]), (200, "a"))
+        self.put("people/replied.json", json.dumps({"replied": "x"}))
+        self.assertEqual(self.inner.js("GET", "/api/action-center/replied")[0], 502)
+        s, _ = self.inner.js("POST", "/api/action-center/replied/reopen", {"id": "a"})
+        self.assertEqual(s, 404)
 
     def test_a_file_is_served_with_its_own_rows_and_a_derived_count(self):
         self.put("tracker/backlog.json", json.dumps({"items": [{"key": "A-1"}, {"key": "A-2"}]}))

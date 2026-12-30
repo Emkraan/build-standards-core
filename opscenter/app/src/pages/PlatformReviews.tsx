@@ -12,6 +12,7 @@ import { DepTag, DepWaitLines, UnblocksLine } from '../components/DepWait'
 import { DiscussPr } from '../components/DiscussPr'
 import { EcrForm, HeldItem, WindowBrief } from '../components/MaintenanceHold'
 import { OwnerFlightPoll, OwnerRootItem } from '../components/OwnerRoots'
+import { PostMergeChecks } from '../components/PostMergeChecks'
 import { PendingSecrets, PrivNeedItem } from '../components/PrivilegedReviews'
 import { needsRelease, RunbookReleaseItem } from '../components/RunbookReleases'
 import { Tabs } from '../components/Tabs'
@@ -29,9 +30,11 @@ import {
   relTime,
   useNow,
   usePlatformReviews,
+  usePostMerge,
 } from '../lib/data'
 import { depConfirm, unblocks } from '../lib/deps'
 import { filterByPrState, platformPrState, PR_FILTER_STATES, PR_STATE_LABEL, prStateCounts, type PrState, type PrStateView } from '../lib/ownPrs'
+import { postMergeOpen } from '../lib/postMerge'
 import { gateFailures, policyFoot } from '../lib/reviewsFoot'
 import type { Tone } from './reviews/parts'
 import {
@@ -1104,6 +1107,7 @@ function InProgress() {
         )}
       </Card>
       <InProgressLoop />
+      <PostMergeChecks />
     </div>
   )
 }
@@ -1218,6 +1222,7 @@ function Shipped() {
 
 export function PlatformSection({ tab }: { tab?: string }) {
   const { data } = usePlatformReviews()
+  const { data: postMerge } = usePostMerge()
   const c = data?.counts
   const { platformWorking } = useActionCounts()
   const gateBad = gateFailures(data?.gate) >= 3
@@ -1238,7 +1243,7 @@ export function PlatformSection({ tab }: { tab?: string }) {
           {
             to: '/reviews/platform/progress',
             label: 'In progress',
-            n: c ? c.in_progress + (c.held_for_window || 0) : undefined,
+            n: c ? c.in_progress + (c.held_for_window || 0) + (postMergeOpen(postMerge) ?? 0) : undefined,
           },
           {
             to: '/reviews/platform/mine',
@@ -1264,7 +1269,7 @@ export function PlatformSection({ tab }: { tab?: string }) {
       </div>
       {data && (
         <p className="rh-foot">
-          queue updated {data.queue_updated ? relTime(data.queue_updated) : 'never'}
+          {data.queue_updated ? `queue updated ${relTime(data.queue_updated)}` : data.configured === false ? 'no review queue is configured' : 'queue updated never'}
           {foot && (
             <>
               {' '}

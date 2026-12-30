@@ -1619,6 +1619,11 @@ button.md-link { padding: 0; border: 0; background: transparent; font: inherit; 
   align-items: center;
   gap: var(--space-2);
 }
+@media (max-width: 640px) {
+  /* Several actions wrap under the title instead of pushing the page sideways on a phone. */
+  .hp-section-head, .hp-section-actions { flex-wrap: wrap; }
+  .hp-section-actions { flex: 0 1 auto; min-width: 0; }
+}
 .hp-section-desc {
   margin: var(--space-1) 0 0;
   color: var(--text-secondary);

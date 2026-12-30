@@ -1585,7 +1585,7 @@ page's rows: bucket (decide, todo, parked, done), outcome, severity (debt), goal
 the source of truth. A decision (approve, park, decline, reopen for improvements; accept, resolve for debt) rewrites only that entry's
 Status line in place under a file lock and keeps the old text after "Earlier:"; accepting a risk or closing debt needs a reason, and an entry
 whose heading is not unique is refused. Snooze is page-only (7 days, `ENGBL_HANDLED`). Routes: `GET /api/eng-backlog`, `POST
-/api/eng-backlog/decide`, `/handle` and `/tackle`. Tackle goes through the runtime slot (12.23): the entry as written and its source file
+/api/eng-backlog/decide`, `/handle`, `/dismiss` (a curation hint, for good) and `/tackle`. Tackle goes through the runtime slot (12.23): the entry as written and its source file
 become the session's prompt, and with no runtime configured the route answers 501. Differences from the running code: the long first-person
 session prompt (skills to load, message and comment rules, a resolve script path) was the agent's own and is not in core; the session's
 instructions are the runtime command's.
@@ -1594,7 +1594,8 @@ instructions are the runtime command's.
 
 `server/modules/live_truth.py` answers, from a short cache refreshed in a background thread, `pr_heads(repo)` (open PR number to head sha),
 `run(repo, run_id)` (status, head, attempt, environments a waiting run needs) and `pr_state(repo, pr)` (state, head, in queue, auto-merge armed,
-position; it reuses `lanes/merge_queue.read`). The first read of a key blocks once, later reads never wait, and a read that fails is `None`
+position; it reuses `lanes/merge_queue.read`). `queue_failure(repo, pr, since)` names the jobs (and the failing step) of the newest merge queue run
+of a PR that left the queue, so the card says what failed instead of only asking for another approval. The first read of a key blocks once, later reads never wait, and a read that fails is `None`
 (unknown), which never hides a card: the action endpoint re-verifies at click time. The code host binary is `LIVE_TRUTH_GH`, else `GH_BIN`, else `gh`.
 
 `lanes/review_threads.py` takes the caller's `gh(args, timeout=60, raw=False)` runner. `read` lists unresolved review conversations on a PR,
@@ -1773,7 +1774,7 @@ The app adopts the ops center layout standard (`standards/ops-center-layout.md`)
 
 **Page renderer** (`engine/doc_render.py`). Repo markdown to docs home HTML (the shallowest heading becomes the top heading, code byte-exact, ASCII normalized, no prose semicolons), `stamp()` for the verified-against footer and `sanitize_check()` with configured internal terms (`DOC_RENDER_INTERNAL_TERMS`). Ordered lists render as bullets, as in the reference.
 
-**Compared and unchanged.** The resolved card that returns when a new message lands under the same key is already in `engine/handled.py` (module and tests identical to the reference apart from wording); nothing to lift.
+**Handled items that move on.** `engine/handled.py` gives an item that repeats a decision under the same key a recurrence id once its source gets a newer message, so it shows again and a Resolve on it sticks until the next message. In a 1:1 chat (`msgs` in the routing report, the last 30 messages, 300 characters each) only a newer message about the item counts, and a later decision on the same topic keeps the item hidden. A message with no readable text shows the item.
 ### 12.58 The optional reports module, parts two to five (dates, definitions, grants, preview)
 
 All of it sits under `server/modules/reports/`, is imported only when `OPSCENTER_REPORTS` is set, and has no import side effect (12.57).
@@ -1991,6 +1992,8 @@ no write route is registered, so approvals, ticket moves and 1:1 edits are absen
 |---|---|---|
 | `OPSCENTER_TRACKER_FILES=1` | Work tracking: Sprint, Needs me, Backlog, Changes | `tracker/sprint.json`, `tracker/backlog.json`, `tracker/approvals.json`, `tracker/needs-me.json` |
 | `OPSCENTER_PEOPLE_FILES=1` | 1:1s, and the people gate for Team | `people/board.json` |
+
+The people files also take an optional `people/replied.json` (`{replied: []}`), the Replied chips of the Action Center.
 
 Each file is one JSON object in the shape its page already reads (the `SprintData`, `BacklogData`, `ApprovalsData`, `NeedsMeData` and
 `OneOnOneBoard` types in `app/src/lib/data.ts`; every key the page needs is also its own empty default):
@@ -2443,6 +2446,7 @@ Operator decision, 2026-12-02: build the remaining LAN login in the core, as the
 `engine/board_build.py` gains four guards a consumer that runs the bundle on a timer needed. Each is off or unchanged until configured, so a bundle with none of the settings writes the same files as before.
 
 - **Schedule verdicts.** `OPSCENTER_SCHEDULE` is JSON `{tz, days, from, to, slot_min, grace_min, synth_stale_min}`: the zone (default UTC), the weekdays (Monday is 0, default 0 to 4), the hours the collectors run in (`from <= hour < to`, default 0 to 24), the collector interval in minutes (10), the time a read gets to finish (30) and how old the analysis may be inside the window (120). With it set, every monitor row carries `lapsed` and the board carries `synth_stale`. A lapse is a last read older than the newest scheduled moment that is `grace_min` old, less one `slot_min`, so a quiet weekend or night is never a lapse. `synth_stale` is only ever true inside the window. A missing or unreadable stamp is a lapse and is stale (fail closed). The server owns the rule and a page shows the verdict. With the variable unset or unusable (a note is printed) neither key is written.
+- **Collector notice.** `app/src/components/CollectorNotice.tsx` shows both schedule verdicts as a warning in the notice tray of every page. It applies no age rule of its own, and with no verdict it shows nothing.
 - **Freeze sync.** `freeze.json` carries `sync` when a status file exists (`OPSCENTER_FREEZE_SYNC_STATUS`, else `freeze-sync-status.json` beside the freeze file): `{checked_at, last_ok, ok, error, stale}`. `stale` is true when the last run failed or the last good read is older than `OPSCENTER_FREEZE_SYNC_STALE_H` hours (36), or has none. A stopped job or a lapsed sign-in shows on the header instead of a quiet old calendar. With no status file there is no `sync` key. The page that reads it is the consumer's.
 - **Build lock.** One bundler at a time. A second run exits at once (or waits up to `OPSCENTER_BUNDLE_WAIT_S`, 60, with `--wait`) and writes nothing. The lock file is `OPSCENTER_BUNDLE_LOCK`, else `<state>/dashboard/.bundle.lock`. A host with no `fcntl` runs unlocked.
 - **Atomic, quiet writes.** `write_if_changed` writes a temp file and renames it, and writes nothing when the content is the same, so a reader never sees half a file and a file watcher sees no change for an unchanged dataset.
@@ -2596,7 +2600,9 @@ reason to change the module.
 6. **Merge queue.** Puts a pull request into the main branch's merge queue and proves it got there: it
    reads the pull request, cancels a stale auto merge request (which would make a later auto merge a
    silent no-op), enqueues, then re-reads until the pull request is queued, merged or (a repo with no
-   merge queue only) has an auto merge request. Anything else raises. Review threads the owner left
+   merge queue only) has an auto merge request. Anything else raises. A draft is refused before anything is
+   written. A check that was cancelled as a duplicate and replaced by a later success is re-run once per head,
+   then the enqueue is tried once more. Review threads the owner left
    open must be resolved first because the branch requires it.
 7. **Queued docs approvals.** Drains an approval inbox into the docs home every minute and appends an
    applied ledger (`approve-inbox.jsonl`, `approve-applied.jsonl`). Sent back proposals are rewritten

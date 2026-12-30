@@ -25,5 +25,9 @@ health file instead (wake on the Nth consecutive failure, then once per cooldown
 | `inbound_mail_gate.py` | Wake gate for the inbound mail monitor: pulls once (the puller advances its checkpoint), spools the batch, accumulates what the scorer kept, wakes the agent only for an urgent item or a scheduled drain, backs off a failing puller | `GATE_MAIL_PULLER` (a command list), `GATE_MAIL_SPOOL`, `GATE_MAIL_SENTINELS` | `inbound_gates_test.py` |
 | `inbound_chat_gate.py` | The same for chat: any number of sources (a platform's surfaces, a second platform), an optional source failing never blocks the rest, a persisted alert baseline for monitoring channels | `GATE_CHAT_SOURCES` (JSON), `GATE_CHAT_SPOOL`, `GATE_CHAT_BASELINE` | `inbound_gates_test.py` (17 tests for all three) |
 
+`sprint_close_gate.py` also wakes for a ticket on a plain hold behind an open blocker (once per set of blockers and
+statuses, from `open_blockers` rows of `key`, `status`, `summary`) and for a Needs me ask left unanswered for
+`SPRINT_CLOSE_STALE_ASK_DAYS` days (3).
+
 The scanner, the catalog tool and the tracker driver are slot code the consumer supplies; the gates call them as
 subprocesses and treat a failure as a failure, never as nothing to do. `gatehelp.py` is test support.

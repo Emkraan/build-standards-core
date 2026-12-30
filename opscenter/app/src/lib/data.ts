@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ActiveBuildsFeed, ActiveBuildsState, StopAnswer } from './activeBuilds'
 import type { NowFeed, NowFeedState } from './nowFeed'
+import type { PostMergeState, PostMergeView } from './postMerge'
 import type { ExtensionManifest, ExtensionRows, ExtensionsState } from './extensions'
 import type { PlatformArea } from './platformAreas'
 import { apiTopic, dataTopic, declare, onStatus, stretchedMs, subscribe } from './live'
@@ -1039,6 +1040,14 @@ export const useNowFeed = createLiveStore<NowFeedState>(async () => {
   if (!res.ok) throw new Error(`api/now -> ${res.status}`)
   return { configured: true, ...((await res.json()) as NowFeed) }
 }, 15_000)
+// GET /api/post-merge exists only when the consumer configured a provider (server/modules/post_merge_checks.py), so a 404 means there is none and
+// the card is hidden. It is read only.
+export const usePostMerge = createLiveStore<PostMergeState>(async () => {
+  const res = await fetch(`${BASE}api/post-merge`, { cache: 'no-cache' })
+  if (res.status === 404) return { configured: false }
+  if (!res.ok) throw new Error(`api/post-merge -> ${res.status}`)
+  return { configured: true, ...((await res.json()) as PostMergeView) }
+}, 60_000)
 // POST /api/active-builds/stop exists only when the builds provider can stop. The first call is a dry run that returns the plan and its
 // approval, the second carries the typed title and that approval. A failure throws the server's sentence.
 export const postActiveBuildStop = (body: Record<string, unknown>) => docPost<StopAnswer>('api/active-builds/stop', body)
@@ -2127,6 +2136,8 @@ export interface PlatformReviews {
   // Epoch seconds of the last My PRs rebuild (the server refreshes it in the background).
   my_prs_refreshed?: number | null
   generated_utc: string
+  // False when the server has no review configuration, so there is no queue to age.
+  configured?: boolean
   queue_updated: string | null
   needs_me: PlatformNeed[]
   needs_in_flight?: PlatformNeed[]

@@ -84,8 +84,6 @@ export const ITEMS: NavDef[] = [
       { to: '/reviews/platform', label: 'platform' },
       { to: '/reviews/platform/mine', label: 'platform, my PRs' },
       { to: '/reviews/team', label: 'team' },
-      { to: '/reviews/ops_center', label: 'ops center' },
-      { to: '/reviews/build-standards-core', label: 'Core' },
     ],
   },
   {
