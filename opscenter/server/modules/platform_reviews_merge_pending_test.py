@@ -87,9 +87,13 @@ class Base(unittest.TestCase):
         for f in TMP.glob("review-acted*"):
             f.unlink()
         self.pr_state = None
+        self.queue_failure = None
         self.patches = [
             mock.patch.object(live_truth, "pr_state", lambda repo, pr: self.pr_state),
             mock.patch.object(live_truth, "pr_heads", lambda repo: {PR: HEAD}),
+            mock.patch.object(
+                live_truth, "queue_failure", lambda repo, pr, since: self.queue_failure
+            ),
             mock.patch.object(o.tf_reviews, "get", lambda: {"pending": [], "queue_updated": None}),
             mock.patch.object(o, "my_prs", lambda *a, **k: []),
             mock.patch.object(o, "_own_shipped", lambda now: []),
@@ -197,6 +201,32 @@ class MergeQueuePending(Base):
         self.assertEqual(row["phase"], "needs_me")
         self.assertTrue(row["merge_error"], "the row says why it came back")
         self.assertEqual(d["counts"]["needs_me"], 1)
+
+    def ejected_text(self, failure):
+        self.put_queue(queue_item())
+        self.pr_state = {
+            "state": "OPEN",
+            "head_sha": HEAD,
+            "in_queue": False,
+            "auto_merge": False,
+            "position": None,
+        }
+        self.queue_failure = failure
+        return o.get()["needs_me"][0]["merge_error"][0]
+
+    def test_ejected_names_the_check_that_failed_in_the_queue_run(self):
+        text = self.ejected_text(
+            {"checks": ["Checks / unit (Run tests)"], "url": "https://x.invalid"}
+        )
+        self.assertIn("because Checks / unit (Run tests) failed in the queue run", text)
+        self.assertIn("only helps if that failure was a one-off", text)
+
+    def test_ejected_without_a_named_failure_keeps_the_generic_line(self):
+        for fact in (None, {}):
+            self.assertEqual(
+                self.ejected_text(fact),
+                "left the merge queue without merging, approve again to requeue it",
+            )
 
     def test_ejected_with_a_fresh_tombstone_is_not_hidden(self):
         # core-rule: live-actions.1.9

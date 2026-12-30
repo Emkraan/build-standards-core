@@ -1594,7 +1594,8 @@ instructions are the runtime command's.
 
 `server/modules/live_truth.py` answers, from a short cache refreshed in a background thread, `pr_heads(repo)` (open PR number to head sha),
 `run(repo, run_id)` (status, head, attempt, environments a waiting run needs) and `pr_state(repo, pr)` (state, head, in queue, auto-merge armed,
-position; it reuses `lanes/merge_queue.read`). The first read of a key blocks once, later reads never wait, and a read that fails is `None`
+position; it reuses `lanes/merge_queue.read`). `queue_failure(repo, pr, since)` names the jobs (and the failing step) of the newest merge queue run
+of a PR that left the queue, so the card says what failed instead of only asking for another approval. The first read of a key blocks once, later reads never wait, and a read that fails is `None`
 (unknown), which never hides a card: the action endpoint re-verifies at click time. The code host binary is `LIVE_TRUTH_GH`, else `GH_BIN`, else `gh`.
 
 `lanes/review_threads.py` takes the caller's `gh(args, timeout=60, raw=False)` runner. `read` lists unresolved review conversations on a PR,

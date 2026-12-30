@@ -2115,6 +2115,13 @@ def _merge_pending_view(it):
             else mp.get("text") or "merge accepted"
         )
         return "pending", f"{what}, it leaves this list when GitHub shows it merged"
+    why = live_truth.queue_failure(_repo(), it.get("pr"), mp.get("at")) or {}
+    if why.get("checks"):
+        # Approving again only helps when the failure was a one-off, so the card names what failed.
+        return "ejected", (
+            f"left the merge queue without merging because {', '.join(why['checks'])} failed in the queue run. "
+            "Approving again only helps if that failure was a one-off, so read that run first"
+        )
     return "ejected", "left the merge queue without merging, approve again to requeue it"
 
 
