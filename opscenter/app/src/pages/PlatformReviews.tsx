@@ -6,6 +6,7 @@ import { Button, Card, CardHead, EmptyState, Field, Input, Segmented, StatusDot,
 import { useState } from 'react'
 import AlertBanner from '../components/AlertBanner'
 import { ApprovalBriefView } from '../components/ApprovalBrief'
+import { ButtonGuide, MoreActions } from '../components/CardActions'
 import { confirmText } from '../components/confirmText'
 import { DecisionCard } from '../components/DecisionCard'
 import { DepTag, DepWaitLines, UnblocksLine } from '../components/DepWait'
@@ -18,6 +19,7 @@ import { needsRelease, RunbookReleaseItem } from '../components/RunbookReleases'
 import { Tabs } from '../components/Tabs'
 import TfReviews from '../components/TfReviews'
 import { TriagePr } from '../components/TriagePr'
+import { ownPrGuide, platformGuide } from '../lib/buttonGuide'
 import { platformMineNeedsMe, platformPrWorking, useActionCounts } from '../lib/counts'
 import type { PlatformBreakdown, PlatformMyPr, PlatformNeed, PlatformPlan, PlatformShipped, PlatformThreadWait, TfHeldDelta } from '../lib/data'
 import {
@@ -180,6 +182,11 @@ function NeedItem({ it, now }: { it: PlatformNeed; now: number }) {
   // in the window. Merge now (ECR override) is the separate emergency path with a reason.
   const w = it.window
   const holds = !!w?.held_on_approve
+  // The guide names exactly the buttons below. A locked or waiting card has none to explain.
+  const guide =
+    locked || dep || it.pr === null
+      ? undefined
+      : platformGuide({ threads: !!tw, retry: !!it.merge_error?.length, holds, plan: it.sources.includes('tfplan') })
   const heldReasons = it.tfplan && it.tfplan.held_reasons.length > 0 && !b?.rules.length ? <Reasons items={it.tfplan.held_reasons} /> : null
 
   const act = async (kind: 'approve' | 'request-changes', ecrReason?: string) => {
@@ -312,8 +319,10 @@ function NeedItem({ it, now }: { it: PlatformNeed; now: number }) {
             <Button size="sm" disabled={busy} aria-expanded={showRc} onClick={() => setShowRc((s) => !s)}>
               Request changes
             </Button>
-            <DiscussPr repo="platform" pr={it.pr} />
             <LinkButton href={it.url}>Open PR</LinkButton>
+            <MoreActions>
+              <DiscussPr repo="platform" pr={it.pr} />
+            </MoreActions>
           </>
         ) : dep && it.pr !== null ? (
           <>
@@ -327,16 +336,18 @@ function NeedItem({ it, now }: { it: PlatformNeed; now: number }) {
             <Button size="sm" variant="primary" loading={busy} onClick={() => act('approve')}>
               {busy ? 'Working...' : it.merge_error?.length ? 'Retry merge' : holds ? 'Approve, merge in window' : 'Approve as me'}
             </Button>
-            {holds && !showEcr && (
-              <Button size="sm" variant="secondary" disabled={busy} onClick={() => setShowEcr(true)}>
-                Merge now (ECR override)
-              </Button>
-            )}
             <Button size="sm" disabled={busy} aria-expanded={showRc} onClick={() => setShowRc((s) => !s)}>
               Request changes
             </Button>
-            <DiscussPr repo="platform" pr={it.pr} />
             <LinkButton href={it.url}>Open PR</LinkButton>
+            <MoreActions>
+              {holds && !showEcr && (
+                <Button size="sm" variant="secondary" disabled={busy} onClick={() => setShowEcr(true)}>
+                  Merge now (ECR override)
+                </Button>
+              )}
+              <DiscussPr repo="platform" pr={it.pr} />
+            </MoreActions>
           </>
         ) : undefined
       }
@@ -372,12 +383,13 @@ function NeedItem({ it, now }: { it: PlatformNeed; now: number }) {
         </Line>
       )}
       {dep && !showDetail ? null : it.brief && it.pr !== null ? (
-        <ApprovalBriefView repo="platform" pr={it.pr} brief={it.brief} reload={reload}>
+        <ApprovalBriefView repo="platform" pr={it.pr} brief={it.brief} reload={reload} buttons={guide}>
           {heldReasons}
           {b && <Breakdown b={b} plan={it.plan} />}
         </ApprovalBriefView>
       ) : (
         <>
+          {guide && <ButtonGuide rows={guide} />}
           {heldReasons}
           {b && <Breakdown b={b} plan={it.plan} />}
         </>
@@ -840,6 +852,18 @@ function MyPrRow({ p }: { p: PlatformMyPr }) {
   // moves it next. The pill carries the state, the hold label says which kind.
   const st = platformPrState(p)
   const stLabel = PR_STATE_LABEL[st.state] + (hold && holdLabel !== 'lane working' ? `: ${holdLabel}` : '')
+  const canDiscuss = !working && !!hold && hold.kind !== 'waiting'
+  // The guide names exactly the buttons below. A PR the lane is working on has none to explain.
+  const guide = working
+    ? undefined
+    : ownPrGuide({
+        triage: canTriage && !triaging,
+        approve: hold?.kind === 'policy' ? (dep ? 'anyway' : 'merge') : null,
+        ready: !!p.draft && !!hold?.can_mark_ready,
+        accept: !decision && !!p.can_accept_risk,
+        label: lh?.label ?? null,
+        discuss: canDiscuss,
+      })
   // The raw rule list, plan counts and findings. Under a brief they sit in the collapsed Details.
   const details =
     rules.length > 0 || hold?.plan || p.blocking.length > 0 ? (
@@ -940,9 +964,13 @@ function MyPrRow({ p }: { p: PlatformMyPr }) {
               {busy ? 'Working...' : 'Remove hold label'}
             </Button>
           )}
-          {!working && hold && hold.kind !== 'waiting' && <DiscussPr repo="platform" pr={p.pr} />}
           {working && <Locked />}
           <LinkButton href={p.url}>Open PR</LinkButton>
+          {canDiscuss && (
+            <MoreActions>
+              <DiscussPr repo="platform" pr={p.pr} />
+            </MoreActions>
+          )}
         </>
       }
     >
@@ -984,12 +1012,15 @@ function MyPrRow({ p }: { p: PlatformMyPr }) {
         </Line>
       )}
       {p.brief ? (
-        <ApprovalBriefView repo="platform" pr={p.pr} brief={p.brief} reload={reload}>
+        <ApprovalBriefView repo="platform" pr={p.pr} brief={p.brief} reload={reload} buttons={guide}>
           {hold && <Line>{hold.summary}</Line>}
           {details}
         </ApprovalBriefView>
       ) : (
-        details
+        <>
+          {guide && <ButtonGuide rows={guide} />}
+          {details}
+        </>
       )}
       {confirmName && !working && hold?.kind === 'policy' && (
         <div className="rh-rc">
