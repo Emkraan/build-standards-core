@@ -1,12 +1,13 @@
 // Reviews hub: everything waiting on my review or merge, one sub-tab per repo.
 // platform = engineer PR escalations, held terraform plans, privileged deployments,
-// my PRs. team = lane escalations and my green PRs waiting on my admin merge. ops_center and Core get
-// one tab each with the same Needs me / In progress / Recently shipped layout (RepoReviews.tsx).
+// my PRs. team = lane escalations and my green PRs waiting on my admin merge. Every repo in the reviews
+// config gets one tab with the same Needs me / In progress / Recently shipped layout (RepoReviews.tsx).
 import { Skeleton } from '@kit'
 import { Navigate, useParams } from 'react-router-dom'
 import { HubHeader } from '../components/HubHeader'
 import { PulseStrip } from '../components/Watcher'
 import { useActionCounts } from '../lib/counts'
+import { reviewRepos } from '../lib/reviewRepos'
 import { useTeamReviews, usePlatformReviews, useRepoReviews } from '../lib/data'
 import TeamSection from './TeamReviews'
 import { PlatformSection } from './PlatformReviews'
@@ -15,27 +16,29 @@ import { StateLegend } from './reviews/parts'
 import './ReviewsHub.css'
 import { pageTitle } from '../lib/config'
 
-// Repos with their own tab beside platform and team, slug -> label (repo_reviews.py LABELS).
-const OTHER = [
-  { slug: 'ops_center', label: 'ops_center' },
-  { slug: 'build-standards-core', label: 'Core' },
-] as const
-const REPOS = ['platform', 'team', ...OTHER.map((o) => o.slug)] as string[]
-
 export default function Reviews() {
   const { repo, tab } = useParams()
   const { data: platformLane, error: platformErr } = usePlatformReviews()
   const { data: team, error: teamErr } = useTeamReviews()
-  const { data: other } = useRepoReviews()
+  const { data: other, error: otherErr } = useRepoReviews()
+  const OTHER = reviewRepos(other?.repos)
   const counts = useActionCounts()
   const otherRepo = (slug: string) => other?.repos.find((r) => r.slug === slug)
   const otherNeed = (slug: string) => otherRepo(slug)?.counts?.needs_me
   // The old single Other repos tab lands on the first repo that needs me.
-  if (repo === 'repos') {
+  // A repo's own address waits for the list, or a deep link would always land on platform.
+  const known = repo === 'platform' || repo === 'team' || OTHER.some((o) => o.slug === repo)
+  if (repo && !known && !other && !otherErr)
+    return (
+      <div className="hub">
+        <Skeleton variant="card" label="Loading reviews" />
+      </div>
+    )
+  if (repo === 'repos' && OTHER.length > 0) {
     const hit = OTHER.find((o) => (otherNeed(o.slug) || 0) > 0) || OTHER[0]
     return <Navigate to={`/reviews/${hit.slug}`} replace />
   }
-  if (!repo || !REPOS.includes(repo)) {
+  if (!repo || !known) {
     // Wait for both counts (or an error) before choosing, or it always lands on platform.
     if ((!platformLane && !platformErr) || (!team && !teamErr))
       return (
