@@ -3,12 +3,14 @@
 // provider has the host connection group, and it answers only on the host itself (a request through a proxy sees the host only note).
 import { Alert, Button, Card, CardHead, Pill } from '@kit'
 import { useState } from 'react'
-import { postPhoneConnect, postPhoneConnectTest, usePhoneConnection } from '../lib/data'
+import { postPhoneConnect, postPhoneConnectTest, usePhoneConnection, usePhoneLan } from '../lib/data'
 import { chatLine, codeBlocker, codeLabel, failure, INSTALL_STEP, REVOKE, statusLine, STEPS } from '../lib/phoneConnection'
+import { stepPrefix } from '../lib/phoneLan'
 import { usePairQr } from './usePairQr'
 
 export default function PhoneConnection() {
   const { data, error } = usePhoneConnection()
+  const { data: lanData } = usePhoneLan()
   const { svg, left, show, clear } = usePairQr()
   const [busy, setBusy] = useState('')
   const [address, setAddress] = useState('')
@@ -20,7 +22,8 @@ export default function PhoneConnection() {
   if (data.error) return <Alert tone="danger">{data.error}. This is not the same as the app being not set up.</Alert>
   const c = data.connection
   if (!c) return null
-  const title = c.name || 'Mobile app'
+  const step = stepPrefix(lanData?.available ? lanData.lan : null, 2)
+  const title = step ? `${step}Connect ${c.name || 'the app'}` : c.name || 'Mobile app'
   if (c.state === 'not_setup') {
     return (
       <Card>
@@ -99,7 +102,7 @@ export default function PhoneConnection() {
       </div>
       {test && (
         <Alert tone={test.ok ? 'success' : 'danger'}>
-          {test.ok ? 'The app can reach this host from the phone network' : 'The app cannot reach this host from the phone network'}
+          {test.ok ? 'The address in the code answers over https, tested from this Mac' : 'The address in the code does not answer over https, tested from this Mac'}
           {test.detail ? `: ${test.detail}` : '.'}
         </Alert>
       )}

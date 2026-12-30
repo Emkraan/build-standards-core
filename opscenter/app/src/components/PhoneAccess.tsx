@@ -78,8 +78,8 @@ export default function PhoneAccess() {
       <PhoneLan />
       <PhoneTrusted />
       <PhoneConnection />
-      <Status status={data.status} />
       <PhoneAlerts devices={data.devices} status={data.status} error={data.error} refresh={refresh} />
+      <Status status={data.status} />
     </div>
   )
 }

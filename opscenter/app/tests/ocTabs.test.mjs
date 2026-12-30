@@ -718,7 +718,7 @@ test('the app connection section draws a code per address, never as text, and sh
     await s.evaluate(pressed('Hide code now'))
     await s.waitFor(`!document.querySelector('.pair-qr-img')`, 'the QR clears')
     await s.evaluate(pressed('Test connection'))
-    await s.waitFor(hasText('The app can reach this host from the phone network: answered in 40 ms'), 'the test result')
+    await s.waitFor(hasText('The address in the code answers over https, tested from this Mac: answered in 40 ms'), 'the test result')
     assert.ok(fx.posts.includes('connect-test'), JSON.stringify(fx.posts))
   })
 })
@@ -731,7 +731,7 @@ test('the app connection section reads down, not set up and host only, and a fai
     assert.equal(await s.evaluate(hasText('plugin installed but not enabled')), true)
     assert.equal(await s.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('Show pairing code for 192.0.2.10')).disabled`), true, 'no code while the connection is down')
     await s.evaluate(pressed('Test connection'))
-    await s.waitFor(hasText('The app cannot reach this host from the phone network: no answer'), 'the failed test')
+    await s.waitFor(hasText('The address in the code does not answer over https, tested from this Mac: no answer'), 'the failed test')
   })
   const off = { ...CONNECTION, connection: { ...CONNECTION.connection, state: 'not_setup' } }
   await withApp({ ...fixtures(), phone: PHONE, phoneConnection: off }, async (s, origin) => {
@@ -787,7 +787,7 @@ test('the LAN sign in card shows the login and https facts, a trust QR per addre
   })
   const off = { ...LAN, lan: { ...LAN.lan, lan_login: false, https: false, targets: [], dns: null, ca_fingerprint: null, named_trust_url: null } }
   await withApp({ ...fixtures(), phone: PHONE, phoneLan: off }, async (s, origin) => {
-    await visit(s, origin, '/platform/host/devices', 'light', hasText('No LAN login is set, so the server answers this Mac only.'), 'the off state')
+    await visit(s, origin, '/platform/host/devices', 'light', hasText('The phone needs this certificate before the app can connect. No LAN login is set, so the Ops Center itself opens on this Mac only.'), 'the off state')
     assert.equal(await s.evaluate(hasText('https is off. Run the LAN https setup command on this Mac, then restart the server.')), true)
     assert.equal(await s.evaluate(`document.querySelectorAll('.trust-qr').length`), 0, 'no trust QR while https is off')
   })
@@ -894,7 +894,7 @@ test('Device access pairs for alerts with a QR that is never text, waits, cancel
     await s.waitFor(`!!document.querySelector('.pair-qr-img svg')`, 'the QR')
     assert.equal(await s.evaluate(`document.documentElement.outerHTML.includes('SECRETCODE123')`), false, 'the link is nowhere in the page')
     assert.equal(await s.evaluate(hasText('Alerts pairing code, hides in')), true, 'the label names the code and the countdown')
-    assert.equal(await s.evaluate(hasText('Settings, Notifications, Alerts When the app Is Closed, then scan')), true, 'the scan line names the scanner')
+    assert.equal(await s.evaluate(hasText('Settings, Notifications, Alerts When the app Is Closed, Scan the code it shows.')), true, 'the scan line names the scanner')
     assert.equal(await s.evaluate(hasText('Waiting for the phone to scan the code.')), true, 'the waiting message shows')
     assert.equal(await s.evaluate(hasText('New pairing code')), true, 'the button reads New pairing code while waiting')
     assert.deepEqual(await axeFindings(s), [], 'no axe violation with the QR up')

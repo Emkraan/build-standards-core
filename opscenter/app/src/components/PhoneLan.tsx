@@ -3,7 +3,7 @@
 // It draws facts. The password, the cookie and every decision stay in the consumer (standards/local-ops-app.md section 22).
 import { Alert, Card, CardHead } from '@kit'
 import { usePhoneLan } from '../lib/data'
-import { httpsLine, LAN_LIMITS, LAN_TITLE, loginLine, showTrust, trustSteps } from '../lib/phoneLan'
+import { cardTitle, hasLogin, httpsLine, LAN_LIMITS, loginLine, showTrust, trustSteps } from '../lib/phoneLan'
 import TrustQr from './TrustQr'
 
 export default function PhoneLan() {
@@ -17,9 +17,9 @@ export default function PhoneLan() {
   return (
     <Card>
       <CardHead
-        title={LAN_TITLE}
+        title={cardTitle(lan)}
         controls={
-          lan.open_url ? (
+          hasLogin(lan) && lan.open_url ? (
             <a className="btn btn-secondary btn-sm" href={lan.open_url}>
               Open {lan.https === true ? 'https' : 'http'} address
             </a>
@@ -32,7 +32,7 @@ export default function PhoneLan() {
         <div className="trust-block">
           <div className="trust-qrs">
             {lan.targets.map((t) => (
-              <TrustQr key={t.host} value={t.trust_url} label={`Trust page on ${t.host}`} />
+              <TrustQr key={t.host} value={t.trust_url} label={hasLogin(lan) ? `Trust page on ${t.host}` : `Certificate page on ${t.host}`} />
             ))}
           </div>
           <ol className="pair-steps">
@@ -42,7 +42,7 @@ export default function PhoneLan() {
           </ol>
         </div>
       )}
-      <p className="infra-muted">{LAN_LIMITS}</p>
+      {hasLogin(lan) && <p className="infra-muted">{LAN_LIMITS}</p>}
     </Card>
   )
 }

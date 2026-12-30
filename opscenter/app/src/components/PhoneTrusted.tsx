@@ -5,7 +5,8 @@ import type { TableColumn } from '@kit'
 import { Alert, Button, Card, CardHead, EmptyState, Table, useConfirm } from '@kit'
 import { useState } from 'react'
 import type { PhoneTrustedDevice } from '../lib/data'
-import { postPhoneSignOut, postPhoneSignOutAll, relTime, usePhoneTrusted } from '../lib/data'
+import { postPhoneSignOut, postPhoneSignOutAll, relTime, usePhoneLan, usePhoneTrusted } from '../lib/data'
+import { hasLogin } from '../lib/phoneLan'
 import {
   SIGN_OUT_ALL_BODY,
   SIGN_OUT_ALL_TITLE,
@@ -22,12 +23,15 @@ const text = (e: unknown) => String(e).replace(/^Error: /, '')
 
 export default function PhoneTrusted() {
   const { data, error, refresh } = usePhoneTrusted()
+  const { data: lanData } = usePhoneLan()
   const { confirm, dialog } = useConfirm()
   const [msg, setMsg] = useState('')
   if (!data) return error ? <Alert tone="danger">The trusted devices section did not load: {error}</Alert> : null
   if (!data.available) return null
   if (data.host_only) return null // the page shows the one host only note
   if (data.error) return <Alert tone="danger">{data.error}. This is not the same as no device being trusted.</Alert>
+  const lan = lanData?.available ? lanData.lan : null
+  if (lan && !hasLogin(lan) && data.devices.length === 0) return null // no login exists, so no device can ever be listed here
   const out = async (title: string, body: string, run: () => Promise<number | null>) => {
     const ok = await confirm({ title, body, confirmLabel: 'Sign out', danger: true })
     if (!ok) return
