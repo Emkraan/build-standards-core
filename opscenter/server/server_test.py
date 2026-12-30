@@ -609,6 +609,12 @@ class Routes(unittest.TestCase):
             s, body = self.js("POST", path, payload)
             self.assertEqual((s, body["error"]), (501, "no runtime configured"), path)
 
+    def test_a_curation_hint_dismiss_has_a_route_and_an_unknown_entry_is_a_404(self):
+        for payload in ({}, {"uid": "no-such-entry", "key": "stale:"}):
+            s, body = self.js("POST", "/api/eng-backlog/dismiss", payload)
+            self.assertEqual(s, 404)
+            self.assertNotEqual(body.get("error"), "not found")
+
     def test_the_sessions_route_is_absent_without_the_verb(self):
         os.environ["OPSCENTER_RUNTIME_CMD"] = json.dumps([sys.executable, "-c", "print('{}')"])
         self.assertEqual(self.js("GET", "/api/runtime/sessions")[0], 404)
