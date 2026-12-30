@@ -270,6 +270,13 @@ def covers(meta: dict, hosts: list[str], ips: list[str]) -> bool:
     )
 
 
+def strong_leaf(leaf: Path) -> bool:
+    """False for a certificate a phone refuses: a SHA-1 signature, which some openssl builds still use by
+    default when signing a request, or no authority key identifier."""
+    text = openssl("x509", "-in", str(leaf), "-noout", "-text")
+    return "sha1" not in text.lower() and "Authority Key Identifier" in text
+
+
 def cmd_tls(args: argparse.Namespace) -> int:
     hosts, ips = args.host, args.ip
     if not hosts and not ips:
@@ -295,7 +302,7 @@ def cmd_tls(args: argparse.Namespace) -> int:
             encoding="utf8",
         )
         openssl(
-            "req", "-x509", "-new", "-key", str(ca_key), "-days", str(args.ca_days),
+            "req", "-x509", "-new", "-sha256", "-key", str(ca_key), "-days", str(args.ca_days),
             "-config", str(d / "ca.cnf"), "-out", str(ca),
         )  # fmt: skip
         meta = {}
@@ -304,6 +311,7 @@ def cmd_tls(args: argparse.Namespace) -> int:
         leaf.is_file()
         and leaf_key.is_file()
         and covers(meta, hosts, ips)
+        and strong_leaf(leaf)
         and subprocess.run(
             ["openssl", "x509", "-checkend", str(30 * 86400), "-noout", "-in", str(leaf)],
             capture_output=True,
@@ -330,7 +338,7 @@ def cmd_tls(args: argparse.Namespace) -> int:
             "-out", str(d / "edge.csr"),
         )  # fmt: skip
         openssl(
-            "x509", "-req", "-in", str(d / "edge.csr"), "-CA", str(ca), "-CAkey", str(ca_key),
+            "x509", "-req", "-sha256", "-in", str(d / "edge.csr"), "-CA", str(ca), "-CAkey", str(ca_key),
             "-CAserial",
             str(d / "ca.srl"),
             "-CAcreateserial", "-days", str(args.days), "-extfile", str(d / "leaf.cnf"),
@@ -464,9 +472,12 @@ def trust_page(facts: dict, trust_port: int, edge_port: int) -> bytes:
         f'<p><a href="{CA_PATH}">Download the authority certificate</a> (ca.crt, public).</p>'
         f"<p>SHA-256 fingerprint to compare after installing: <code>{fp}</code></p>"
         "<h2>iPhone</h2><ol>"
-        "<li>Open the download, then Settings, Profile Downloaded, and install the profile.</li>"
-        "<li>Switch trust on: Settings, General, About, Certificate Trust Settings, "
-        "then enable full trust for this certificate.</li></ol>"
+        "<li>Tap Download the authority certificate above, then Allow.</li>"
+        "<li>Open Settings, General, VPN &amp; Device Management, tap the downloaded profile, "
+        "then Install.</li>"
+        "<li>Open Settings, General, About, Certificate Trust Settings and turn the certificate on. "
+        "The app cannot connect until this is on.</li>"
+        "<li>Go back to the Ops Center on the computer for the next step.</li></ol>"
         "<h2>Android</h2><ol>"
         "<li>Open Settings, Security, Encryption and credentials, Install a certificate.</li>"
         "<li>Choose CA certificate (not VPN and app user certificate) and select the download.</li>"
@@ -521,7 +532,14 @@ def make_trust_handler(trust: dict):
         server_version = "edge"
 
         def log_message(self, format, *args):
-            sys.stderr.write(f"edge-trust: {self.command} {self.path.split('?', 1)[0]}\n")
+            # A request line that never parsed (https sent to this http port) leaves no path to name.
+            path = getattr(self, "path", None)
+            what = (
+                f"{self.command} {path.split('?', 1)[0]}"
+                if path
+                else "unreadable request, not http"
+            )
+            getattr(self.server, "log", edge_log)(f"edge-trust: {self.client_address[0]} {what}")
 
         def _go(self):
             if serve_trust(self, trust):
@@ -909,6 +927,50 @@ def make_handler(upstream: str, trust: dict | None = None, forks: ForkStore | No
     return Edge
 
 
+def edge_log(line: str) -> None:
+    sys.stderr.write(line + "\n")
+
+
+HANDSHAKE_SECONDS = 10
+
+
+class EdgeServer(ThreadingHTTPServer):
+    """The TLS listener. Each handshake runs in its connection's own thread with a time limit, so a
+    client that connects and says nothing cannot keep the next one waiting. A failed handshake is one
+    log line with the client address and the reason, since that is how a phone that does not trust the
+    authority shows up here."""
+
+    daemon_threads = True
+
+    def __init__(self, address, handler, ctx: ssl.SSLContext):
+        self.ctx = ctx
+        self.log = edge_log
+        self.handshake_seconds = HANDSHAKE_SECONDS
+        super().__init__(address, handler)
+
+    def finish_request(self, request, client_address):
+        request.settimeout(self.handshake_seconds)
+        try:
+            tls = self.ctx.wrap_socket(request, server_side=True)
+        except OSError as exc:  # ssl.SSLError and the timeout are both OSError
+            reason = getattr(exc, "reason", None) or type(exc).__name__
+            self.log(f"edge: {client_address[0]} handshake failed: {reason}")
+            return
+        try:
+            tls.settimeout(None)
+            super().finish_request(tls, client_address)
+        except (
+            ssl.SSLError
+        ) as exc:  # with TLS 1.3 a refused certificate is only heard at the first read
+            self.log(f"edge: {client_address[0]} connection failed: {exc.reason}")
+        except (ConnectionError, TimeoutError):
+            pass  # the client went away
+        finally:
+            with contextlib.suppress(OSError):
+                tls.shutdown(socket.SHUT_WR)
+            tls.close()
+
+
 def serve_edge(
     bind: str,
     port: int,
@@ -917,13 +979,10 @@ def serve_edge(
     trust: dict | None = None,
     forks: ForkStore | None = None,
 ) -> ThreadingHTTPServer:
-    server = ThreadingHTTPServer((bind, port), make_handler(upstream, trust, forks))
-    server.daemon_threads = True
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(str(tls_dir / "edge.crt"), str(tls_dir / "edge.key"))
-    server.socket = ctx.wrap_socket(server.socket, server_side=True)
-    return server
+    return EdgeServer((bind, port), make_handler(upstream, trust, forks), ctx)
 
 
 def cmd_edge(args: argparse.Namespace) -> int:
