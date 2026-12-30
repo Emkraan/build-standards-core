@@ -1264,7 +1264,7 @@ export function PlatformSection({ tab }: { tab?: string }) {
       </div>
       {data && (
         <p className="rh-foot">
-          queue updated {data.queue_updated ? relTime(data.queue_updated) : 'never'}
+          {data.queue_updated ? `queue updated ${relTime(data.queue_updated)}` : data.configured === false ? 'no review queue is configured' : 'queue updated never'}
           {foot && (
             <>
               {' '}
