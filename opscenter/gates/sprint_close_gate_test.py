@@ -1,3 +1,4 @@
+import datetime
 import json
 import sys
 import tempfile
@@ -194,6 +195,86 @@ class SprintCloseGate(unittest.TestCase):
             g.scan_once = real
         self.assertEqual(len(calls), 2)
         self.assertIn("1 ticket(s) with new evidence: T-1", out)
+
+    def on(self, day):
+        real = g._today
+        g._today = lambda: datetime.date.fromisoformat(day)
+        self.addCleanup(setattr, g, "_today", real)
+
+    def wakes(self):
+        out = gatehelp.run_gate(g.main)[0]
+        return "" if gatehelp.is_silent(out) else out
+
+    def state(self, **tickets):
+        Path(g.STATE).write_text(json.dumps({"tickets": tickets}))
+
+    def held(self, status="Open", **kw):
+        blocker = {"key": "T-9", "status": status, "summary": "the network change"}
+        t = self.ticket("T-1", open_blockers=[blocker], last_disposition="held 2026-12-01", **kw)
+        self.scanner({"tickets": [t], "fingerprint_changed": []})
+
+    def test_a_plain_hold_on_an_open_blocker_wakes_once_per_blocker_status(self):
+        self.held()
+        self.assertIn("- BLOCKED T-1 [In Progress] s | blocked by T-9 [Open]", self.wakes())
+        self.assertEqual(self.wakes(), "")
+        self.held(status="In Review")
+        self.assertIn("T-9 [In Review]", self.wakes())
+
+    def test_a_blocked_ticket_with_an_ask_or_a_skip_reason_stays_asleep(self):
+        self.on("2026-12-01")
+        self.held()
+        self.state(**{"T-1": {"needs_me": {"question": "q", "since": "2026-12-01"}}})
+        self.assertEqual(self.wakes(), "")
+        self.state()
+        self.held(skip_reason="closed")
+        self.assertEqual(self.wakes(), "")
+
+    def ask(self, since="2026-12-01", **kw):
+        self.state(**{"T-1": dict({"needs_me": {"question": "q", "since": since}}, **kw)})
+        self.scanner({"tickets": [self.ticket("T-1")], "fingerprint_changed": []})
+
+    def test_an_unanswered_ask_wakes_every_three_days(self):
+        self.ask()
+        for day, text in (
+            ("2026-12-03", ""),
+            ("2026-12-04", "waiting 3 days"),
+            ("2026-12-06", ""),
+            ("2026-12-07", "waiting 6 days"),
+        ):
+            self.on(day)
+            out = self.wakes()
+            self.assertEqual(bool(out), bool(text), day)
+            self.assertIn(text, out)
+
+    def test_the_age_falls_back_to_the_disposition_and_an_unreadable_one_is_quiet(self):
+        self.on("2026-12-10")
+        self.ask(since="", disposition="held 2026-12-01 waiting on an answer")
+        self.assertIn("waiting 9 days", self.wakes())
+        self.ask(since="soon")
+        self.assertEqual(self.wakes(), "")
+
+    def test_an_answered_ask_is_left_to_the_decision(self):
+        self.on("2026-12-10")
+        self.ask(decision_applied={"at": "2026-12-09"})
+        Path(g.DECISIONS).write_text(
+            json.dumps({"T-1": {"question": "q", "at": "2026-12-09", "decision": "close"}})
+        )
+        self.assertEqual(self.wakes(), "")
+
+    def test_an_ask_whose_ticket_left_the_scan_is_listed_once(self):
+        self.on("2026-12-02")
+        self.ask()
+        self.scanner({"tickets": [], "fingerprint_changed": []})
+        self.assertIn("- ORPHAN ASK T-1 | since 2026-12-01 | q", self.wakes())
+        self.assertEqual(self.wakes(), "")
+
+    def test_an_unreadable_seen_file_costs_one_wake_not_a_crash(self):
+        self.on("2026-12-10")
+        self.ask()
+        Path(gatelib.STATE_DIR).mkdir(parents=True, exist_ok=True)
+        Path(g._seen_file("stale-ask")).write_text("not json")
+        self.assertIn("STALE ASK T-1", self.wakes())
+        self.assertEqual(self.wakes(), "")
 
 
 if __name__ == "__main__":
