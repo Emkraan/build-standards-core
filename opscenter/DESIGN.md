@@ -1993,6 +1993,8 @@ no write route is registered, so approvals, ticket moves and 1:1 edits are absen
 | `OPSCENTER_TRACKER_FILES=1` | Work tracking: Sprint, Needs me, Backlog, Changes | `tracker/sprint.json`, `tracker/backlog.json`, `tracker/approvals.json`, `tracker/needs-me.json` |
 | `OPSCENTER_PEOPLE_FILES=1` | 1:1s, and the people gate for Team | `people/board.json` |
 
+The people files also take an optional `people/replied.json` (`{replied: []}`), the Replied chips of the Action Center.
+
 Each file is one JSON object in the shape its page already reads (the `SprintData`, `BacklogData`, `ApprovalsData`, `NeedsMeData` and
 `OneOnOneBoard` types in `app/src/lib/data.ts`; every key the page needs is also its own empty default):
 

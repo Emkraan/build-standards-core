@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lanes"))
@@ -39,7 +40,10 @@ class Plan(unittest.TestCase):
         import tf_reviews
 
         self.t = importlib.reload(tf_reviews)
-        self.t.time.sleep = lambda s: None
+        # The module shares the one time module, so the patch is undone after each test.
+        quiet = mock.patch.object(self.t.time, "sleep", lambda s: None)
+        quiet.start()
+        self.addCleanup(quiet.stop)
         self.posts = {1: 0, 2: 0}
 
     def tearDown(self):
