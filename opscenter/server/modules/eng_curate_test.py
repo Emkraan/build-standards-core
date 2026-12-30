@@ -274,6 +274,13 @@ class Curation(Base):
         out = self.ec.run(gh=False)
         self.assertNotIn("TD-021", [a[1] for a in out["actions"]])
 
+    def test_a_blank_or_unknown_dismiss_is_refused_and_writes_nothing(self):
+        uid = self.row("IMP-200")["uid"]
+        for args in (("", "stale:"), (uid, ""), ("no-such-entry", "stale:"), (None, None)):
+            with self.assertRaises(KeyError):
+                self.ec.dismiss(*args)
+        self.assertFalse((self.dir / "cur.json").exists())
+
     def test_dismissed_hint_stays_dismissed(self):
         r = self.row("IMP-204")
         self.ec.dismiss(r["uid"], "stale:")

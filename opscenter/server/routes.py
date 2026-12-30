@@ -437,6 +437,18 @@ def _table():
                 )
             ),
         ),
+        # Dismiss on a curation hint: the hint leaves the row and never comes back for that entry
+        (
+            P,
+            "/api/eng-backlog/dismiss",
+            "eng_curate",
+            "dismiss",
+            lambda m: (
+                lambda r: m.dismiss(
+                    str(_payload(r).get("uid") or ""), str(_payload(r).get("key") or "")
+                )
+            ),
+        ),
         (P, "/api/eng-backlog/tackle", "eng_backlog", "tackle_item", lambda m: _eng_tackle(m)),
         # runtime restart card (server/modules/runtime_restart.py; the path is the one the app calls)
         (G, "/api/hermes-restart", "runtime_restart", "get", None),

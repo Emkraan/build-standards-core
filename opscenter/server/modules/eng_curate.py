@@ -1113,6 +1113,13 @@ def grouping_mark(rows=None):
 
 
 def dismiss(uid, key):
+    """Drop one hint of one entry for good. A blank value or an unknown entry is refused and writes nothing."""
+    uid, key = str(uid or "").strip(), str(key or "").strip()
+    if not uid or not key:
+        raise KeyError("uid and key are required")
+    if not any(r["uid"] == uid for r in eb.all_rows()):
+        raise KeyError(f"no such entry: {uid}")
+
     def go(s):
         s["dismissed"].setdefault(uid, [])
         if key not in s["dismissed"][uid]:

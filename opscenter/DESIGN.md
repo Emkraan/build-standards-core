@@ -1585,7 +1585,7 @@ page's rows: bucket (decide, todo, parked, done), outcome, severity (debt), goal
 the source of truth. A decision (approve, park, decline, reopen for improvements; accept, resolve for debt) rewrites only that entry's
 Status line in place under a file lock and keeps the old text after "Earlier:"; accepting a risk or closing debt needs a reason, and an entry
 whose heading is not unique is refused. Snooze is page-only (7 days, `ENGBL_HANDLED`). Routes: `GET /api/eng-backlog`, `POST
-/api/eng-backlog/decide`, `/handle` and `/tackle`. Tackle goes through the runtime slot (12.23): the entry as written and its source file
+/api/eng-backlog/decide`, `/handle`, `/dismiss` (a curation hint, for good) and `/tackle`. Tackle goes through the runtime slot (12.23): the entry as written and its source file
 become the session's prompt, and with no runtime configured the route answers 501. Differences from the running code: the long first-person
 session prompt (skills to load, message and comment rules, a resolve script path) was the agent's own and is not in core; the session's
 instructions are the runtime command's.
