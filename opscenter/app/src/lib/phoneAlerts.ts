@@ -3,8 +3,9 @@ import type { PhoneConnection, PhoneDevice, PhoneStatus, PhoneTestAlert } from '
 
 export type PairPhase = 'idle' | 'waiting' | 'paired' | 'expired' | 'failed' | 'cancelled'
 
-export const HOW_TO_SCAN = (seconds: number) =>
-  `In the app: Settings, Notifications, Alerts When the app Is Closed, then scan. The code hides in ${seconds} seconds.`
+/** The scan line. `app` is the app's own name when the consumer gives one, so the setting reads as it does on the phone. */
+export const HOW_TO_SCAN = (seconds: number, app?: string | null) =>
+  `In the app: Settings, Notifications, Alerts When ${app || 'the app'} Is Closed, Scan the code it shows. The phone Camera works too. The code hides in ${seconds} seconds.`
 
 /** The heading: how many devices are paired, or the error in brackets when the list could not be read. */
 export function alertsHeading(paired: number, error: string | null): string {

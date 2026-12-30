@@ -26,7 +26,8 @@ test('each state of a pairing has its own message and idle has none', () => {
 })
 
 test('the scan line names the setting and the seconds', () => {
-  assert.equal(HOW_TO_SCAN(42), 'In the app: Settings, Notifications, Alerts When the app Is Closed, then scan. The code hides in 42 seconds.')
+  assert.equal(HOW_TO_SCAN(42), 'In the app: Settings, Notifications, Alerts When the app Is Closed, Scan the code it shows. The phone Camera works too. The code hides in 42 seconds.')
+  assert.match(HOW_TO_SCAN(42, 'Example'), /Alerts When Example Is Closed, Scan the code it shows/)
 })
 
 test('pairing is allowed when the connection section says ready, and otherwise unless a plugin check is false', () => {

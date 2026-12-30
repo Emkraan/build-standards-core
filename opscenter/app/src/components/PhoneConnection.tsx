@@ -99,7 +99,7 @@ export default function PhoneConnection() {
       </div>
       {test && (
         <Alert tone={test.ok ? 'success' : 'danger'}>
-          {test.ok ? 'The app can reach this host from the phone network' : 'The app cannot reach this host from the phone network'}
+          {test.ok ? 'The address in the code answers over https, tested from this Mac' : 'The address in the code does not answer over https, tested from this Mac'}
           {test.detail ? `: ${test.detail}` : '.'}
         </Alert>
       )}

@@ -31,11 +31,11 @@
       "badge": "Running",
       "buttons": ["Show pairing code for host.example.test", "Show pairing code for 192.0.2.10"],
       "text": [
-        "Chat connection (Hermes API server): is up on this Mac, https front is up on port 8443. The app only lists sessions the desktop app shows.",
-        "Alerts while the app is closed: plugin push-plugin is installed and enabled. Pair the phone in the app, Settings, Notifications.",
+        "Chat connection (Hermes API server): is up on this Mac, https front is up on port 8443.",
+        "Alerts while the app is closed: plugin push-plugin is installed and enabled. Pair the phone with the button in the alerts card below.",
         "The phone must trust the Ops Center certificate first, then scan the pairing code.",
         "Pick the address the phone can reach. A phone on another subnet or VPN cannot resolve a .local name, so use the IP address.",
-        "Scan with the Camera app or the app (Settings, add server, scan a code). The address and API key fill in.",
+        "Point the phone Camera at the code, or in the app choose Scan a setup code (on the first screen, or under Settings, Connection, Set up connection). The address and API key fill in.",
         "The code carries the API key and hides itself after 60 seconds.",
         "Anyone who scans a code can use Hermes on this Mac. To revoke it, change API_SERVER_KEY in ~/.hermes/.env and restart the gateway."
       ]

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { httpsLine, LAN_HOST_ONLY, LAN_HTTPS_OFF, LAN_LIMITS, loginLine, showTrust, trustSteps } from '../src/lib/phoneLan.ts'
+import { cardTitle, hasLogin, httpsLine, LAN_HOST_ONLY, LAN_HTTPS_OFF, LAN_LIMITS, loginLine, showTrust, trustSteps } from '../src/lib/phoneLan.ts'
 
 const FP = Array.from({ length: 32 }, () => 'AB').join(':')
 const on = {
@@ -19,7 +19,7 @@ const on = {
 
 test('the login line says who can reach the server, and an unknown fact never reads as on', () => {
   assert.equal(loginLine(on), 'Phones and laptops on the network sign in with the username and password.')
-  assert.equal(loginLine({ ...on, lan_login: false }), 'No LAN login is set, so the server answers this Mac only.')
+  assert.equal(loginLine({ ...on, lan_login: false }), 'The phone needs this certificate before the app can connect. No LAN login is set, so the Ops Center itself opens on this Mac only.')
   assert.equal(loginLine({ ...on, lan_login: null }), 'Whether a LAN login is set is not known.')
 })
 
@@ -37,6 +37,18 @@ test('the trust steps list every address, then the fingerprint and the named lin
   assert.equal(steps[2], 'Tick Trust this device. It then shows in the list below.')
   assert.equal(steps[3], `Fingerprint to compare on the phone (SHA-256 of the certificate): ${FP}`)
   assert.equal(trustSteps({ ...on, ca_fingerprint: null, named_trust_url: null }).length, 3)
+})
+
+test('with no LAN login the card is the certificate step only: no sign in, no Trust this device, and its own title', () => {
+  const none = { ...on, lan_login: false }
+  assert.equal(hasLogin(none), false)
+  assert.equal(cardTitle(none), 'Trust the certificate')
+  const steps = trustSteps(none)
+  assert.equal(steps.length, 5)
+  assert.match(steps[1], /Certificate Trust Settings/)
+  assert.ok(!steps.join(' ').match(/sign in|LAN user|Tick Trust/), 'nothing tells the reader to use a login that does not exist')
+  assert.equal(hasLogin({ ...on, lan_login: null }), true, 'an unknown login changes nothing')
+  assert.equal(cardTitle(on), 'LAN sign-in and https')
 })
 
 test('the trust section needs https on and an address', () => {

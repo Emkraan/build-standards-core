@@ -148,7 +148,7 @@ export default function PhoneAlerts({ devices, status, error, refresh }: { devic
         <div className="pair-qr">
           <div role="img" aria-label="Alerts pairing QR code" className="pair-qr-img" dangerouslySetInnerHTML={{ __html: svg }} />
           <p role="timer">Alerts pairing code, hides in {left}s</p>
-          <p className="infra-muted">{HOW_TO_SCAN(left)}</p>
+          <p className="infra-muted">{HOW_TO_SCAN(left, connection?.available ? connection.connection?.name : null)}</p>
         </div>
       )}
       <div className="pair-actions">
