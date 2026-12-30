@@ -71,6 +71,7 @@ const TeamHub = lazy(PAGES.TeamHub)
 const HermesRestartBanner = lazy(() => import('./components/HermesRestartBanner'))
 const FallbackBanner = lazy(() => import('./components/FallbackBanner'))
 const BrowserBanner = lazy(() => import('./components/BrowserBanner'))
+const CollectorNotice = lazy(() => import('./components/CollectorNotice'))
 const SlotNeeded = lazy(() => import('./components/SlotNeeded'))
 
 function usePrefetchPages() {
@@ -344,6 +345,7 @@ export default function App() {
               <FallbackBanner />
               <BrowserBanner />
               <HermesRestartBanner />
+              <CollectorNotice />
             </Suspense>
           </section>
           <Suspense fallback={<Skeleton variant="lines" count={6} label="Loading page" />}>
