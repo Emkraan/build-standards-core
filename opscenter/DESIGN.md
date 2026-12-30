@@ -2596,7 +2596,8 @@ reason to change the module.
 6. **Merge queue.** Puts a pull request into the main branch's merge queue and proves it got there: it
    reads the pull request, cancels a stale auto merge request (which would make a later auto merge a
    silent no-op), enqueues, then re-reads until the pull request is queued, merged or (a repo with no
-   merge queue only) has an auto merge request. Anything else raises. Review threads the owner left
+   merge queue only) has an auto merge request. Anything else raises. A draft is refused before anything is
+   written. Review threads the owner left
    open must be resolved first because the branch requires it.
 7. **Queued docs approvals.** Drains an approval inbox into the docs home every minute and appends an
    applied ledger (`approve-inbox.jsonl`, `approve-applied.jsonl`). Sent back proposals are rewritten
