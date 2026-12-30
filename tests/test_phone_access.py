@@ -3,12 +3,14 @@
 import http.client
 import io
 import json
+import queue
 import socket
 import ssl
 import stat
 import subprocess
 import sys
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -708,6 +710,91 @@ class Certificate(Work):
         self.assertNotIn("PRIVATE KEY", out)
 
 
+class SignatureStrength(Work):
+    def test_a_sha1_certificate_is_replaced_and_the_authority_kept(self):
+        tls = make_tls(self.dir / "tls")
+        self.assertTrue(pa.strong_leaf(tls / "edge.crt"))
+        ca = (tls / "ca.crt").read_bytes()
+        pa.openssl(
+            "x509", "-req", "-sha1", "-in", str(tls / "edge.csr"), "-CA", str(tls / "ca.crt"),
+            "-CAkey", str(tls / "ca.key"), "-CAserial", str(tls / "ca.srl"), "-CAcreateserial",
+            "-days", "90", "-extfile", str(tls / "leaf.cnf"), "-extensions", "v3",
+            "-out", str(tls / "edge.crt"),
+        )  # fmt: skip
+        self.assertFalse(pa.strong_leaf(tls / "edge.crt"))
+        make_tls(tls)
+        self.assertTrue(pa.strong_leaf(tls / "edge.crt"))
+        self.assertEqual((tls / "ca.crt").read_bytes(), ca)
+
+
+class EdgeHandshake(Work):
+    """One client cannot hold the listener, and a client that refuses the certificate is logged."""
+
+    def setUp(self):
+        super().setUp()
+        self.tls = make_tls(self.dir / "tls")
+        self.edge = pa.serve_edge("127.0.0.1", 0, "http://127.0.0.1:1", self.tls)
+        threading.Thread(target=self.edge.serve_forever, daemon=True).start()
+        self.addCleanup(self.edge.server_close)
+        self.addCleanup(self.edge.shutdown)
+
+    def connect(self):
+        return socket.create_connection(("127.0.0.1", self.edge.server_port), timeout=4)
+
+    def capture(self, server):
+        """The log lines of this server only: tests that run side by side share the module and stderr."""
+        lines = queue.Queue()
+        server.log = lines.put
+        return lines
+
+    def wait_for(self, lines, text):
+        """Every line up to the one that holds the text. Waits on the log, not on a sleep."""
+        seen = []
+        while not any(text in line for line in seen):
+            try:
+                seen.append(lines.get(timeout=5))
+            except queue.Empty:
+                self.fail(f"{text!r} not logged: {seen!r}")
+        return seen
+
+    def test_a_silent_connection_does_not_block_the_next_client(self):
+        ctx = ssl.create_default_context(cafile=str(self.tls / "ca.crt"))
+        self.capture(self.edge)
+        with self.connect():
+            time.sleep(0.2)
+            conn = http.client.HTTPSConnection(
+                "localhost", self.edge.server_port, context=ctx, timeout=4
+            )
+            self.addCleanup(conn.close)
+            conn.request("GET", "/health")
+            self.assertEqual(conn.getresponse().status, 502)  # answered: the upstream is down
+
+    def test_a_silent_connection_is_dropped_and_logged(self):
+        err = self.capture(self.edge)
+        self.edge.handshake_seconds = 0.2
+        with self.connect():
+            self.wait_for(err, "edge: 127.0.0.1 handshake failed")
+
+    def test_a_client_that_refuses_the_certificate_is_logged(self):
+        err = self.capture(self.edge)
+        raw = self.connect()
+        self.addCleanup(raw.close)
+        with self.assertRaises(ssl.SSLError):
+            ssl.create_default_context().wrap_socket(raw, server_hostname="localhost")
+        self.wait_for(err, "failed: ")
+
+    def test_https_sent_to_the_trust_port_is_one_log_line(self):
+        plain = pa.serve_trust_listener("127.0.0.1", 0, {"dir": str(self.tls), "edge_port": 1})
+        threading.Thread(target=plain.serve_forever, daemon=True).start()
+        self.addCleanup(plain.server_close)
+        self.addCleanup(plain.shutdown)
+        err = self.capture(plain)
+        with socket.create_connection(("127.0.0.1", plain.server_port), timeout=4) as s:
+            s.sendall(b"\x16\x03\x01 \x00\x01 \x02 \x03\r\n")
+            seen = self.wait_for(err, "edge-trust: 127.0.0.1 unreadable request")
+        self.assertTrue(all(line.startswith("edge-trust: 127.0.0.1 ") for line in seen), seen)
+
+
 class TrustPage(Work):
     def serve(self, tls, upstream_port):
         trust = {"dir": str(tls), "trust_port": 0, "edge_port": 0}
@@ -754,7 +841,14 @@ class TrustPage(Work):
             self.assertEqual(r.status, 200)
         self.assertEqual(seen, [], "the trust page never reaches the upstream")
         self.assertIn(der_fingerprint(tls / "ca.crt"), page)
-        for word in ("iPhone", "Android", "Certificate Trust Settings", "CA certificate", "ca.crt"):
+        for word in (
+            "iPhone",
+            "Android",
+            "Device Management",
+            "Certificate Trust Settings",
+            "CA certificate",
+            "ca.crt",
+        ):
             self.assertIn(word, page)
         self.assertIn(f"http://127.0.0.1:{plain.server_port}/lan-trust", page)
         with self.assertRaises(urllib.error.HTTPError) as e:
