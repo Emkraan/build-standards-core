@@ -430,7 +430,7 @@ class RosterIdentityTest(unittest.TestCase):
 
         team_away = importlib.reload(team_away)
         self.assertEqual(
-            team_away.team(), [p for p in self.oo.ROSTER if p.get("group", "report") == "report"]
+            team_away.team(), [p for p in self.oo.roster() if p.get("group", "report") == "report"]
         )
         self.assertEqual(
             {p["name"] for p in self.oo.roster()}, {p["name"] for p in PLACEHOLDER_ROSTER}
