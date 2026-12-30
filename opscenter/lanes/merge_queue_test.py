@@ -38,6 +38,7 @@ class FakeGh:
         no_method_ok=True,
         threads=None,
         direct_error=None,
+        draft=False,
         checks=None,
         rerun_cures=True,
     ):
@@ -50,6 +51,7 @@ class FakeGh:
         # threads: list of (id, first comment author, resolved). Unresolved threads block like main's ruleset.
         self.threads = [list(t) for t in (threads or [])]
         self.direct_error = direct_error
+        self.draft = draft
         self.checks, self.rerun_cures = checks or [], rerun_cures
         self.attempts, self.checks_fail = {}, False
         self.calls = []
@@ -118,6 +120,7 @@ class FakeGh:
                 )
             pr = {
                 "state": self.state,
+                "isDraft": self.draft,
                 "headRefOid": self.head,
                 "baseRefName": "main",
                 "isInMergeQueue": self.queued,
@@ -337,6 +340,13 @@ class EnqueueTest(unittest.TestCase):
 
         r = mq.enqueue(REPO, 434, HEAD, gh=slow, sleep=lambda s: None)
         self.assertEqual(r["status"], "queued")
+
+    def test_a_draft_is_refused_before_any_write(self):
+        g = FakeGh(draft=True, auto="SQUASH")
+        with self.assertRaises(mq.MergeQueueError) as cm:
+            run(g)
+        self.assertIn("it is a draft", str(cm.exception))
+        self.assertEqual(g.merges(), [])
 
 
 def check(name, rid, conclusion, started):

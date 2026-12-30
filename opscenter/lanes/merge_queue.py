@@ -29,7 +29,7 @@ import paths
 READ_TRIES = 6
 READ_DELAY_S = 3.0
 
-_PR_FIELDS = "state headRefOid baseRefName isInMergeQueue autoMergeRequest { mergeMethod } mergeQueueEntry { position state }"
+_PR_FIELDS = "state isDraft headRefOid baseRefName isInMergeQueue autoMergeRequest { mergeMethod } mergeQueueEntry { position state }"
 _PR_QUERY = (
     "query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name)"
     "{pullRequest(number:$n){" + _PR_FIELDS + "}}}"
@@ -350,6 +350,11 @@ def enqueue(
     if node.get("headRefOid") != head:
         raise MergeQueueError(
             f"PR #{pr} did not enter the merge queue: head moved to {str(node.get('headRefOid'))[:8]}, expected {head[:8]}"
+        )
+    if node.get("isDraft"):
+        # The code host refuses auto-merge and the queue on a draft. Say so before touching anything.
+        raise MergeQueueError(
+            f"PR #{pr} did not enter the merge queue: it is a draft. Nothing merges until the author marks it ready"
         )
     resolved = resolve_own_threads(gh, repo, pr, accept_own_threads) if accept_own_threads else 0
     base = ["pr", "merge", str(pr), "-R", repo]
