@@ -1,5 +1,40 @@
 # Changelog
 
+## 2026-12-30 (v2.205.0, gates: the sprint close-out does not forget a hold)
+
+- Added: a ticket held on an open blocker with no Needs me ask wakes the close-out once per set of blockers and statuses, when the scanner's rows carry `open_blockers` (a list of `key`, `status`, `summary`).
+- Added: a Needs me ask with no answer wakes it again every 3 days (`SPRINT_CLOSE_STALE_ASK_DAYS`), and an ask whose ticket left the scan is listed once.
+- Adoption risk: low. A host with old unanswered asks gets one wake for them on the first pass. A scanner that sends no `open_blockers` changes nothing.
+## 2026-12-30 (v2.204.0, kit: section actions wrap on a phone)
+
+- Fixed: a `Section` with several action buttons pushed the page sideways on a narrow screen. Under 640 px the actions now wrap under the title.
+- Adoption risk: none. Wider screens are unchanged.
+## 2026-12-30 (v2.203.0, reviews: a card that left the merge queue names the check that failed)
+
+- Changed: a pull request thrown out of the merge queue said only to approve it again. The card now names the failed jobs and steps of its newest queue run, and says that approving again only helps when the failure was a one-off.
+- Added: `live_truth.queue_failure`, cached like the other live facts. An unreadable run keeps the old wording.
+- Adoption risk: low. A few more reads of the code host per card in that state.
+## 2026-12-30 (v2.202.0, lanes: a cancelled duplicate check no longer holds a pull request out of the merge queue)
+
+- Fixed: when two runs of one check start together and the first is cancelled, the code host can refuse the enqueue although the later run passed. The enqueue now re-runs a cancelled run that a later success of the same check replaced, waits for it and tries once more.
+- Changed: each run is re-run at most once per head, recorded in `queue-heal.json`. A cancelled check with no later success, an unreadable check list or an unreadable record re-runs nothing.
+- Adoption risk: low. It acts only on a refusal that names a cancelled check, and an approval can take up to 90 seconds longer in that case.
+## 2026-12-30 (v2.201.0, engine: a handled item returns when its conversation moves on)
+
+- Fixed: an item the owner resolved stayed hidden when a new message arrived and the analysis kept the same key. It now returns under a recurrence id, a Resolve on it sticks, and the next message brings it back again.
+- Fixed: any message in a 1:1 chat brought back every handled item of that chat. Only a message that names the item's ticket or shares its topic does now, and a later decision on the same topic keeps it hidden.
+- Changed: the routing report keeps the last 30 messages of a 1:1 chat (300 characters each) as `msgs`.
+- Adoption risk: low. No setting changes. A message with no readable text still shows the item.
+## 2026-12-30 (v2.200.0, app: a missed collector and a stale analysis show on every page)
+
+- Fixed: the board already computed `lapsed` per signal source and `synth_stale` for the analysis, and no page read either. Both now show as a warning in the notice tray of every page, with a link to the scheduled jobs.
+- Added: `app/src/components/CollectorNotice.tsx`, `app/src/lib/collectorNotices.ts` and tests.
+- Adoption risk: none without a collector schedule, where the server writes no verdict and nothing shows. With it set, a source that is late now raises a notice.
+## 2026-12-30 (v2.199.0, backlog: Dismiss on a backlog hint reaches the server)
+
+- Fixed: the Dismiss button on an engineering backlog hint called `POST /api/eng-backlog/dismiss`, which had no route, so every press failed. The route now calls the existing `eng_curate.dismiss`.
+- Changed: a dismiss with a blank or unknown entry, or a blank hint, answers 404 and writes nothing.
+- Adoption risk: none. No setting changes.
 ## 2026-12-30 (v2.198.0, reviews: every configured repo has its own tab)
 
 - Fixed: the Pull requests tabs come from the server's `repo_reviews` list and labels. They were two fixed names, so a consumer's own repo address fell back to the platform tab. The search palette lists the same repos.
