@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-30 (v2.207.0, opscenter: a merged pull request keeps its pending check on the reviews page)
+
+- Added: `server/modules/post_merge_checks.py` and its slot `server/slots/post_merge.py`. A consumer that sets `OPSCENTER_POST_MERGE_PROVIDER` gets `GET /api/post-merge` and a card on the In progress tab with every check that can only run after a merge. A check needs an owner and a due date or a closer, a failed one stays until it is dealt with, and `sync` keeps one Action Center item for the checks that need a verdict.
+- Added: tests for both states, in `server/modules/post_merge_checks_test.py` and `app/tests/postMerge.test.mjs`. With no provider no route is registered, nothing is imported, no file is created and the card is hidden.
+- Added: the settings `OPSCENTER_POST_MERGE_PROVIDER`, `OPSCENTER_POST_MERGE_FILE`, `OPSCENTER_POST_MERGE_REPO`, `OPSCENTER_POST_MERGE_TZ` and `OPSCENTER_POST_MERGE_LINK`, and a design section on checks that run after the merge.
+- Adoption risk: low. Off by default. A consumer opts in with a provider that supplies `authorize`, and runs `sync` on its own schedule.
+## 2026-12-30 (v2.206.0, lanes: a draft pull request is refused before the merge queue is touched)
+
+- Fixed: an approval on a draft cancelled its auto merge request, resolved the owner's threads and then failed with the code host's wording. The enqueue now reads the draft state first, writes nothing and says the author has to mark it ready.
+- Adoption risk: none. A draft could never enter the queue.
 ## 2026-12-30 (v2.205.0, gates: the sprint close-out does not forget a hold)
 
 - Added: a ticket held on an open blocker with no Needs me ask wakes the close-out once per set of blockers and statuses, when the scanner's rows carry `open_blockers` (a list of `key`, `status`, `summary`).
