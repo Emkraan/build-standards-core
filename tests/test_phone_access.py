@@ -3,6 +3,7 @@
 import http.client
 import io
 import json
+import queue
 import socket
 import ssl
 import stat
@@ -742,16 +743,19 @@ class EdgeHandshake(Work):
 
     def capture(self, server):
         """The log lines of this server only: tests that run side by side share the module and stderr."""
-        lines = []
-        server.log = lines.append
+        lines = queue.Queue()
+        server.log = lines.put
         return lines
 
-    def wait_for(self, err, text):
-        for _ in range(100):
-            if any(text in line for line in err):
-                return
-            time.sleep(0.05)
-        self.fail(f"{text!r} not logged: {err!r}")
+    def wait_for(self, lines, text):
+        """Every line up to the one that holds the text. Waits on the log, not on a sleep."""
+        seen = []
+        while not any(text in line for line in seen):
+            try:
+                seen.append(lines.get(timeout=5))
+            except queue.Empty:
+                self.fail(f"{text!r} not logged: {seen!r}")
+        return seen
 
     def test_a_silent_connection_does_not_block_the_next_client(self):
         ctx = ssl.create_default_context(cafile=str(self.tls / "ca.crt"))
@@ -787,8 +791,8 @@ class EdgeHandshake(Work):
         err = self.capture(plain)
         with socket.create_connection(("127.0.0.1", plain.server_port), timeout=4) as s:
             s.sendall(b"\x16\x03\x01 \x00\x01 \x02 \x03\r\n")
-            self.wait_for(err, "edge-trust: 127.0.0.1 unreadable request")
-        self.assertTrue(all(line.startswith("edge-trust: 127.0.0.1 ") for line in err), err)
+            seen = self.wait_for(err, "edge-trust: 127.0.0.1 unreadable request")
+        self.assertTrue(all(line.startswith("edge-trust: 127.0.0.1 ") for line in seen), seen)
 
 
 class TrustPage(Work):
