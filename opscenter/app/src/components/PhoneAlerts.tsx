@@ -13,8 +13,10 @@ import {
   postPhoneTestAlert,
   relTime,
   usePhoneConnection,
+  usePhoneLan,
 } from '../lib/data'
-import { alertsHeading, canPair, HOW_TO_SCAN, type PairPhase, pairMessage, testAlertMessage } from '../lib/phoneAlerts'
+import { ALERTS_FIRST, alertsHeading, canPair, HOW_TO_SCAN, type PairPhase, pairedWhen, pairMessage, testAlertMessage } from '../lib/phoneAlerts'
+import { stepPrefix } from '../lib/phoneLan'
 import { usePairQr } from './usePairQr'
 
 const POLL_MS = 3000
@@ -22,6 +24,8 @@ const text = (e: unknown) => String(e).replace(/^Error: /, '')
 
 export default function PhoneAlerts({ devices, status, error, refresh }: { devices: PhoneDevice[]; status: PhoneStatus; error: string | null; refresh: () => void }) {
   const { data: connection } = usePhoneConnection()
+  const { data: lanData } = usePhoneLan()
+  const step = stepPrefix(lanData?.available ? lanData.lan : null, 3)
   const { confirm, dialog } = useConfirm()
   const { svg, left, show, clear } = usePairQr()
   const [phase, setPhase] = useState<PairPhase>('idle')
@@ -116,7 +120,7 @@ export default function PhoneAlerts({ devices, status, error, refresh }: { devic
   const note = pairMessage(phase, detail)
   return (
     <Card>
-      <CardHead title={alertsHeading(devices.length, error)} />
+      <CardHead title={`${step}${alertsHeading(devices.length, error)}`} />
       <p className="infra-muted">The push relay can see that a push happened and when. A code is never written out as text, logged or kept.</p>
       {devices.length === 0 ? (
         <p className="infra-muted">No device is paired.</p>
@@ -128,7 +132,7 @@ export default function PhoneAlerts({ devices, status, error, refresh }: { devic
                 <strong>{d.name || d.id}</strong>
                 {d.kind ? <span className="infra-muted"> [{d.kind}]</span> : null}
                 <span className="infra-muted">
-                  {d.paired_at ? ` paired ${relTime(d.paired_at)}` : ''}
+                  {d.paired_at ? ` ${pairedWhen(d.paired_at, relTime)}` : ''}
                   {d.last_seen ? `, last seen ${relTime(d.last_seen)}` : ''}
                 </span>
               </span>
@@ -151,6 +155,7 @@ export default function PhoneAlerts({ devices, status, error, refresh }: { devic
           <p className="infra-muted">{HOW_TO_SCAN(left, connection?.available ? connection.connection?.name : null)}</p>
         </div>
       )}
+      {step && !svg && devices.length === 0 && <p>{ALERTS_FIRST(connection?.available ? connection.connection?.name : null)}</p>}
       <div className="pair-actions">
         <Button loading={busy === 'pair'} disabled={!ready || busy !== ''} onClick={pair}>
           {phase === 'waiting' ? 'New pairing code' : 'Pair a device for alerts'}

@@ -7,10 +7,17 @@ export type PairPhase = 'idle' | 'waiting' | 'paired' | 'expired' | 'failed' | '
 export const HOW_TO_SCAN = (seconds: number, app?: string | null) =>
   `In the app: Settings, Notifications, Alerts When ${app || 'the app'} Is Closed, Scan the code it shows. The phone Camera works too. The code hides in ${seconds} seconds.`
 
+/** What to open on the phone before the code is asked for, since the code only shows for a minute. */
+export const ALERTS_FIRST = (app?: string | null) =>
+  `On the phone open Settings in the app, Notifications, Alerts When ${app || 'the app'} Is Closed. Then press the button here and scan the code.`
+
 /** The heading: how many devices are paired, or the error in brackets when the list could not be read. */
 export function alertsHeading(paired: number, error: string | null): string {
   return error ? `Alerts while the app is closed [${error}]` : `Alerts while the app is closed (${paired} paired)`
 }
+
+/** When a device was paired. A provider that knows only the day gets the day, since hours counted from midnight would be wrong. */
+export const pairedWhen = (at: string, rel: (iso: string) => string): string => (/^\d{4}-\d{2}-\d{2}$/.test(at) ? `paired on ${at}` : `paired ${rel(at)}`)
 
 /** The message under the buttons for each state of a pairing. Idle says nothing. */
 export function pairMessage(phase: PairPhase, detail?: string): string {

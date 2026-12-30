@@ -23,7 +23,7 @@ test('the alerts line has one sentence for each state of the plugin', () => {
 })
 
 test('the fixed copy says what to do, what the code carries, and how to revoke it', () => {
-  assert.equal(STEPS.length, 3)
+  assert.equal(STEPS.length, 4)
   assert.match(STEPS[0], /use the IP address/)
   assert.match(STEPS[2], /hides itself after 60 seconds/)
   assert.match(REVOKE, /API_SERVER_KEY/)

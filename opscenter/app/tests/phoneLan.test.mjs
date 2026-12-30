@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cardTitle, hasLogin, httpsLine, LAN_HOST_ONLY, LAN_HTTPS_OFF, LAN_LIMITS, loginLine, showTrust, trustSteps } from '../src/lib/phoneLan.ts'
+import { cardTitle, hasLogin, httpsLine, LAN_HOST_ONLY, LAN_HTTPS_OFF, LAN_LIMITS, loginLine, showTrust, stepPrefix, trustSteps } from '../src/lib/phoneLan.ts'
 
 const FP = Array.from({ length: 32 }, () => 'AB').join(':')
 const on = {
@@ -42,10 +42,16 @@ test('the trust steps list every address, then the fingerprint and the named lin
 test('with no LAN login the card is the certificate step only: no sign in, no Trust this device, and its own title', () => {
   const none = { ...on, lan_login: false }
   assert.equal(hasLogin(none), false)
-  assert.equal(cardTitle(none), 'Trust the certificate')
+  assert.equal(cardTitle(none), 'Step 1: Trust the certificate')
+  assert.equal(stepPrefix(none, 2), 'Step 2: ')
+  assert.equal(stepPrefix(on, 2), '', 'a host with a login keeps its titles')
+  assert.equal(stepPrefix(null, 3), '', 'unknown facts number nothing')
+  assert.equal(stepPrefix({ ...none, https: false }, 2), '', 'no certificate step, so no numbering')
   const steps = trustSteps(none)
-  assert.equal(steps.length, 5)
-  assert.match(steps[1], /Certificate Trust Settings/)
+  assert.equal(steps.length, 7)
+  assert.match(steps[1], /Download the authority certificate/)
+  assert.match(steps[2], /VPN & Device Management.*Install/)
+  assert.match(steps[3], /Certificate Trust Settings/)
   assert.ok(!steps.join(' ').match(/sign in|LAN user|Tick Trust/), 'nothing tells the reader to use a login that does not exist')
   assert.equal(hasLogin({ ...on, lan_login: null }), true, 'an unknown login changes nothing')
   assert.equal(cardTitle(on), 'LAN sign-in and https')

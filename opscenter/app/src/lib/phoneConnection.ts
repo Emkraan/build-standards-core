@@ -8,6 +8,7 @@ export const STEPS = [
   'Pick the address the phone can reach. A phone on another subnet or VPN cannot resolve a .local name, so use the IP address.',
   'Point the phone Camera at the code, or in the app choose Scan a setup code (on the first screen, or under Settings, Connection, Set up connection). The address and API key fill in.',
   'The code carries the API key and hides itself after 60 seconds.',
+  'If the app says no server answered, turn on full trust for the certificate on the phone, then test again.',
 ]
 
 /** The chat connection line, built from the known words only. */

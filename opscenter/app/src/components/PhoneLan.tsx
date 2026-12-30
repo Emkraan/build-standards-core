@@ -32,7 +32,7 @@ export default function PhoneLan() {
         <div className="trust-block">
           <div className="trust-qrs">
             {lan.targets.map((t) => (
-              <TrustQr key={t.host} value={t.trust_url} label={`Trust page on ${t.host}`} />
+              <TrustQr key={t.host} value={t.trust_url} label={hasLogin(lan) ? `Trust page on ${t.host}` : `Certificate page on ${t.host}`} />
             ))}
           </div>
           <ol className="pair-steps">

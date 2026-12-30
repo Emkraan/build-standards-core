@@ -2391,6 +2391,8 @@ The reference ops center opens Device access with a card for the network side: w
 - **Card.** Titled `LAN sign-in and https`, first on the page. An `Open https address` link (`http` while https is off), one line for the login and one for https, and, only when https is on and an address exists, one static QR per address labelled `Trust page on <host>` with five steps: scan and install, open the address and sign in, tick Trust this device, the fingerprint to compare, and the link by name. The trust QR carries a public link only, so it has no timer. The card ends with the limits of section 22, rule 7,: no audit trail from one shared login, a trusted device is a bearer token, and plain http before https is set up.
 - **Not here.** The trusted device list with Sign out and Sign out all (the next change), the core-run https edge and the trust page served on it, and the render tests against the capture of issue 395.
 
+- **No LAN login.** With `lan_login` false the page is only the pairing of a phone. The cards are titled `Step 1: Trust the certificate`, `Step 2: Connect <app>` and `Step 3: Alerts while the app is closed`, the steps leave out signing in, and Status comes last.
+
 ### 12.111 The trusted devices card of Device access (issue 395, card 2)
 
 The second card of the reference view lists the devices that stay signed in over https and lets the owner end one or all. The standard is `standards/local-ops-app.md` section 22, rule 5. This is the drawing half: the consumer keeps the token hash, the 180 day slide, the 25 device cap and the sign out on a new password. The core never sees a token.

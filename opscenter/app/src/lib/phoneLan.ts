@@ -4,6 +4,9 @@ import type { PhoneLanInfo } from './data'
 
 export const LAN_TITLE = 'LAN sign-in and https'
 export const TRUST_TITLE = 'Trust the certificate'
+
+/** With no LAN login the page is only the pairing of a phone, so its cards are numbered in the order to do them. Empty when there is a login, or when the facts are not known. */
+export const stepPrefix = (lan: PhoneLanInfo | null | undefined, step: 1 | 2 | 3): string => (lan && !hasLogin(lan) && showTrust(lan) ? `Step ${step}: ` : '')
 export const LAN_HOST_ONLY = 'LAN access unavailable. Device management only works from the Mac that runs the Ops Center. Open it there.'
 export const LAN_LIMITS =
   'One shared login gives no audit trail of who signed in. A trusted device is a bearer token, so anyone holding the unlocked device has access. Before https is set up the password and cookie cross the network unencrypted.'
@@ -13,7 +16,7 @@ export const LAN_HTTPS_OFF = 'https is off. Run the LAN https setup command on t
 export const hasLogin = (lan: PhoneLanInfo): boolean => lan.lan_login !== false
 
 /** With no LAN login the card is only the certificate step of pairing a phone, so it is named for that. */
-export const cardTitle = (lan: PhoneLanInfo): string => (hasLogin(lan) ? LAN_TITLE : TRUST_TITLE)
+export const cardTitle = (lan: PhoneLanInfo): string => (hasLogin(lan) ? LAN_TITLE : `${stepPrefix(lan, 1)}${TRUST_TITLE}`)
 
 /** The first line: whether a LAN login exists, which is the one thing that opens the server to the network. */
 export function loginLine(lan: PhoneLanInfo): string {
@@ -39,9 +42,11 @@ export function trustSteps(lan: PhoneLanInfo): string[] {
   const steps = hasLogin(lan)
     ? [scan, `Open ${lan.targets.map((t) => t.open_url).join(' or ')} on the phone and sign in as the LAN user.`, 'Tick Trust this device. It then shows in the list below.']
     : [
-        scan,
-        'On iPhone, installing is not enough. Turn on full trust too: Settings, General, About, Certificate Trust Settings.',
-        'Then pair the app and its alerts with the cards below.',
+        'Put the phone on a network that reaches this Mac, point its Camera at the code and open the link.',
+        'On that page tap Download the authority certificate, then Allow.',
+        'On iPhone open Settings, General, VPN & Device Management, tap the downloaded profile, then Install.',
+        'Then open Settings, General, About, Certificate Trust Settings and turn the certificate on. The app cannot connect until this is on.',
+        'On Android follow the Android steps on the page.',
       ]
   if (lan.ca_fingerprint) steps.push(`Fingerprint to compare on the phone (SHA-256 of the certificate): ${lan.ca_fingerprint}`)
   if (lan.named_trust_url) steps.push(`Link by name, for a phone that resolves it: ${lan.named_trust_url}`)
