@@ -472,9 +472,12 @@ def trust_page(facts: dict, trust_port: int, edge_port: int) -> bytes:
         f'<p><a href="{CA_PATH}">Download the authority certificate</a> (ca.crt, public).</p>'
         f"<p>SHA-256 fingerprint to compare after installing: <code>{fp}</code></p>"
         "<h2>iPhone</h2><ol>"
-        "<li>Open the download, then Settings, Profile Downloaded, and install the profile.</li>"
-        "<li>Switch trust on: Settings, General, About, Certificate Trust Settings, "
-        "then enable full trust for this certificate.</li></ol>"
+        "<li>Tap Download the authority certificate above, then Allow.</li>"
+        "<li>Open Settings, General, VPN &amp; Device Management, tap the downloaded profile, "
+        "then Install.</li>"
+        "<li>Open Settings, General, About, Certificate Trust Settings and turn the certificate on. "
+        "The app cannot connect until this is on.</li>"
+        "<li>Go back to the Ops Center on the computer for the next step.</li></ol>"
         "<h2>Android</h2><ol>"
         "<li>Open Settings, Security, Encryption and credentials, Install a certificate.</li>"
         "<li>Choose CA certificate (not VPN and app user certificate) and select the download.</li>"
@@ -536,7 +539,7 @@ def make_trust_handler(trust: dict):
                 if path
                 else "unreadable request, not http"
             )
-            sys.stderr.write(f"edge-trust: {self.client_address[0]} {what}\n")
+            edge_log(f"edge-trust: {self.client_address[0]} {what}")
 
         def _go(self):
             if serve_trust(self, trust):
@@ -924,6 +927,10 @@ def make_handler(upstream: str, trust: dict | None = None, forks: ForkStore | No
     return Edge
 
 
+def edge_log(line: str) -> None:
+    sys.stderr.write(line + "\n")
+
+
 class EdgeServer(ThreadingHTTPServer):
     """The TLS listener. Each handshake runs in its connection's own thread with a time limit, so a
     client that connects and says nothing cannot keep the next one waiting. A failed handshake is one
@@ -942,7 +949,7 @@ class EdgeServer(ThreadingHTTPServer):
             tls = self.ctx.wrap_socket(request, server_side=True)
         except OSError as exc:  # ssl.SSLError and the timeout are both OSError
             reason = getattr(exc, "reason", None) or type(exc).__name__
-            sys.stderr.write(f"edge: {client_address[0]} handshake failed: {reason}\n")
+            edge_log(f"edge: {client_address[0]} handshake failed: {reason}")
             return
         try:
             tls.settimeout(None)
@@ -950,7 +957,7 @@ class EdgeServer(ThreadingHTTPServer):
         except (
             ssl.SSLError
         ) as exc:  # with TLS 1.3 a refused certificate is only heard at the first read
-            sys.stderr.write(f"edge: {client_address[0]} connection failed: {exc.reason}\n")
+            edge_log(f"edge: {client_address[0]} connection failed: {exc.reason}")
         except (ConnectionError, TimeoutError):
             pass  # the client went away
         finally:

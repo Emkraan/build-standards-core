@@ -740,16 +740,25 @@ class EdgeHandshake(Work):
     def connect(self):
         return socket.create_connection(("127.0.0.1", self.edge.server_port), timeout=4)
 
+    def capture(self):
+        """The log lines, taken at the function: tests that run side by side share sys.stderr."""
+        lines = []
+        patch = mock.patch.object(pa, "edge_log", lines.append)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return lines
+
     def wait_for(self, err, text):
         for _ in range(100):
-            if text in err.getvalue():
+            if any(text in line for line in err):
                 return
             time.sleep(0.05)
-        self.fail(f"{text!r} not logged: {err.getvalue()!r}")
+        self.fail(f"{text!r} not logged: {err!r}")
 
     def test_a_silent_connection_does_not_block_the_next_client(self):
         ctx = ssl.create_default_context(cafile=str(self.tls / "ca.crt"))
-        with redirect_stderr(io.StringIO()), self.connect():
+        self.capture()
+        with self.connect():
             time.sleep(0.2)
             conn = http.client.HTTPSConnection(
                 "localhost", self.edge.server_port, context=ctx, timeout=4
@@ -759,33 +768,28 @@ class EdgeHandshake(Work):
             self.assertEqual(conn.getresponse().status, 502)  # answered: the upstream is down
 
     def test_a_silent_connection_is_dropped_and_logged(self):
-        err = io.StringIO()
-        with mock.patch.object(pa, "HANDSHAKE_SECONDS", 0.2), redirect_stderr(err), self.connect():
+        err = self.capture()
+        with mock.patch.object(pa, "HANDSHAKE_SECONDS", 0.2), self.connect():
             self.wait_for(err, "edge: 127.0.0.1 handshake failed")
 
     def test_a_client_that_refuses_the_certificate_is_logged(self):
-        err = io.StringIO()
-        with redirect_stderr(err):
-            raw = self.connect()
-            self.addCleanup(raw.close)
-            with self.assertRaises(ssl.SSLError):
-                ssl.create_default_context().wrap_socket(raw, server_hostname="localhost")
-            self.wait_for(err, "edge: 127.0.0.1 ")
-        self.assertIn("failed", err.getvalue())
+        err = self.capture()
+        raw = self.connect()
+        self.addCleanup(raw.close)
+        with self.assertRaises(ssl.SSLError):
+            ssl.create_default_context().wrap_socket(raw, server_hostname="localhost")
+        self.wait_for(err, "failed: ")
 
     def test_https_sent_to_the_trust_port_is_one_log_line(self):
         plain = pa.serve_trust_listener("127.0.0.1", 0, {"dir": str(self.tls), "edge_port": 1})
         threading.Thread(target=plain.serve_forever, daemon=True).start()
         self.addCleanup(plain.server_close)
         self.addCleanup(plain.shutdown)
-        err = io.StringIO()
-        with (
-            redirect_stderr(err),
-            socket.create_connection(("127.0.0.1", plain.server_port), timeout=4) as s,
-        ):
+        err = self.capture()
+        with socket.create_connection(("127.0.0.1", plain.server_port), timeout=4) as s:
             s.sendall(b"\x16\x03\x01 \x00\x01 \x02 \x03\r\n")
             self.wait_for(err, "edge-trust: 127.0.0.1 unreadable request")
-        self.assertNotIn("Traceback", err.getvalue())
+        self.assertTrue(all(line.startswith("edge-trust: 127.0.0.1 ") for line in err), err)
 
 
 class TrustPage(Work):
@@ -834,7 +838,14 @@ class TrustPage(Work):
             self.assertEqual(r.status, 200)
         self.assertEqual(seen, [], "the trust page never reaches the upstream")
         self.assertIn(der_fingerprint(tls / "ca.crt"), page)
-        for word in ("iPhone", "Android", "Certificate Trust Settings", "CA certificate", "ca.crt"):
+        for word in (
+            "iPhone",
+            "Android",
+            "Device Management",
+            "Certificate Trust Settings",
+            "CA certificate",
+            "ca.crt",
+        ):
             self.assertIn(word, page)
         self.assertIn(f"http://127.0.0.1:{plain.server_port}/lan-trust", page)
         with self.assertRaises(urllib.error.HTTPError) as e:
