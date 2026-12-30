@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -162,5 +164,12 @@ describe('EmptyNote and FilterMenu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lane' }));
     fireEvent.click(screen.getByRole('button', { name: /Pull requests/ }));
     expect(fn).toHaveBeenCalledWith('pr');
+  });
+});
+
+describe('Section head on a phone', () => {
+  it('wraps its actions under the title instead of pushing the page sideways', () => {
+    const css = readFileSync(resolve(__dirname, '../src/styles/kit.css'), 'utf8');
+    expect(css).toMatch(/@media \(max-width: 640px\) \{[^@]*\.hp-section-head, \.hp-section-actions \{ flex-wrap: wrap; \}/);
   });
 });
