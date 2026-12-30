@@ -560,7 +560,12 @@ def cmd_attribution(argv: list) -> int:
     if len(argv) < 2:
         say("usage: core-ci.py attribution BASE HEAD")
         return 2
-    texts = list(zip(("PR title", "PR body"), pr_text(), strict=True))
+    names = ("PR title", "PR body")
+    values = tuple(pr_text())
+    if len(values) != len(names):  # keeps the strict=True contract on the 3.9 floor
+        say(f"pr_text() returned {len(values)} value(s), expected {len(names)}")
+        return 1
+    texts = list(zip(names, values))
     texts += [(f"commit {c[0][:8]}", c[2]) for c in commits(argv[0], argv[1])]
     bad = []
     for where, text in texts:
