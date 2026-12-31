@@ -184,7 +184,9 @@ def make_handler(registry, dist, port, lan=None):
                     body = json.loads(raw.decode("utf-8")) if raw else {}
                 except ValueError:
                     return self._error(400, "body is not JSON")
-            req = reg.Request(method, path, query, body, dict(self.headers), groups)
+            req = reg.Request(
+                method, path, query, body, dict(self.headers), groups, self.client_address[0]
+            )
             try:
                 out = route.handler(req)
             except Exception as exc:  # noqa: BLE001 - mapped to a status, never a traceback to the client

@@ -1,7 +1,7 @@
 """The route registry: one table of (method, path, handler, kind) so a route is declared once and the gate, the cache class and the error
 mapping apply to all of them.
 
-A handler is called with a Request (method, path, query, body, headers, groups) and returns a JSON value (status 200), a (status, value)
+A handler is called with a Request (method, path, query, body, headers, groups, peer) and returns a JSON value (status 200), a (status, value)
 pair, or a (status, bytes, content type, headers) tuple for a file. An exception is mapped to a status: an int `status` or `code`
 attribute (the modules' own error classes), 400 for ValueError, 404 for KeyError, 502 for anything else the module raised as a read
 failure. `kind` is "read", "write" or "stream"; a write is POST only and goes through the Origin check. A stream is a GET whose handler returns an
@@ -20,6 +20,7 @@ class Request:
     body: object = None
     headers: dict = field(default_factory=dict)
     groups: tuple = ()
+    peer: str = ""  # the address the connection came from, empty when the caller did not say
 
     def arg(self, name, default=""):
         v = self.query.get(name)

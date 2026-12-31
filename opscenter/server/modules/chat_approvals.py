@@ -31,7 +31,12 @@ Provider (`path/to/file.py:ClassName`, OPSCENTER_APPROVALS_PROVIDER), every meth
          authorize(headers, action, key) -> actor | falsy
                                                   actions chatapprovals.read and chatapprovals.answer. The null default allows both
                                                   on the host itself, the gate has already limited the request to the loopback host.
-Routes:  GET /api/chat-approvals          the list
+Record:  Every answer sent from here adds one line to <folder>/answered.jsonl (mode 0600, the newest LOG_KEEP kept): when, what was
+         asked, what was chosen, which chat, how it ended and where it came from (this computer or another device). It is a history
+         for the person, never evidence: answers given in a chat are not in it and the plugin's guard only stops chat tools. An
+         answer to a password, secret or code prompt, or to a request that is not waiting, is stored with no text. A line that
+         cannot be written never undoes the answer, the result says so. GET /api/chat-approvals adds the last day as `recent`.
+Routes:  GET /api/chat-approvals          the list, with `recent` and `record_problem`
          POST /api/chat-approvals/answer  {id, digest, choice?|answers?|picks?|ticked?|values?}
 Date:    2026-12-31
 """
@@ -40,6 +45,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import ipaddress
 import json
 import os
 import re
@@ -63,9 +69,14 @@ HANDED_OFF_S = (
     180  # a card answer is not seen as a chat message for a moment, so a second send is refused
 )
 
+LOG_KEEP = 500  # lines of the record of answers that are kept
+RECENT_WINDOW_S = 24 * 3600
+RECENT_MAX = 10
+
 _answering = set()
 _handed_off = {}
 _answering_lock = threading.Lock()
+_log_lock = threading.Lock()
 
 
 class ApprovalError(Exception):
@@ -92,8 +103,13 @@ def _ensure(path):
 
 
 def _write_private(path, doc):
+    _write_private_bytes(
+        path, json.dumps(doc, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+    )
+
+
+def _write_private_bytes(path, data):
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    data = json.dumps(doc, ensure_ascii=True, separators=(",", ":")).encode("ascii")
     fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         os.write(fd, data)
@@ -278,6 +294,126 @@ def get(provider=None):
     return build(provider=provider)
 
 
+def get_with_record(provider=None):
+    """The list for the page: the live list plus the answers of the last day. The work feed reads `get`, which stays free of the record."""
+    feed = build(provider=provider)
+    feed["recent"], feed["record_problem"] = recent()
+    return feed
+
+
+# ---------------------------------------------------------------- the record of answers
+
+
+def log_file(base=None):
+    # Inside the plugin folder on purpose: the plugin's guard already keeps a chat's tools out of it.
+    return (Path(base) if base else base_dir()) / "answered.jsonl"
+
+
+def origin_of(peer):
+    """Where an answer came from, in words for the record. An address that cannot be read is not called this computer."""
+    try:
+        addr = ipaddress.ip_address(str(peer).split("%")[0])
+        loopback = (getattr(addr, "ipv4_mapped", None) or addr).is_loopback
+    except ValueError:
+        loopback = False
+    if loopback:
+        return "this computer"
+    return f"another device ({_text(peer, 60)})" if peer else "unknown"
+
+
+def _asked(item):
+    if item["kind"] == "command":
+        return item.get("command")  # already redacted by the plugin
+    if item["kind"] == "card":
+        return (item.get("card") or {}).get("title")
+    return " / ".join(
+        str(q.get("question") or "") for q in item.get("questions") or [] if isinstance(q, dict)
+    )
+
+
+def _chosen(item, body):
+    choice = body.get("choice")
+    if choice == "once":
+        return "approve once"
+    if choice in ("deny", "approve", "decline"):
+        return choice
+    if isinstance(body.get("answers"), dict):
+        return ", ".join(str(v) for v in body["answers"].values())
+    card = (item or {}).get("card") or {}
+    if isinstance(body.get("picks"), list):
+        options = card.get("options") or []
+        return ", ".join(
+            str(options[i].get("title") or "")
+            for i in body["picks"]
+            if isinstance(i, int) and 0 <= i < len(options) and isinstance(options[i], dict)
+        )
+    if isinstance(body.get("ticked"), list):
+        return f"ticked {len(body['ticked'])} of {len(card.get('items') or [])}"
+    return "form sent" if isinstance(body.get("values"), dict) else ""
+
+
+def _entry(item, item_id, body, res, now, via):
+    # A request that was not found, that is never answered here, or that changed after the person looked, gets no words stored: the
+    # words would be of something the person did not see.
+    taken = (
+        item is not None
+        and item.get("kind") not in ("secret", "prompt")
+        and res["status"] != "changed"
+    )
+    try:
+        what = _text(_asked(item), 300) if taken else ""
+        choice = _text(_chosen(item, body), 300) if taken else ""
+    except (KeyError, TypeError, IndexError, AttributeError):
+        what, choice = "", ""  # an item this page cannot read in full is recorded without its text
+    return {
+        "at": now,
+        "id": item_id,
+        "kind": item.get("kind", "") if item else "",
+        "what": what,
+        "choice": choice,
+        "chat": _text((item.get("chat") or {}).get("title", ""), 140) if item else "",
+        "status": res["status"],
+        "via": _text(via, 80),
+    }
+
+
+def record(entry, base=None):
+    """Append one answer to the record, keeping the last LOG_KEEP. Raises OSError when it cannot be written."""
+    path = log_file(base)
+    with _log_lock:
+        _ensure(path.parent)
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except FileNotFoundError:
+            lines = []
+        lines = lines[-(LOG_KEEP - 1) :] + [
+            json.dumps(entry, ensure_ascii=True, separators=(",", ":"))
+        ]
+        _write_private_bytes(path, ("\n".join(lines) + "\n").encode("ascii", "replace"))
+
+
+def recent(now=None, base=None):
+    """(rows, problem): the newest answers of the last day. problem is "" when the record read cleanly."""
+    now = time.time() if now is None else now
+    try:
+        lines = log_file(base).read_text(encoding="utf-8", errors="replace").splitlines()
+    except FileNotFoundError:
+        return [], ""
+    except OSError as exc:
+        return [], f"cannot read the record of answers: {type(exc).__name__}"
+    rows, bad = [], 0
+    for line in reversed(lines):
+        try:
+            row = json.loads(line)
+            at = float(row["at"])
+        except (ValueError, KeyError, TypeError):
+            bad += 1
+            continue
+        if now - at <= RECENT_WINDOW_S and len(rows) < RECENT_MAX:
+            rows.append(dict(row, at_utc=_iso(at)))
+    return rows, f"{bad} line(s) of the record of answers cannot be read" if bad else ""
+
+
 # ---------------------------------------------------------------- answering
 
 
@@ -323,9 +459,12 @@ def _wait_result(dirs, stem, issued, timeout):
     return None
 
 
-def answer(body, provider=None, now=None, base=None, alive=_pid_alive, timeout=WAIT_RESULT_S):
-    """Apply one answer. Returns {status, detail}. status: applied, handed_off (a card answer, sent by the desktop app),
-    gone, changed, refused, failed. The live list is read again first, so an answer never acts on a stale view."""
+def answer(
+    body, provider=None, now=None, base=None, alive=_pid_alive, timeout=WAIT_RESULT_S, via=""
+):
+    """Apply one answer and record it. Returns {status, detail}. status: applied, handed_off (a card answer, sent by the desktop
+    app), gone, changed, refused, failed. The live list is read again first, so an answer never acts on a stale view.
+    via says where the answer came from, for the record."""
     item_id, digest = _clean_body(body)
     now = time.time() if now is None else now
     with _answering_lock:
@@ -333,37 +472,48 @@ def answer(body, provider=None, now=None, base=None, alive=_pid_alive, timeout=W
             return {"status": "refused", "detail": "that answer is already being applied"}
         _answering.add(item_id)
     try:
-        live = build(now, base, provider, alive)
-        item = next((i for i in live["items"] if i["id"] == item_id), None)
-        if item is None:
-            return {"status": "gone", "detail": "that request is not waiting any more"}
-        if item["digest"] != digest:
-            return {
-                "status": "changed",
-                "detail": "what is waiting is not what you saw, reload and look again",
-            }
-        if item["kind"] in ("secret", "prompt") or not item.get("answerable"):
-            return {
-                "status": "refused",
-                "detail": item.get("reason") or "this one is answered in the chat",
-            }
-        if item["kind"] == "card":
-            sent = _handed_off.get(item["id"])
-            if sent and now - sent < HANDED_OFF_S:
-                return {
-                    "status": "refused",
-                    "detail": "that answer was already handed to the chat, give it a minute",
-                }
-            res = _answer_card(item, body, provider)
-            if res["status"] == "handed_off":
-                _handed_off[item["id"]] = now
-                for key in [k for k, t in _handed_off.items() if now - t > HANDED_OFF_S]:
-                    del _handed_off[key]
-            return res
-        return _answer_plugin(item, body, now, base, timeout)
+        item, res = _apply(item_id, digest, body, now, base, provider, alive, timeout)
     finally:
         with _answering_lock:
             _answering.discard(item_id)
+    try:
+        record(_entry(item, item_id, body, res, now, via), base)
+    except OSError as exc:
+        note = f"This answer could not be written to the record ({type(exc).__name__})."
+        res = dict(res, detail=f"{res['detail']} {note}".strip())
+    return res
+
+
+def _apply(item_id, digest, body, now, base, provider, alive, timeout):
+    """(the waiting item or None, the result)."""
+    live = build(now, base, provider, alive)
+    item = next((i for i in live["items"] if i["id"] == item_id), None)
+    if item is None:
+        return None, {"status": "gone", "detail": "that request is not waiting any more"}
+    if item["digest"] != digest:
+        return item, {
+            "status": "changed",
+            "detail": "what is waiting is not what you saw, reload and look again",
+        }
+    if item["kind"] in ("secret", "prompt") or not item.get("answerable"):
+        return item, {
+            "status": "refused",
+            "detail": item.get("reason") or "this one is answered in the chat",
+        }
+    if item["kind"] != "card":
+        return item, _answer_plugin(item, body, now, base, timeout)
+    sent = _handed_off.get(item["id"])
+    if sent and now - sent < HANDED_OFF_S:
+        return item, {
+            "status": "refused",
+            "detail": "that answer was already handed to the chat, give it a minute",
+        }
+    res = _answer_card(item, body, provider)
+    if res["status"] == "handed_off":
+        _handed_off[item["id"]] = now
+        for key in [k for k, t in _handed_off.items() if now - t > HANDED_OFF_S]:
+            del _handed_off[key]
+    return item, res
 
 
 def _answer_card(item, body, provider):
@@ -482,13 +632,13 @@ def register(r, provider=None):
 
     def read(q):
         allowed(q, "chatapprovals.read")
-        return get(provider)
+        return get_with_record(provider)
 
     def write(q):
         allowed(q, "chatapprovals.answer")
         if "application/json" not in str(op.header(q.headers, "Content-Type")).lower():
             raise ApprovalError("json only", 415)
-        return answer(q.payload(), provider)
+        return answer(q.payload(), provider, via=origin_of(q.peer))
 
     r.add("GET", "/api/chat-approvals", read, name="chat_approvals.get")
     r.add("POST", "/api/chat-approvals/answer", write, name="chat_approvals.answer")
