@@ -1,0 +1,112 @@
+# Hermes after update
+
+An update replaces files in the agent install, so any local customisation an operator keeps there (a
+patch to an installed file, a setting, a file dropped into the install) is undone, and the app often
+relaunches the agent before the operator notices. This step puts the operator's own customisation back
+right after any update, before the app relaunches. It is opt in, and it does nothing until the operator
+supplies a step.
+
+## How it works
+
+1. The updater holds `<agent home>/.hermes-update-in-progress` for as long as it runs. The first line is
+   the updater's process id, a `delegate:<pid> ...` line names a process it handed the work to. The
+   marker is held the same way by the desktop app's update button and by a terminal
+   `hermes update --keep-stash`, so one watcher covers both. The desktop app removes the marker before
+   it relaunches the agent.
+2. A run of `hermes_after_update.py` that finds the marker held by a live process records `waiting`
+   and polls it every half second. The moment the marker goes (or its owner is dead) it runs the step,
+   so the step lands before the relaunch. A marker left by a dead process is ignored. An empty marker is
+   one being written, until it is ten minutes old.
+3. With a check command, the step runs only when the check says it is missing, and a run that finds
+   everything in place and no update in flight prints nothing and writes nothing. Without one the apply
+   command runs after every update, and when the install's commit has changed since the last run (an
+   update that began and ended between two runs). The first run without a check records the commit and
+   applies nothing.
+4. The result goes to a small record, `<agent home>/state/after-update.json`:
+   `{"at", "state", "trigger", "detail", "head"}`. `state` is `waiting`, `ok` or `attention`. `trigger` is
+   `update` (an update was in flight), `drift` (no update, the check found the step missing), `release`
+   (the commit changed with no check to say why) or `baseline`. `detail` is the last 600 characters the
+   step printed. A step that failed is not run again every minute: it is reported once per install commit
+   (remove the record to force a retry).
+
+## What the operator supplies
+
+Either two commands, or one hook script. A command in the environment wins over the hook.
+
+| Source | Meaning |
+|---|---|
+| `HERMES_AFTER_UPDATE_CHECK` | the check command, split like a shell line and run with no shell. Exit 0 means the customisation is in place, 10 means it is missing and needs the apply command, anything else means it cannot tell (reported as `attention`) |
+| `HERMES_AFTER_UPDATE_APPLY` | the apply command. Exit 0 when done. When a check exists it is run again afterwards and must exit 0 |
+| `<agent home>/scripts/after-update.sh` (or `HERMES_AFTER_UPDATE_HOOK`) | a bash script run as `after-update.sh check` and `after-update.sh apply` with the same exit codes. Found on every run, so adding it later needs no change to the scheduler |
+
+Both commands run with `HERMES_HOME` and `HERMES_AFTER_UPDATE_TRIGGER` (`update`, `drift` or `release`) in
+the environment. Write the step to be idempotent: it runs again on any run where the check says it is
+missing. Keep the check cheap (it runs every minute), and keep secrets out of what the commands print,
+since the tail lands in the record and the log.
+
+A hook skeleton:
+
+```bash
+#!/bin/bash
+# <agent home>/scripts/after-update.sh
+if [ "$1" = "check" ]; then
+  exit 0   # 0 in place, 10 missing, anything else cannot tell
+fi
+# apply: make the customisation so, then exit 0
+exit 0
+```
+
+## Parameters
+
+| Environment variable | Default | Meaning |
+|---|---|---|
+| `HERMES_HOME` | `~/.hermes` | the agent home |
+| `HERMES_UPDATE_CHECKOUT` | `<agent home>/hermes-agent` | the install checkout whose commit is recorded |
+| `HERMES_AFTER_UPDATE_STATUS` | `<agent home>/state/after-update.json` | the status record |
+| `HERMES_AFTER_UPDATE_WAIT_S` | 2700 | the longest one run holds for an update, then it records `waiting` and the next run takes over |
+| `HERMES_AFTER_UPDATE_POLL_S` | 0.5 | marker poll interval while holding |
+| `HERMES_AFTER_UPDATE_CHECK_TIMEOUT_S` | 60 | stop a check that hangs (`attention`) |
+| `HERMES_AFTER_UPDATE_APPLY_TIMEOUT_S` | 300 | stop an apply that hangs (`attention`) |
+
+Exit codes: 0 when it did nothing or the step is in place, 1 when the step needs the operator. It prints
+the record as one JSON line only when it acted.
+
+## Scheduling
+
+It must run about every 60 seconds, from a scheduler that can let one run last as long as an update, and
+that is not the agent: the update restarts the agent, so a job inside it can be cut off while it holds.
+A launchd agent does it, since launchd never starts a second copy of a job
+that is still running, so one run holds across a whole update and the next minute's start finds it done.
+
+The template is `ai.hermes.after-update.plist` (`StartInterval` 60 and `RunAtLoad`, output to
+`<agent home>/logs/after-update.log`, `/usr/bin/python3`). Placeholders: `__HERMES_HOME__` and `__HOME__`.
+
+## Install
+
+Opt in. The nightly sync does it on macOS once `apply.after_update` is `true` in `consumer.json`:
+
+```bash
+python3 hermes/setup.py --after-update      # keep it on every night (--no-after-update turns it off)
+python3 hermes/apply_setup.py --after-update   # or once, by hand (add --check to see what is stale)
+```
+
+That copies `hermes_after_update.py` into `<agent home>/scripts/`, writes the launchd agent with the
+placeholders filled in, and loads it. Installing it changes nothing about an update until the operator
+supplies a step. To do it by hand: copy the script, fill the plist, then
+`launchctl bootstrap gui/$(id -u) <plist>`. On another scheduler, run
+`python3 <agent home>/scripts/hermes_after_update.py` every minute with the same rule that a run may last
+up to the wait limit.
+
+## What is not covered
+
+- Nothing runs while the machine is asleep or logged out (a per-user launchd agent). An update that ends
+  in that window is caught on the next run: with a check the drift is found, without one the changed
+  commit is.
+- A run lands the step before the relaunch only when it began before the update ended, which is every
+  update longer than a minute. A shorter update is caught by the next run, which may be after the app
+  has relaunched.
+- The commands are the operator's own code, run with the operator's rights. Nothing from the update is
+  passed to them beyond the trigger word.
+
+Tests: `tests/test_after_update.py` (a stand-in step against a scratch agent home, the marker, the hook,
+the entry point, and the installer against a fake `launchctl`).
