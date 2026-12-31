@@ -86,6 +86,30 @@ Off until the operator names a service. Nothing is read or run for it, and no fi
 are not read and the time is the epoch). It needs no step. Exit 0 nothing to do or restarted, 3 left alone
 because it is busy, 1 not judged or not restarted, 2 a bad argument.
 
+## Calls our own code makes into the agent
+
+An update can also remove or rename a function that a local script or plugin calls. Nothing fails until
+that code next runs, and a broad `except` around it says nothing. `hermes_api_check.py` reads the scripts,
+including the code strings they hand to another interpreter, and resolves their imports, their storage
+calls and their method calls on agent classes against the installed agent, in a scratch agent home. It
+starts the interpreter the agent's own launcher starts. Nothing is listed by hand, so a new call is
+checked from the day it is written.
+
+Off until the settings file asks for it:
+
+```json
+{"api_check": {"dirs": ["~/.hermes/scripts", "~/.hermes/plugins"], "skip": ["some-third-party-plugin"]}}
+```
+
+`{"api_check": true}` checks `<agent home>/scripts` and `<agent home>/plugins`. It runs once per new
+install commit, on an update or at the next run after one. A missing name makes the record `attention` with a
+`MISSING:` line naming the call and the file, and it is looked at again every ten minutes until it is
+gone. The last result is in `<agent home>/state/api-check.json`.
+
+It runs by hand too: `python3 hermes_api_check.py <folder> [<folder> ...]` exits 0 when everything
+resolves, 10 when something is missing and 1 when it could not check. It does not follow an object passed
+into a function as an argument, and it imports the agent modules it checks.
+
 ## Parameters
 
 | Environment variable | Default | Meaning |

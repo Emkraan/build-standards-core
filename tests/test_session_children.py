@@ -824,6 +824,34 @@ class AgentSchema(Base):
         conn.close()
 
 
+class AgentStoreCalls(Base):
+    """The plugin's hide and archive calls, run against the agent's real store when it is installed.
+    A stand-in store cannot notice that the agent removed a method, so this one does not use one."""
+
+    def test_hide_and_archive_work_on_the_installed_agent(self):
+        py = AGENT_SRC / "venv" / "bin" / "python"
+        if not py.exists():
+            self.skipTest("not checked: the agent is not installed here")
+        scratch = self.dir / "agent-home"
+        scratch.mkdir()
+        probe = (
+            "import sys\n"
+            f"sys.path[:0] = [{str(AGENT_SRC)!r}, {str(ROOT / PLUGIN)!r}]\n"
+            "import children_store as s\n"
+            "from persistence.conversation.sessions import NewSession\n"
+            "with s.open_store() as o:\n"
+            "    o.sessions.create(NewSession(session_id='x', source='cli'))\n"
+            "assert s.set_hidden('x', True), 'set_hidden'\n"
+            "with s.open_store() as o:\n"
+            "    assert o.sessions.set_archived('x', True).changed, 'set_archived'\n"
+        )
+        env = dict(os.environ, HERMES_HOME=str(scratch))
+        r = subprocess.run(
+            [str(py), "-c", probe], capture_output=True, text=True, timeout=120, env=env
+        )
+        self.assertEqual(r.returncode, 0, r.stderr[-800:])
+
+
 NODE = shutil.which("node")
 JS = (ROOT / "hermes" / "desktop-plugins" / "session-children" / "plugin.js").read_text(
     encoding="utf8"

@@ -441,17 +441,21 @@ class Setup:
         if sys.platform != "darwin":
             return
         src = ROOT / "hermes" / "after-update"
-        name = "hermes_after_update.py"
-        want = (src / name).read_text(encoding="utf8")
-        dst = self.home / "scripts" / name
-        have = dst.read_text(encoding="utf8") if dst.exists() else None
-        if have != want:
+        for name, label_ in (
+            ("hermes_after_update.py", "after-update script"),
+            ("hermes_api_check.py", "agent call check"),
+        ):
+            want = (src / name).read_text(encoding="utf8")
+            dst = self.home / "scripts" / name
+            have = dst.read_text(encoding="utf8") if dst.exists() else None
+            if have == want:
+                continue
             if not self.apply:
-                self.missing.append(f"after-update script is {'stale' if have else 'absent'}")
+                self.missing.append(f"{label_} is {'stale' if have else 'absent'}")
             else:
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 dst.write_text(want, encoding="utf8")
-                self.changed.append("after-update script installed")
+                self.changed.append(f"{label_} installed")
         label = "ai.hermes.after-update"
         agent = self.launch_agents / f"{label}.plist"
         plist = (

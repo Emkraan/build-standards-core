@@ -470,6 +470,21 @@ ok(
     f"-> {fx.archive_finished(NOW)}",
 )
 os.environ.pop("OWNPR_ARCHIVE")
+# a failing archive call is reported, never read as "nothing to archive"
+_run = fx.subprocess.run
+fx.subprocess.run = lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "AttributeError: gone")
+try:
+    fx.archive_finished(NOW)
+    _raised = ""
+except RuntimeError as e:
+    _raised = str(e)
+finally:
+    fx.subprocess.run = _run
+ok(
+    "archive: a failed call raises with the error",
+    "AttributeError: gone" in _raised,
+    f"-> {_raised!r}",
+)
 _c = sqlite3.connect(DB)
 _c.executescript("DELETE FROM session_turn_leases;")
 _c.close()
