@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-31 (v2.222.0, ops center: the restart card says when restart is not set up)
+
+- Fixed: with no restart script configured, the Hermes engine card read "running" and offered restart buttons that could only answer 501. It now reads "restart not set up", says where the setup is described and shows no buttons. A script that cannot be read shows its error the same way.
+- Adoption risk: low. A host with a working restart script sees no change.
 ## 2026-12-31 (v2.221.0, opscenter: an optional panel answers what a chat waits on from the Action Center)
 
 - Added: the optional `chat-approvals` agent plugin (`hermes/plugins/chat-approvals`). Each agent process that enables it writes what it waits on, a command approval, a question, or a password, secret or code prompt (listed by kind only), and applies one answer to its own request. A command can only be approved once or denied. Passwords, secrets and codes are linked and never read or answered. Command and question text is redacted, or withheld when the redactor is missing.
