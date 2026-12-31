@@ -2125,6 +2125,17 @@ def _merge_pending_view(it):
     return "ejected", "left the merge queue without merging, approve again to requeue it"
 
 
+def _code_owner_wait(n):
+    """The code owner approvals a PR whose merge did not queue still needs, or None (nothing missing, unknown,
+    or read at another head). Another team has to approve, so the card names them and a retry is not the way on."""
+    if not n.get("merge_error") or n.get("pr") is None:
+        return None
+    w = live_truth.code_owner_wait(_repo(), n["pr"])
+    if not w or not w.get("teams") or w.get("head") != n.get("head_sha"):
+        return None
+    return {"teams": w["teams"]}
+
+
 def _newest(*stamps):
     vals = [s for s in stamps if s]
     return max(vals) if vals else None
@@ -2310,6 +2321,7 @@ def get():
             continue
         n["phase"], n["blocked"] = _need_phase(n, heads)
         if n["phase"] == "needs_me":
+            n["code_owner_wait"] = _code_owner_wait(n)
             need_list.append(n)
         elif n["phase"] == "in_flight":
             need_flight.append(n)

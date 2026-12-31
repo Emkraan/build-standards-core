@@ -8,6 +8,7 @@ import AlertBanner from '../components/AlertBanner'
 import { ApprovalBriefView } from '../components/ApprovalBrief'
 import { ButtonGuide, MoreActions } from '../components/CardActions'
 import { confirmText } from '../components/confirmText'
+import { CodeOwnerWaitLines, waitTeams } from '../components/CodeOwnerWait'
 import { DecisionCard } from '../components/DecisionCard'
 import { DepTag, DepWaitLines, UnblocksLine } from '../components/DepWait'
 import { DiscussPr } from '../components/DiscussPr'
@@ -182,11 +183,13 @@ function NeedItem({ it, now }: { it: PlatformNeed; now: number }) {
   // in the window. Merge now (ECR override) is the separate emergency path with a reason.
   const w = it.window
   const holds = !!w?.held_on_approve
+  // Approved, but files of another team still need that team's approval. Retry moves under More actions.
+  const owners = it.code_owner_wait?.teams.length ? it.code_owner_wait : null
   // The guide names exactly the buttons below. A locked or waiting card has none to explain.
   const guide =
     locked || dep || it.pr === null
       ? undefined
-      : platformGuide({ threads: !!tw, retry: !!it.merge_error?.length, holds, plan: it.sources.includes('tfplan') })
+      : platformGuide({ threads: !!tw, retry: !!it.merge_error?.length, owners: !!owners, holds, plan: it.sources.includes('tfplan') })
   const heldReasons = it.tfplan && it.tfplan.held_reasons.length > 0 && !b?.rules.length ? <Reasons items={it.tfplan.held_reasons} /> : null
 
   const act = async (kind: 'approve' | 'request-changes', ecrReason?: string) => {
@@ -275,7 +278,9 @@ function NeedItem({ it, now }: { it: PlatformNeed; now: number }) {
           {dep && <DepTag v={dep} />}
           {tw && <Tag tone="info">approved, waiting on conversations</Tag>}
           {it.merge_error && it.merge_error.length > 0 && (
-            <Tag tone="alert">{it.merge_pending?.state === 'ejected' ? 'left the merge queue' : 'merge did not queue'}</Tag>
+            <Tag tone="alert">
+              {owners ? `waiting on ${waitTeams(owners)}` : it.merge_pending?.state === 'ejected' ? 'left the merge queue' : 'merge did not queue'}
+            </Tag>
           )}
           {locked && (
             <Tag tone="info" live>
@@ -333,14 +338,21 @@ function NeedItem({ it, now }: { it: PlatformNeed; now: number }) {
           </>
         ) : it.pr !== null ? (
           <>
-            <Button size="sm" variant="primary" loading={busy} onClick={() => act('approve')}>
-              {busy ? 'Working...' : it.merge_error?.length ? 'Retry merge' : holds ? 'Approve, merge in window' : 'Approve as me'}
-            </Button>
+            {!owners && (
+              <Button size="sm" variant="primary" loading={busy} onClick={() => act('approve')}>
+                {busy ? 'Working...' : it.merge_error?.length ? 'Retry merge' : holds ? 'Approve, merge in window' : 'Approve as me'}
+              </Button>
+            )}
             <Button size="sm" disabled={busy} aria-expanded={showRc} onClick={() => setShowRc((s) => !s)}>
               Request changes
             </Button>
             <LinkButton href={it.url}>Open PR</LinkButton>
             <MoreActions>
+              {owners && (
+                <Button size="sm" variant="secondary" loading={busy} onClick={() => act('approve')}>
+                  {busy ? 'Working...' : 'Retry merge'}
+                </Button>
+              )}
               {holds && !showEcr && (
                 <Button size="sm" variant="secondary" disabled={busy} onClick={() => setShowEcr(true)}>
                   Merge now (ECR override)
@@ -361,6 +373,7 @@ function NeedItem({ it, now }: { it: PlatformNeed; now: number }) {
           {it.merge_error.join('; ')}
         </ErrorLine>
       )}
+      {owners && !locked && <CodeOwnerWaitLines w={owners} />}
       <UnblocksLine prs={firstFor} />
       {holds && w && it.pr !== null && <WindowBrief w={w} pr={it.pr} />}
       {showEcr && holds && !locked && <EcrForm busy={busy} onSubmit={(r) => act('approve', r)} onCancel={() => setShowEcr(false)} />}

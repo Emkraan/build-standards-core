@@ -407,8 +407,8 @@ def enqueue(
         if healed:
             why = f"{why} (after re-running {len(healed)} cancelled duplicate check run(s))"
         raise MergeQueueError(
-            f"PR #{pr} did not enter the merge queue: auto-merge is armed but GitHub has not enqueued it "
-            f"({last.get('autoMergeRequest', {}).get('mergeMethod')}). GitHub says: {why}"
+            f"PR #{pr} did not enter the merge queue: auto-merge is armed but GitHub has not enqueued it. "
+            f"GitHub says: {why}"
         )
     if last.get("state") != "OPEN":
         raise MergeQueueError(f"PR #{pr} did not enter the merge queue: it is {last.get('state')}")

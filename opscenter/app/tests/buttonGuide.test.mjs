@@ -9,6 +9,7 @@ const cases = [
   platformGuide({}),
   platformGuide({ plan: true }),
   platformGuide({ retry: true }),
+  platformGuide({ retry: true, owners: true }),
   platformGuide({ holds: true }),
   platformGuide({ threads: true }),
   ownPrGuide({ triage: true, approve: 'merge', ready: true, accept: true, label: 'on-hold', discuss: true }),
@@ -25,6 +26,17 @@ test('a platform card names the button it shows', () => {
   assert.deepEqual(labels(platformGuide({})), ['Approve as me', 'Request changes', 'Open PR', 'Discuss with the assistant'])
   assert.deepEqual(labels(platformGuide({ retry: true, holds: true }))[0], 'Retry merge')
   assert.deepEqual(labels(platformGuide({ threads: true })), ['Request changes', 'Open PR', 'Discuss with the assistant'])
+})
+
+test('a merge that waits on another team folds the retry and never leads with it', () => {
+  const rows = platformGuide({ retry: true, owners: true })
+  assert.equal(rows[0].label, 'Request changes')
+  const retry = rows.find((r) => r.label === 'Retry merge')
+  assert.equal(retry.more, true)
+  assert.match(retry.when, /after the team/)
+  assert.equal(platformGuide({ retry: true })[0].more, undefined)
+  const src = read('../src/pages/PlatformReviews.tsx')
+  assert.match(src, /\{owners && !locked && <CodeOwnerWaitLines w=\{owners\} \/>\}/)
 })
 
 test('the emergency merge is only named when a window holds the change, and sits under More actions', () => {

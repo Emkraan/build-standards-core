@@ -26,15 +26,17 @@ const REQUEST_CHANGES_ROW: GuideRow = {
   when: 'Something must change before this can merge.',
 }
 
-/** A platform card that needs me. `threads`: approved already, open conversations hold the merge. */
-export function platformGuide(o: { threads?: boolean; retry?: boolean; holds?: boolean; plan?: boolean }): GuideRow[] {
+/** A platform card that needs me. `threads`: approved already, open conversations hold the merge.
+    `owners`: approved already, another team's code owner approval is missing, so the retry is not the way on. */
+export function platformGuide(o: { threads?: boolean; retry?: boolean; owners?: boolean; holds?: boolean; plan?: boolean }): GuideRow[] {
   if (o.threads) return [REQUEST_CHANGES_ROW, OPEN_PR_ROW, DISCUSS_ROW]
   const plan = o.plan ? ' It also approves the held plan runs.' : ''
   const main: GuideRow = o.retry
     ? {
         label: 'Retry merge',
         does: `Approves again as you and queues the merge that did not queue.${plan}`,
-        when: 'The error shown on the card is fixed or was temporary.',
+        when: o.owners ? 'Only after the team named on the card approved.' : 'The error shown on the card is fixed or was temporary.',
+        ...(o.owners ? { more: true } : {}),
       }
     : o.holds
       ? {
@@ -47,7 +49,7 @@ export function platformGuide(o: { threads?: boolean; retry?: boolean; holds?: b
           does: `Approves the PR as you and queues the merge.${plan}`,
           when: 'You have read the brief and accept the risks it lists.',
         }
-  const rows = [main, REQUEST_CHANGES_ROW, OPEN_PR_ROW]
+  const rows = main.more ? [REQUEST_CHANGES_ROW, OPEN_PR_ROW, main] : [main, REQUEST_CHANGES_ROW, OPEN_PR_ROW]
   if (o.holds)
     rows.push({
       label: 'Merge now (ECR override)',
