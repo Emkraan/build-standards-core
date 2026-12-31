@@ -46,6 +46,8 @@ export interface AgentUpdateState {
   channel?: string
   installed?: { line: string | null; version: string | null; error?: string | null } | null
   check?: AgentUpdateCheck | null
+  /** Why the cached check was dropped: it was made against another install. A new one starts by itself. */
+  check_discarded?: string | null
   refreshing?: boolean
   /** Null when the consumer set no check command: the row is then not shown. */
   patches?: AgentUpdatePatches | null
@@ -78,7 +80,7 @@ export function fmtSeconds(s: number | null | undefined): string {
 /** The Update row. A failed check says so and says it does not know. It is never worded as up to date. */
 export function checkLine(d: AgentUpdateState, ago: When = plain): string {
   const c = d.check
-  if (!c) return d.refreshing ? 'Checking now' : 'Not checked yet'
+  if (!c) return d.check_discarded || (d.refreshing ? 'Checking now' : 'Not checked yet')
   const age = `checked ${ago(c.at)}`
   switch (c.state) {
     case 'available':

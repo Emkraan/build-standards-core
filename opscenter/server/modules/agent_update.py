@@ -10,6 +10,8 @@ Reads:   GET never waits on the network. It answers from a cache file and starts
          cached answer is old. The job reads the version (`<agent> --version`, first line), the update verdict (`<agent> update --check`,
          network, can take many seconds) and the local customisation check. A check that fails, times out or prints something this module
          does not recognise is stored as failed. It never reads as up to date.
+         A cached verdict is trusted only for the install it was made against. It records the installed version and the checkout commit and
+         is dropped, and made again, when either differs now or when it is older than the last update.
 Check:   POST {action: "check"} starts that job now.
 Update:  POST {action: "update", confirm: true, anyway: false, dry_run: false}. The update restarts the agent gateway and cuts off running
          chats, so it is refused (409) when
@@ -34,6 +36,7 @@ Settings (environment):
                                        card has no such row and the watch raises nothing for it
   OPSCENTER_AGENT_UPDATE_DIR           where the cache, the run record and the log live (default <state dir>/agent-update)
   OPSCENTER_AGENT_UPDATE_TTL_S, OPSCENTER_AGENT_UPDATE_LOCAL_TTL_S   how long a verdict and the local facts are trusted
+  HERMES_UPDATE_CHECKOUT               the agent's source checkout (default <agent home>/hermes-agent)
   HERMES_HOME                          the agent home (default OPSCENTER_AGENT_HOME)
   HERMES_AFTER_UPDATE_STATUS           the after-update record (default <agent home>/state/after-update.json, written by hermes/after-update)
 Stdlib only, Python 3.9 compatible.
@@ -121,6 +124,15 @@ def _record_path():
 
 def _marker_path():
     return _home() / ".hermes-update-in-progress"
+
+
+def _checkout():
+    """The agent's source checkout, the same setting hermes/after-update reads."""
+    return (
+        Path(os.path.expanduser(os.environ.get("HERMES_UPDATE_CHECKOUT") or ""))
+        if os.environ.get("HERMES_UPDATE_CHECKOUT")
+        else _home() / "hermes-agent"
+    )
 
 
 def _bin():
@@ -369,16 +381,117 @@ def read_check():
 # ---------------------------------------------------------------- the refresh job
 
 
+def read_head():
+    """The full commit id of the agent checkout, read from the git files (no subprocess, so GET stays cheap).
+    None when it cannot be read. Handles a `.git` file, a detached HEAD, a branch and packed refs."""
+    root = _checkout()
+    try:
+        git = root / ".git"
+        if git.is_file():
+            text = git.read_text(encoding="utf-8", errors="replace").strip()
+            git = (root / text[len("gitdir:") :].strip()) if text.startswith("gitdir:") else git
+        head = (git / "HEAD").read_text(encoding="utf-8", errors="replace").strip()
+        if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", head):
+            return head
+        if not head.startswith("ref:"):
+            return None
+        ref = head[len("ref:") :].strip()
+        common = git
+        if (git / "commondir").is_file():
+            common = git / (git / "commondir").read_text(encoding="utf-8").strip()
+        for base in (git, common):
+            loose = base / ref
+            if loose.is_file():
+                value = loose.read_text(encoding="utf-8", errors="replace").strip()
+                return value if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", value) else None
+        packed = (common / "packed-refs").read_text(encoding="utf-8", errors="replace")
+        for line in packed.splitlines():
+            parts = line.split()
+            if (
+                len(parts) == 2
+                and parts[1] == ref
+                and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", parts[0])
+            ):
+                return parts[0]
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def last_update_at():
+    """Epoch of the newest update this machine knows of, from a run started here (its finish time) or the
+    after-update record of an update (its time). None when there is none. An update made outside this page
+    leaves only the second."""
+    times = []
+    run = _read_json(_run_path())
+    if run.get("state") == "finished":
+        times.append(_epoch(run.get("finished_at")))
+    rec = _read_json(_record_path())
+    if rec.get("trigger") == "update":
+        times.append(_epoch(rec.get("at")))
+    times = [t for t in times if t is not None]
+    return max(times) if times else None
+
+
+def check_verdict(cache):
+    """(check, why). The cached check when it still describes this install, else (None, the reason).
+    No check at all is (None, None). A check is dropped when the installed version or the checkout HEAD is
+    not the one it was made against, or when it is older than the last update (the only test for a check
+    cached before it recorded what it was made against)."""
+    chk = cache.get("check")
+    if not isinstance(chk, dict) or not chk:
+        return None, None
+    # a check made before this field existed has only its time to judge by
+    against = chk.get("against") if isinstance(chk.get("against"), dict) else {}
+    installed = (cache.get("version") or {}).get("version")
+    made = against.get("version")
+    if made and installed and made != installed:
+        return (
+            None,
+            f"The last check was made against {made} and {installed} is installed, checking again.",
+        )
+    # Only for a check that does not say what it was made against. A current one is trusted: throwing it away
+    # on its version number alone would check again forever when a release is re-cut under the same number.
+    if (
+        not against
+        and chk.get("state") == "available"
+        and installed
+        and re.search(rf"(?<![\w.])v?{re.escape(installed)}(?![\w.])", chk.get("target") or "")
+    ):
+        return (
+            None,
+            f"The update the last check offered ({installed}) is the one installed, checking again.",
+        )
+    live, made_head = read_head(), against.get("head")
+    if made_head and live and made_head != live:
+        return None, "The last check was made before the agent checkout changed, checking again."
+    check_at, updated = _epoch(cache.get("check_at")), last_update_at()
+    if updated is not None and (check_at is None or check_at < updated):
+        return None, "The last check was made before the last update, checking again."
+    return chk, None
+
+
+def drop_stale_check(cache):
+    """The cache without its check when check_verdict refuses it. For readers that act on the verdict."""
+    chk, why = check_verdict(cache)
+    if chk is None and cache.get("check"):
+        cache = {k: v for k, v in cache.items() if k != "check"}
+    return cache
+
+
 def refresh(network=True):
     """Gather the facts and write the cache. Local facts are written first so the card shows them while the network check runs. Run by
     `agent_update.py refresh`, never by a request."""
     cache = _read_json(_cache_path())
     cache["version"] = read_version()
     cache["patches"] = read_patches()
+    cache["head"] = read_head()
     cache["local_at"] = _iso()
     _write_json(_cache_path(), cache)
     if network:
-        cache["check"] = read_check()
+        # what the check is made against is read before it runs, so an update during it cannot pass for current
+        against = {"version": (cache["version"] or {}).get("version"), "head": cache["head"]}
+        cache["check"] = dict(read_check(), against=against)
         cache["check_at"] = _iso()
         _write_json(_cache_path(), cache)
     return cache
@@ -449,8 +562,14 @@ def _stale(cache, now):
         ttl = min(ttl, FAILED_TTL_S)
     at = _epoch(cache.get("check_at")) or 0
     local_at = _epoch(cache.get("local_at")) or 0
-    return now - at > ttl, now - local_at > _int_env(
-        "OPSCENTER_AGENT_UPDATE_LOCAL_TTL_S", LOCAL_TTL_S
+    refused = bool(chk) and check_verdict(cache)[0] is None
+    live = read_head()
+    moved = (
+        bool(live) and cache.get("head") != live
+    )  # the checkout changed since the version was read
+    return (
+        refused or now - at > ttl,
+        moved or now - local_at > _int_env("OPSCENTER_AGENT_UPDATE_LOCAL_TTL_S", LOCAL_TTL_S),
     )
 
 
@@ -618,7 +737,7 @@ def _busy_labels(eng):
     return out
 
 
-def _why_not(chk, run, marker):
+def _why_not(chk, run, marker, discarded=None):
     """The reason the button is off, or None when an update can start."""
     if run.get("running"):
         return "An update started from here is running"
@@ -627,7 +746,7 @@ def _why_not(chk, run, marker):
     if chk and chk.get("state") == "available":
         return None
     if not chk:
-        return "No update check has finished yet"
+        return discarded or "No update check has finished yet"
     return {
         "failed": "The last update check failed, check again first",
         "current": "The agent is up to date",
@@ -643,14 +762,15 @@ def get():
         cache = read_cache()
         run = run_state()
         marker = marker_live()
-        chk = cache.get("check") or None
-        check_at = _epoch(cache.get("check_at"))
-        reason = _why_not(chk, run, marker)
+        chk, discarded = check_verdict(cache)
+        check_at = _epoch(cache.get("check_at")) if chk else None
+        reason = _why_not(chk, run, marker, discarded)
         return {
             "generated_at": _iso(),
             "channel": channel(),
             "installed": cache.get("version"),
             "check": chk,
+            "check_discarded": discarded,
             "check_age_s": None if check_at is None else max(0, int(_now() - check_at)),
             "refreshing": bool(started or _refresh_running()),
             "patches": cache.get("patches") if patch_command() else None,
@@ -694,11 +814,11 @@ def post(payload):
             raise UpdateRefused(
                 "the agent command was not found, so nothing was started", "missing", status=501
             )
-        chk = read_cache().get("check") or {}
-        if chk.get("state") != "available":
+        chk, discarded = check_verdict(read_cache())
+        if not chk or chk.get("state") != "available":
             raise UpdateRefused(
                 "The last update check does not show an update (%s), so nothing was started."
-                % (chk.get("state") or "not checked"),
+                % ((chk or {}).get("state") or discarded or "not checked"),
                 "not_available",
             )
         # Re-read what runs now, at the moment of the request, and refuse when it cannot be read.

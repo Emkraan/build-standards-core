@@ -26,6 +26,7 @@ test('every verdict has its own line and a failed check says it does not know', 
   assert.doesNotMatch(failed, /up to date/i)
   assert.equal(m.checkLine({ can_update: false }), 'Not checked yet')
   assert.equal(m.checkLine({ can_update: false, refreshing: true }), 'Checking now')
+  assert.equal(m.checkLine({ can_update: false, refreshing: true, check: null, check_discarded: 'Dropped because.' }), 'Dropped because.')
 })
 
 test('the local customisation row is absent without a check command and says what it found with one', () => {
