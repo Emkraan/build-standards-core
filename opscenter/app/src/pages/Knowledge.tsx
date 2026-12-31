@@ -2,7 +2,7 @@ import type { StatusTone, TableColumn } from '@kit'
 import { Badge, Button, Card, CardHead, EmptyState, Field, Pill, Skeleton, StatusDot, Table, Textarea } from '@kit'
 import { useEffect, useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
-import { DOCS_NAME } from '../lib/config'
+import { DOCS_NAME, docPageUrl } from '../lib/config'
 import DocCoverage from '../components/DocCoverage'
 import DocPipeline from '../components/DocPipeline'
 import DocsDrift from '../components/DocsDrift'
@@ -214,9 +214,8 @@ export default function Knowledge() {
             ? 'rejected'
             : ''
     const isApplied = !!rec
-    const url = p.target_id ? `https://atlassian_host/wiki/spaces/it/pages/${p.target_id}` : null
-    const publishedUrl =
-      rec && rec.result === 'published' && rec.page_id ? `https://atlassian_host/wiki/spaces/it/pages/${rec.page_id}` : null
+    const url = docPageUrl(p.target_id)
+    const publishedUrl = rec && rec.result === 'published' ? docPageUrl(rec.page_id) : null
     const statusTone: StatusTone = stuck ? 'warning' : status === 'published' ? 'success' : status === 'rejected' ? 'neutral' : 'accent'
     return (
       <Card key={p.fp} as="article" tone={stuck ? 'amber' : undefined} className={isDecided ? 'kc-prop is-decided' : 'kc-prop'}>

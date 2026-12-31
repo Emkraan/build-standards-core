@@ -3,4 +3,5 @@ ops center: pages name the tools the consumer has and offer only what works
 - Added: the build time variables `VITE_TRACKER_NAME`, `VITE_CHANGES_NAME` and `VITE_DOCS_NAME` (defaults Jira, JSM and Confluence) name the tracker, the change desk and the documentation home in every visible text. A guard test fails on a new hardcoded name.
 - Changed: the data file form of the tracker answers `read_only: true`. Sprint, Needs me and Backlog then say the list is read only and draw no control that cannot work, and a change whose key the decision route refuses has no Approve or Decline.
 - Fixed: the board link shows only when the sprint carries a real `board_url`, which the reference tracker now builds from `browse_url`. The Sprint scope reads Team, and the secrets card hides when no secrets check is configured.
+- Fixed: ticket and documentation page links went to a placeholder host. They now come from the build time variables `VITE_TRACKER_URL` and `VITE_DOCS_URL`, and show as plain text without them.
 - Adoption risk: low. With no variable set the names are unchanged. A sprint source that sends only `board_id` no longer shows the placeholder board link.

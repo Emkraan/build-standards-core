@@ -8,7 +8,7 @@ import { Badge, Button, Field, Input, Modal, Pill, Segmented, Select, Skeleton, 
 import { useMemo, useState } from 'react'
 import { ReadOnlyNote } from '../components/ReadOnlyNote'
 import { RowLink } from '../components/RowLink'
-import { DEFAULT_CONNECTOR, DEFAULT_TRACKER, TRACKER_NAME } from '../lib/config'
+import { DEFAULT_CONNECTOR, DEFAULT_TRACKER, TRACKER_NAME, ticketUrl } from '../lib/config'
 import { EmptyState } from '../components/ds/EmptyState'
 import { Panel } from '../components/ds/Panel'
 import { Section } from '../components/ds/Section'
@@ -124,7 +124,7 @@ export default function Backlog() {
           {item.parent_key && (
             <span className="bk-sub">
               Epic{' '}
-              <RowLink href={readOnly ? null : `https://atlassian_host/browse/${item.parent_key}`}>{item.parent_key}</RowLink>{' '}
+              <RowLink href={ticketUrl(item.parent_key)}>{item.parent_key}</RowLink>{' '}
               {item.parent_summary}
             </span>
           )}

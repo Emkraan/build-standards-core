@@ -24,6 +24,8 @@ Live automation each hide when their provider is not configured.
 | `VITE_TRACKER_NAME` | `Jira` | plain text: what the pages call the work tracker |
 | `VITE_CHANGES_NAME` | `JSM` | plain text: what the pages call the change desk |
 | `VITE_DOCS_NAME` | `Confluence` | plain text: what the pages call the documentation home |
+| `VITE_TRACKER_URL` | empty | the address a ticket key is added to, such as `https://tracker.example/browse`. Empty draws keys as plain text |
+| `VITE_DOCS_URL` | empty | the address a documentation page id is added to. Empty draws titles as plain text |
 
 ## Commands
 

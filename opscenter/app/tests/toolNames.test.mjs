@@ -5,7 +5,7 @@ import { dirname, join, relative } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parseAst } from 'vite'
-import { boardUrl, toolName } from '../src/lib/toolNames.ts'
+import { boardUrl, itemUrl, toolName } from '../src/lib/toolNames.ts'
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'src')
 const TOOL = /\b(Jira|Confluence|Atlassian|JSM)\b/
@@ -56,4 +56,18 @@ test('config.ts reads the three names at build time', () => {
 test('only a real board address makes a board link', () => {
   assert.equal(boardUrl('https://tracker.example/board/3'), 'https://tracker.example/board/3')
   for (const raw of [undefined, null, '', 0, '/board/3', 'https://tracker_host/board', 'https://placeholder/board', 'javascript:alert(1)']) assert.equal(boardUrl(raw), null, String(raw))
+})
+
+test('a ticket or page link needs a real base address, and joins it with one slash', () => {
+  assert.equal(itemUrl('https://tracker.example/browse/', 'AB-1'), 'https://tracker.example/browse/AB-1')
+  assert.equal(itemUrl(' https://tracker.example/browse ', 7), 'https://tracker.example/browse/7')
+  assert.equal(itemUrl('https://tracker.example/browse', '../x'), 'https://tracker.example/browse/..%2Fx')
+  for (const base of [undefined, '', 'https://tracker_host/browse', 'javascript:alert(1)']) assert.equal(itemUrl(base, 'AB-1'), null, String(base))
+  for (const id of [undefined, null, '']) assert.equal(itemUrl('https://tracker.example/browse', id), null, String(id))
+})
+
+test('no source file links to a placeholder host', () => {
+  const files = readdirSync(SRC, { recursive: true }).map(String).filter((f) => /\.tsx?$/.test(f))
+  const hits = files.filter((f) => /https?:\/\/[a-z0-9]*_[a-z0-9_]*\//i.test(readFileSync(join(SRC, f), 'utf8')))
+  assert.deepEqual(hits, [], 'use ticketUrl or docPageUrl from lib/config.ts')
 })

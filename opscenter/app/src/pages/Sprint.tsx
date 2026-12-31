@@ -8,7 +8,7 @@
 import { ReadOnlyNote } from '../components/ReadOnlyNote'
 import { RowLink } from '../components/RowLink'
 import { boardUrl } from '../lib/toolNames'
-import { TRACKER_NAME } from '../lib/config'
+import { TRACKER_NAME, ticketUrl } from '../lib/config'
 import { IconKanban } from '../components/icons'
 import { StatRow } from '../components/StatRow'
 import type { DotTone, SegmentedOption } from '@kit'
@@ -194,7 +194,7 @@ function IssueCard({
         {it.parent_key && (
           <RowLink
             className="sp-epic"
-            href={readOnly ? null : `https://atlassian_host/browse/${it.parent_key}`}
+            href={ticketUrl(it.parent_key)}
             title={`${it.parent_key} ${it.parent_summary}`}
           >
             {it.parent_summary || it.parent_key}

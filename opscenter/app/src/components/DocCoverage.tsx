@@ -1,7 +1,8 @@
 import type { SegmentedOption, StatusTone, TableColumn } from '@kit'
 import { Button, Card, CardHead, EmptyState, Field, Modal, ModalSection, Pill, Segmented, Skeleton, Table, Textarea, Toolbar } from '@kit'
 import { useState } from 'react'
-import { DOCS_NAME } from '../lib/config'
+import { DOCS_NAME, docPageUrl } from '../lib/config'
+import { RowLink } from './RowLink'
 import type { DocGap, DocThing } from '../lib/data'
 import { hermesSessionUrl, postDocHandle, postDocTackle, useDocCoverage, useTackleSessions } from '../lib/data'
 import { LinkButton, LivePill, LoadError } from './StateBlocks'
@@ -15,7 +16,6 @@ import { LinkButton, LivePill, LoadError } from './StateBlocks'
 
 const TONE: Record<string, StatusTone> = { high: 'danger', medium: 'warning', low: 'neutral', none: 'success' }
 const RANK: Record<string, number> = { high: 3, medium: 2, low: 1, none: 0 }
-const WIKI = 'https://atlassian_host/wiki/spaces/it/pages/'
 type View = 'open' | 'handled' | 'all'
 
 const day = (iso?: string) => (iso ? new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '')
@@ -277,9 +277,9 @@ export default function DocCoverage({ bare = false }: { bare?: boolean }) {
       value: (t) => t.home_title || t.confluence_home || null,
       render: (t) =>
         t.confluence_home ? (
-          <a href={WIKI + t.confluence_home} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
-            {t.home_title || t.confluence_home}
-          </a>
+          <span onClick={(e) => e.stopPropagation()}>
+            <RowLink href={docPageUrl(t.confluence_home)}>{t.home_title || t.confluence_home}</RowLink>
+          </span>
         ) : (
           <Pill tone="danger">none</Pill>
         ),
@@ -392,8 +392,8 @@ export default function DocCoverage({ bare = false }: { bare?: boolean }) {
                   Recently closed: {shown.closed.map((c) => `${c.text} (${c.closed_utc.slice(0, 10)})`).join(' \u00b7 ')}
                 </p>
               )}
-              {shown.confluence_home && (
-                <LinkButton external href={WIKI + shown.confluence_home}>
+              {docPageUrl(shown.confluence_home) && (
+                <LinkButton external href={docPageUrl(shown.confluence_home) ?? ''}>
                   {shown.home_title || `${DOCS_NAME} home`}
                 </LinkButton>
               )}

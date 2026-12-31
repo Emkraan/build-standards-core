@@ -1,6 +1,8 @@
 // Compatibility layer: the app's original primitive names, rendered by the shared kit
 // (kit-core) so every page takes the standard look before it migrates. New code imports the kit
 // directly. Pill keeps the live spinner the app needs (the kit has no working pill).
+import { ticketUrl } from '../lib/config'
+import { RowLink } from './RowLink'
 import type { CategoricalHue, StatTone, StatusTone } from '@kit'
 import { CardHead, EmptyState, Card as KitCard, Pill as KitPill, StatTile } from '@kit'
 import type { ReactNode } from 'react'
@@ -56,9 +58,9 @@ export function Pill({
 
 export function Tkt({ id }: { id: string }) {
   return (
-    <a className="tkt" href={`https://atlassian_host/browse/${id}`} target="_blank" rel="noreferrer">
+    <RowLink className="tkt" href={ticketUrl(id)}>
       {id}
-    </a>
+    </RowLink>
   )
 }
 

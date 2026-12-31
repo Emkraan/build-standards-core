@@ -12,8 +12,15 @@ export function toolName(raw: unknown, fallback: string): string {
   return name || fallback
 }
 
-/** The board address the data carries, or null when it carries none that a browser could open (a placeholder host has no dot). */
-export function boardUrl(raw: unknown): string | null {
+/** A link under a consumer's own base address, or null when the base is unset or not a real address, or there is no id. */
+export function itemUrl(base: unknown, id: unknown): string | null {
+  const root = webUrl(typeof base === 'string' ? base.trim() : base)
+  const key = typeof id === 'string' || typeof id === 'number' ? String(id).trim() : ''
+  return root && key ? `${root.replace(/\/+$/, '')}/${encodeURIComponent(key)}` : null
+}
+
+/** An address a browser could open, or null (a placeholder host has no dot). */
+export function webUrl(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
   try {
     const u = new URL(raw)
@@ -23,3 +30,6 @@ export function boardUrl(raw: unknown): string | null {
     return null
   }
 }
+
+/** The board address the data carries, or null when it carries none that is real. */
+export const boardUrl = webUrl

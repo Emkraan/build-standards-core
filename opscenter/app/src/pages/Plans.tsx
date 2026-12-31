@@ -1,4 +1,4 @@
-import { DOCS_NAME } from '../lib/config'
+import { DOCS_NAME, ticketUrl } from '../lib/config'
 import { safeHref } from '../lib/extensions'
 import type { SegmentedOption, StatusTone } from '@kit'
 import {
@@ -147,7 +147,7 @@ function Tickets({ d }: { d: PlanItem }) {
           <a
             key={k}
             className={`pl-tix-link${st?.done ? ' is-done' : ''}`}
-            href={`https://atlassian_host/browse/${k}`}
+            href={ticketUrl(k) ?? undefined}
             target="_blank"
             rel="noreferrer noopener"
             data-tip={st ? `${k}: ${st.status}` : k}

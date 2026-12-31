@@ -1956,7 +1956,8 @@ with one build time variable, `VITE_NAV` (read by `app/src/lib/navLayout.ts`), a
 every visible text, label and tooltip: `VITE_TRACKER_NAME` (default Jira), `VITE_CHANGES_NAME` (the change desk, default JSM) and
 `VITE_DOCS_NAME` (the documentation home, default Confluence). Unset or blank means the default. A page takes the name from
 `app/src/lib/config.ts` and never spells one itself (`app/tests/toolNames.test.mjs` fails on a new one). The token hint that names the default
-tracker's connector shows only under the default tracker name.
+tracker's connector shows only under the default tracker name. `VITE_TRACKER_URL` and `VITE_DOCS_URL` are the addresses a ticket key and a page
+id are added to. Unset, or not a real address, draws the key or title as plain text, never a dead link.
 
 A value that does not parse, or names no known route, falls back to the default for that key, so a typo never empties the rail. A
 group with no visible item (its slot is off) is not drawn. Pages a consumer adds through the extension manifest (12.69) follow the
