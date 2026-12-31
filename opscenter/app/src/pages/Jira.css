@@ -271,7 +271,7 @@
   border-color: var(--border-strong);
 }
 .sp-card.done {
-  opacity: 0.62;
+  opacity: 0.82;
   box-shadow: none;
 }
 .sp-card-top {

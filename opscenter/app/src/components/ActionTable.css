@@ -38,7 +38,7 @@
   font-size: var(--fs-label);
 }
 .at-chip[data-prank][aria-pressed="true"] {
-  color: var(--at-ink);
+  color: color-mix(in oklab, var(--at-ink) 70%, var(--text-primary));
   background: color-mix(in oklab, var(--at-ink) 14%, transparent);
   border-color: color-mix(in oklab, var(--at-ink) 45%, transparent);
 }
@@ -109,7 +109,7 @@
 /* chips used in rows and the modal (kit Pill) */
 .at-prio {
   text-transform: capitalize;
-  color: var(--at-ink);
+  color: color-mix(in oklab, var(--at-ink) 70%, var(--text-primary));
   background: color-mix(in oklab, var(--at-ink) 14%, transparent);
   border-color: color-mix(in oklab, var(--at-ink) 34%, transparent);
 }
@@ -162,7 +162,7 @@
   font-size: 13px;
 }
 .at-m-links a {
-  color: var(--accent);
+  color: var(--accent-bright);
   text-decoration: none;
   word-break: break-all;
 }

@@ -136,7 +136,9 @@ export default function ActionRouting() {
     { key: 'hits', header: 'This run', width: '90px', value: (r) => r.hits, render: (r) => (r.disabled ? 'off' : r.hits) },
     {
       key: 'act',
-      header: '',
+      header: 'Actions',
+      hideHeader: true,
+      sortable: false,
       width: '170px',
       value: () => 0,
       render: (r) => (
