@@ -11,7 +11,9 @@ import type { ReactNode } from 'react'
 import { useState } from 'react'
 import type { ApprovalBrief, BriefGrant, BriefLanding, BriefLandingRow, BriefPool, BriefPoolHost } from '../lib/data'
 import { postReviewBrief, relTime, useVisibleInterval } from '../lib/data'
+import type { GuideRow } from '../lib/buttonGuide'
 import { ErrorLine } from '../pages/reviews/parts'
+import { ButtonGuide } from './CardActions'
 
 type Key = 'does' | 'approving' | 'review'
 const PR_LABELS: Record<Key, string> = {
@@ -40,6 +42,7 @@ export function ApprovalBriefView({
   brief,
   reload,
   detailsLabel = 'Details: rules, plan counts and findings',
+  buttons,
   children,
 }: {
   repo: 'platform' | 'team'
@@ -48,6 +51,8 @@ export function ApprovalBriefView({
   brief?: ApprovalBrief
   reload: () => void
   detailsLabel?: string
+  /** The card's own buttons, explained. Replaces the brief's prose note about the buttons. */
+  buttons?: GuideRow[]
   children?: ReactNode
 }) {
   const [busy, setBusy] = useState(false)
@@ -74,7 +79,14 @@ export function ApprovalBriefView({
       <div className="rh-details-body">{children}</div>
     </details>
   ) : null
-  if (!brief) return details
+  const guide = buttons ? <ButtonGuide rows={buttons} /> : null
+  if (!brief)
+    return (
+      <>
+        {guide}
+        {details}
+      </>
+    )
   const pr_ = isPrKind(brief.kind)
   const card_ = !!brief.kind && !pr_
   const labels = card_ ? CARD_LABELS : PR_LABELS
@@ -108,7 +120,7 @@ export function ApprovalBriefView({
           </div>
         )}
         {pr_ && brief.ask && brief.landing ? (
-          <PrStructuredAsk brief={brief} />
+          <PrStructuredAsk brief={buttons ? { ...brief, click: undefined } : brief} />
         ) : card_ && brief.ask ? (
           <StructuredAsk brief={brief} />
         ) : (
@@ -133,6 +145,7 @@ export function ApprovalBriefView({
         </p>
         {err && <ErrorLine>{err}</ErrorLine>}
       </section>
+      {guide}
       {details}
     </>
   )
