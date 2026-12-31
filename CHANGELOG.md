@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-30 (v2.215.0, opscenter: the runtime restart card can restart without waiting, and says when a compaction runs)
+
+- Added: action `force` on `POST /api/hermes-restart`, for a restart script that exposes `force(note, who)`. The card then shows Restart now, without waiting. It needs `confirm: true`, lists what it cuts off, and is refused while a restart or a compaction runs or when the status cannot be read.
+- Changed: a status with `running.kind` set to `compaction` reads as down for maintenance on the card and the banner, with no restart steps.
+- Adoption risk: none for a script without `force`. A script that adds it must start the restart in a process of its own and return.
 ## 2026-12-30 (v2.214.0, opscenter: an optional page shows the agent runtime's session database and compacts it)
 
 - Added: `server/modules/session_store.py` and its slot `server/slots/session_store.py`. A consumer that sets `OPSCENTER_SESSION_STORE_PROVIDER` gets `GET /api/session-store`, `POST /api/session-store/compact` and a Session database item under Host and access with the size, the trend, the free disk, what is using the file and a Compact now button.
