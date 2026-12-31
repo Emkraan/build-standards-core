@@ -47,6 +47,20 @@ export interface Waiting {
   complete: boolean
   unreadable: Record<string, string>
   problems: string[]
+  recent?: WaitingRecord[]
+  record_problem?: string
+}
+
+/** One line of the record of answers. A history for me: answers given in a chat are not in it. */
+export interface WaitingRecord {
+  at_utc: string
+  id: string
+  kind: string
+  what: string
+  choice: string
+  chat: string
+  status: string
+  via: string
 }
 
 export interface WaitingAnswer {
@@ -83,9 +97,18 @@ export function titleOf(item: WaitingItem): string {
   return 'A chat needs a password, secret or code'
 }
 
-/** The sentence for one answer. Only applied and handed_off are a success. */
+/** Only applied and handed_off are a success. */
+export function landed(status: string): boolean {
+  return status === 'applied' || status === 'handed_off'
+}
+
 export function answerOk(r: WaitingResult): boolean {
-  return r.status === 'applied' || r.status === 'handed_off'
+  return landed(r.status)
+}
+
+/** True when the record of answers has something to show: rows from the last day, or a problem reading it. */
+export function recordShown(d: Waiting): boolean {
+  return (d.recent?.length ?? 0) > 0 || Boolean(d.record_problem)
 }
 
 /** Why the list cannot be called complete, as sentences. Empty only when the server says it read everything. */

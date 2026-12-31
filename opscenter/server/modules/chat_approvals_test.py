@@ -662,6 +662,133 @@ class CardAnswering(Env):
         self.assertEqual(self.send(provider, item, picks=[0])["status"], "gone")
 
 
+class AnswerRecord(Env):
+    """The record of answers: a history for the person, with no words stored for a prompt that is never answered here."""
+
+    def setUp(self):
+        super().setUp()
+        self.write_pending(pending_doc(50, [command(), secret_item(), question()], now=time.time()))
+
+    def answer(self, body, **kw):
+        kw.setdefault("timeout", 0.4)
+        return ca.answer(body, base=self.root, alive=lambda pid: True, now=time.time(), **kw)
+
+    def rows(self):
+        return ca.recent(time.time(), self.root)
+
+    def test_an_answer_is_recorded_with_its_outcome_and_origin(self):
+        fake = FakePlugin(self.root, "gate-rq1").start()
+        self.answer(
+            {"id": "gate:rq1", "digest": CMD_DIGEST, "choice": "once"},
+            via="this computer",
+            timeout=3,
+        )
+        fake.thread.join(5)
+        rows, problem = self.rows()
+        self.assertEqual(problem, "")
+        self.assertEqual(
+            {k: rows[0][k] for k in ("kind", "what", "choice", "status", "via")},
+            {
+                "kind": "command",
+                "what": "rm -rf /tmp/x",
+                "choice": "approve once",
+                "status": "applied",
+                "via": "this computer",
+            },
+        )
+        self.assertEqual(stat.S_IMODE(ca.log_file(self.root).stat().st_mode), 0o600)
+
+    def test_an_answer_that_did_not_land_is_recorded_as_such(self):
+        self.answer({"id": "gate:rq1", "digest": CMD_DIGEST, "choice": "deny"})
+        self.assertEqual(self.rows()[0][0]["status"], "failed")
+
+    def test_a_question_answer_and_a_card_pick_are_recorded_in_words(self):
+        fake = FakePlugin(self.root, "clarify-cl1").start()
+        self.answer({"id": "clarify:cl1", "digest": "b" * 24, "answers": {"q0": "blue"}}, timeout=3)
+        fake.thread.join(5)
+        row = self.rows()[0][0]
+        self.assertEqual(
+            (row["kind"], row["what"], row["choice"]), ("question", "Which one?", "blue")
+        )
+        provider = Provider(cards=[raw_card(CHOICE, created=time.time() - 10)])
+        item = [i for i in self.build(provider)["items"] if i["kind"] == "card"][0]
+        res = ca.answer(
+            {"id": item["id"], "digest": item["digest"], "picks": [1]},
+            provider,
+            base=self.root,
+            alive=lambda pid: True,
+        )
+        self.assertEqual(res["status"], "handed_off")
+        row = self.rows()[0][0]
+        self.assertEqual((row["kind"], row["what"], row["choice"]), ("card", "How?", "B"))
+
+    def test_nothing_typed_at_a_secret_prompt_or_a_vanished_request_is_stored(self):
+        self.answer({"id": "srq:srq-1", "digest": "c" * 24, "answers": {"q0": "hunter2"}})
+        self.answer({"id": "gate:other", "digest": CMD_DIGEST, "answers": {"q0": "hunter2"}})
+        self.assertNotIn("hunter2", ca.log_file(self.root).read_text())
+        rows = self.rows()[0]
+        self.assertEqual([r["status"] for r in rows], ["gone", "refused"])
+        self.assertEqual([(r["what"], r["choice"]) for r in rows], [("", ""), ("", "")])
+
+    def test_a_request_that_changed_is_recorded_without_the_words_the_person_did_not_see(self):
+        res = self.answer({"id": "gate:rq1", "digest": "f" * 24, "choice": "once"})
+        self.assertEqual(res["status"], "changed")
+        row = self.rows()[0][0]
+        self.assertEqual((row["status"], row["what"], row["choice"]), ("changed", "", ""))
+
+    def test_an_item_the_page_cannot_read_in_full_never_undoes_the_answer(self):
+        odd = dict(question(), questions=5)
+        row = ca._entry(odd, odd["id"], {"answers": {"q0": "x"}}, {"status": "applied"}, NOW, "")
+        self.assertEqual((row["what"], row["status"]), ("", "applied"))
+
+    def test_old_answers_drop_out_and_a_bad_line_is_reported(self):
+        ca.record({"at": time.time() - 2 * 86400, "id": "old"}, self.root)
+        ca.record({"at": time.time(), "id": "new"}, self.root)
+        with ca.log_file(self.root).open("a") as handle:
+            handle.write("{broken\n")
+        rows, problem = self.rows()
+        self.assertEqual([r["id"] for r in rows], ["new"])
+        self.assertIn("cannot be read", problem)
+
+    def test_a_record_that_cannot_be_read_is_a_problem_never_an_empty_history(self):
+        ca.log_file(self.root).mkdir()  # a folder where the file should be
+        rows, problem = self.rows()
+        self.assertEqual(rows, [])
+        self.assertIn("cannot read the record of answers", problem)
+
+    def test_the_record_is_trimmed_and_only_the_newest_rows_are_listed(self):
+        keep, ca.LOG_KEEP = ca.LOG_KEEP, 3
+        self.addCleanup(setattr, ca, "LOG_KEEP", keep)
+        for n in range(5):
+            ca.record({"at": time.time(), "id": str(n)}, self.root)
+        self.assertEqual([r["id"] for r in self.rows()[0]], ["4", "3", "2"])
+        self.assertEqual(len(ca.log_file(self.root).read_text().splitlines()), 3)
+
+    def test_a_record_that_cannot_be_written_does_not_undo_the_answer(self):
+        def full(entry, base=None):
+            raise OSError("disk full")
+
+        real, ca.record = ca.record, full
+        self.addCleanup(setattr, ca, "record", real)
+        res = self.answer({"id": "gate:other", "digest": CMD_DIGEST, "choice": "once"})
+        self.assertEqual(res["status"], "gone")
+        self.assertIn("could not be written to the record", res["detail"])
+
+    def test_the_origin_is_this_computer_only_for_a_loopback_address(self):
+        for peer in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            self.assertEqual(ca.origin_of(peer), "this computer", peer)
+        self.assertEqual(ca.origin_of("192.0.2.7"), "another device (192.0.2.7)")
+        self.assertEqual(ca.origin_of("not an address"), "another device (not an address)")
+        self.assertEqual(ca.origin_of(""), "unknown")
+
+    def test_the_work_feed_read_does_not_touch_the_record(self):
+        os.environ["CHAT_APPROVALS_DIR"] = str(self.root)
+        self.assertNotIn("recent", ca.get())
+        self.assertFalse(ca.log_file().exists())
+        full = ca.get_with_record()
+        self.assertEqual((full["recent"], full["record_problem"]), ([], ""))
+
+
 class NeedsMeRows(Env):
     def test_rows_for_each_kind(self):
         self.write_pending(pending_doc(60, [command(), question(), secret_item()]))
@@ -855,6 +982,42 @@ class Served(Env):
 
     def test_the_answer_route_is_not_a_get(self):
         self.assertNotEqual(self.call("GET", "/api/chat-approvals/answer")[0], 200)
+
+    def test_an_answer_from_the_host_is_recorded_as_this_computer_and_listed(self):
+        self.pending_now([command()])
+        fake = FakePlugin(self.root, "gate-rq1").start()
+        self.call(
+            "POST",
+            "/api/chat-approvals/answer",
+            {"id": "gate:rq1", "digest": CMD_DIGEST, "choice": "once"},
+        )
+        fake.thread.join(5)
+        code, data, _ = self.call("GET", "/api/chat-approvals")
+        self.assertEqual(code, 200)
+        self.assertEqual(data["record_problem"], "")
+        self.assertEqual(
+            [(r["what"], r["choice"], r["status"], r["via"]) for r in data["recent"]],
+            [("rm -rf /tmp/x", "approve once", "applied", "this computer")],
+        )
+        self.assertRegex(data["recent"][0]["at_utc"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+    def test_a_peer_on_the_network_is_named_in_the_record(self):
+        self.pending_now([command()])
+        fake = FakePlugin(self.root, "gate-rq1").start()
+        route, groups = self.registry.match("POST", "/api/chat-approvals/answer")
+        route.handler(
+            reg.Request(
+                "POST",
+                "/api/chat-approvals/answer",
+                {},
+                {"id": "gate:rq1", "digest": CMD_DIGEST, "choice": "once"},
+                {"Content-Type": "application/json"},
+                groups,
+                "192.0.2.7",
+            )
+        )
+        fake.thread.join(5)
+        self.assertEqual(ca.recent()[0][0]["via"], "another device (192.0.2.7)")
 
     def test_an_authorizer_that_refuses_closes_both_routes(self):
         class Deny:

@@ -79,6 +79,24 @@ Files under the plugin folder:
 | `answers/<id>.json` | Ops center | One answer. |
 | `results/<id>.json` | Plugin | applied, gone, expired, refused, changed or failed. |
 
+## The record of answers
+
+Every answer sent from the Ops Center adds one line to `answered.jsonl` in the plugin folder (mode 0600, the newest 500 kept): when, what was
+asked, what was chosen, which chat, how it ended (`applied`, `handed_off`, `gone`, `changed`, `refused` or `failed`) and where it came from. Where is
+`this computer` for a loopback peer and `another device (<address>)` for any other, read from the connection and never from a header. The page
+shows the last 24 hours (up to 10) under the list as a collapsed "Answered here" row, and `GET /api/chat-approvals` carries them as `recent`
+with `record_problem` when a line or the file could not be read.
+
+- It is a history only: time, outcome and origin. It is never read to decide anything and never answers anything.
+- A password, secret or code prompt, a request that is no longer waiting, and a request that changed after the person looked are stored with no
+  text, so the record never holds words typed at a secret prompt and never pairs a choice with something the person did not see. A command is stored
+  as the plugin lists it, already redacted.
+- A line that cannot be written never undoes the answer. The result says the record was not written.
+- A record that cannot be read is a problem on the page, never an empty history. A line that cannot be parsed is counted and skipped.
+- It is not evidence. An answer given in a chat or on the phone is not in it, and the plugin's guard only stops chat tools, so a process of the
+  same operating system user can still write or edit the file. The work feed never reads it.
+- The file is inside the folder the guard already protects, so a chat's tools are refused from it like the answers folder.
+
 ## The optional provider and the app cards
 
 Without a provider the list holds command approvals and questions only, the card module is never imported, and nothing errors. A consumer
@@ -121,10 +139,11 @@ account where that matters.
   because two versions cannot share an interpreter, in a throwaway process with a scratch agent home. Trees come from
   `CHAT_APPROVALS_HERMES_TREES` (a path list), default `<agent home>/hermes-agent`, and the interpreter from `CHAT_APPROVALS_HERMES_PYTHON`. With no
   tree the real-module part is skipped and says so, which is the case in CI.
-- `python3 -m unittest chat_approvals_test` in `opscenter/server/modules` covers the list, the optional cards, the answer, the lane, the slot
+- `python3 -m unittest chat_approvals_test` in `opscenter/server/modules` covers the list, the optional cards, the answer, the record of answers, the lane, the slot
   off and on, and the routes over real loopback HTTP.
 - `node --test opscenter/app/tests/chatApprovals.test.mjs` covers the panel decisions.
 
 ## Changelog
 
 - 2026-12-31: first version.
+- 2026-12-31: every answer is recorded and the last day of answers is shown under the list.
