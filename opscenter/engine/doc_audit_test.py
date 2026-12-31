@@ -199,6 +199,35 @@ class Rules(Base):
         g, _, _ = self.gaps(dict(t, changelog_file="svc/MISSING.md"))
         self.assertIn("R3:repo-changelog", g)
 
+    def test_the_named_changelog_is_read_when_the_home_holds_another_one(self):
+        self.home["pages"]["10"] = page("Svc home")
+        self.child("10", "11", "Other app changelog")
+        self.child("10", "12", "Svc changelog")
+        self.home["pages"]["11"]["body"] = "## 9.0.0"
+        self.home["pages"]["12"]["body"] = "## 2.0.0"
+        self.save()
+        t = {
+            "id": "t",
+            "name": "Svc",
+            "tier": "A",
+            "status": "live",
+            "repo": "r",
+            "confluence_home": "10",
+            "changelog_page": "12",
+            "release": "tag:svc-v*",
+            "changelog_file": "svc/CHANGELOG.md",
+            "path": "svc",
+        }
+        released = self.da.now_utc() - dt.timedelta(days=8)
+        self.da.latest_release = lambda repo, spec: ("2.0.0", released, True)
+        g, _, _ = self.gaps(t)
+        self.assertNotIn("R3:conf:2.0.0", g)  # its own page lists the release
+        self.home["pages"]["11"]["body"] = "## 2.0.0"
+        self.home["pages"]["12"]["body"] = "## 1.0.0"
+        self.save()
+        g, _, _ = self.gaps(t)
+        self.assertIn("R3:conf:2.0.0", g)  # another page listing it does not count
+
     def test_a_docs_home_only_changelog_is_required_when_the_thing_says_so(self):
         self.home["pages"]["10"] = page("Svc home")
         self.save()
