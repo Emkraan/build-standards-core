@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-30 (v2.209.0, opscenter: review cards say what each button does)
+
+- Added: `components/CardActions.tsx` and `lib/buttonGuide.ts`. Every review card that needs a decision carries a folded guide with one row per button it shows: what the click does and when to click it.
+- Changed: the discussion button and the emergency merge sit under a "More actions" toggle on the platform, team and repository review cards. The main decision stays visible.
+- Changed: a pull request brief shows the guide in place of its prose note about the buttons.
+- Adoption risk: low. No route, setting or stored data changes. A consumer that tests for the discussion button on the card must open "More actions" first.
 ## 2026-12-30 (v2.208.0, opscenter: who is out reads addresses from the directory pull)
 
 - Fixed: `people/team_away.py` read the address of each report from the parameters list. An entry that holds a name only, which the 1:1 board supports, made every read fail. It now uses the same roster the board uses, with the address from the directory pull.
