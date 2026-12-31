@@ -1635,7 +1635,7 @@ test('the engine card the restart link points at is on Host and access, not on t
 })
 
 test('restart now shows only when the script offers it, asks first, and a compaction reads as maintenance', { skip, timeout: 120000 }, async () => {
-  const btn = `[...document.querySelectorAll('.hermes-engine button')].find((b) => b.textContent.trim() === 'Restart now, without waiting')`
+  const btn = `[...document.querySelectorAll('.hermes-engine button')].find((b) => b.textContent.trim().startsWith('Restart now, without waiting'))`
   const busy = [{ kind: 'cron', label: 'Nightly job' }]
   const open = (restart, ready, what, check) => withApp({ ...fixtures(), restart }, async (s, origin) => {
     await visit(s, origin, '/platform/host/hermes', 'light', ready, what)
