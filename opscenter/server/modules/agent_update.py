@@ -62,6 +62,7 @@ PATCHES_PRESENT, PATCHES_MISSING = 0, 10
 CHECK_TTL_S = 6 * 3600  # an answer of "current" or "available" is trusted this long
 FAILED_TTL_S = 30 * 60  # a failed or missing check is tried again sooner
 LOCAL_TTL_S = 15 * 60  # version and local check are cheap, read again this often
+EMPTY_MARKER_STALE_S = 600  # an empty marker this old is not one being written
 LOST_AFTER_S = 6 * 3600  # a running record older than this with a dead wrapper is shown as lost
 CHECK_TIMEOUT_S = 150
 PATCH_TIMEOUT_S = 60
@@ -225,25 +226,32 @@ def _alive(pid):
         return False
     except PermissionError:
         return True
+    except OverflowError:
+        return False
     return True
 
 
 def marker_live():
-    """True while a live process holds the agent's update marker. A marker left by a dead process is ignored, an empty or unreadable one is
-    a claim being written. The same reading as hermes/after-update."""
+    """True while a live process holds the agent's update marker. The same reading as hermes/after-update: the first line is the owner's pid,
+    the second is a start time and never a pid, and each later `delegate:<pid>` line names another holder. A marker left by a dead process
+    is ignored. An unreadable one counts as held, and one with no pid does until it is clearly stale."""
+    marker = Path(_marker_path())
     try:
-        with open(_marker_path(), encoding="utf-8", errors="replace") as f:
-            lines = f.read().split("\n")
-    except OSError:
+        raw = marker.read_text(encoding="utf-8", errors="replace")
+        age = _now() - marker.stat().st_mtime
+    except FileNotFoundError:
         return False
-    pids = []
-    for line in lines:
-        words = line.split()
-        head = words[0] if words else ""
-        head = head[len("delegate:") :] if head.startswith("delegate:") else head
-        if head.isdigit() and int(head) > 1:
-            pids.append(int(head))
-    return any(_alive(p) for p in pids) if pids else True
+    except OSError:
+        return True
+    lines = raw.splitlines()
+    heads = [line.split()[0] for line in lines[:1] if line.split()]
+    heads += [
+        line.split()[0][len("delegate:") :] for line in lines[2:] if line.startswith("delegate:")
+    ]
+    pids = [int(h) for h in heads if h.isdigit() and int(h) > 1]
+    if not pids:
+        return age < EMPTY_MARKER_STALE_S
+    return any(_alive(p) for p in pids)
 
 
 def _run_cmd(cmd, timeout):

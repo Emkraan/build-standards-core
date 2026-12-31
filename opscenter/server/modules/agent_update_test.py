@@ -393,6 +393,29 @@ class Get(Base):
         self.assertTrue(d["can_update"])
         spawn.assert_not_called()
 
+    def test_the_marker_is_read_by_line(self):
+        marker = self.home / ".hermes-update-in-progress"
+        dead, live = 999999, os.getpid()
+        cases = {
+            f"{dead}\n{live}\n": False,  # line 2 is a start time, even when it equals a live pid
+            f"{dead}\n1798733391000000\n": False,  # and it never overflows a pid
+            f"{dead}\n1798733391\nct:1798733390.123\n": False,
+            f"{dead}\n1798733391\nct:1798733390.123\ndelegate:{live} ct:1798733395.000\n": True,
+            f"{live}\n1798733391\n": True,
+        }
+        for text, held in cases.items():
+            with self.subTest(text=text):
+                marker.write_text(text)
+                self.assertEqual(au.marker_live(), held)
+
+    def test_an_empty_marker_holds_until_it_is_stale(self):
+        marker = self.home / ".hermes-update-in-progress"
+        marker.write_text("")
+        self.assertTrue(au.marker_live())
+        old = time.time() - 3600
+        os.utime(marker, (old, old))
+        self.assertFalse(au.marker_live())
+
     def test_no_refresh_starts_while_an_update_holds_the_marker(self):
         (self.home / ".hermes-update-in-progress").write_text(f"{os.getpid()}\n")
         with mock.patch.object(au, "_spawn_refresh") as spawn:
