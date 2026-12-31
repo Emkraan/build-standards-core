@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-31 (v2.227.0, ops center: a record of every chat approval answered from the Action Center)
+
+- Added: with chat approvals on, each answer sent from the Action Center adds one line to a private history in the plugin folder (mode 0600, newest 500 kept): when, what was asked, what was chosen, which chat, how it ended and where it came from (this computer or another device). The panel shows the last 24 hours in a collapsed "Answered here" row, and `GET /api/chat-approvals` carries them as `recent` and `record_problem`.
+- Added: the route request carries the peer address, so a write route can say where a call came from. The origin is read from the connection, never from a header.
+- A password, secret or code prompt, a request that is no longer waiting and a request that changed after it was shown are stored with no text. A line that cannot be written never undoes the answer, and a record that cannot be read is a problem on the page, never an empty history.
+- It is a history only, not evidence: an answer given in a chat is not in it. The work feed does not read it, and with chat approvals off nothing is created.
+- Adoption risk: low. A consumer that does not turn chat approvals on sees no change. One that does sees one new row and one new file.
+## 2026-12-31 (v2.226.0, hermes: the after-update record clears once the step is in place)
+
+- Fixed: `hermes/after-update/hermes_after_update.py` left its record at `attention` after the step had been put right by hand, because a run that found everything in place wrote nothing. That run now turns the record `ok` once and is quiet again after that.
+- Added: a test in `tests/test_after_update.py` for a failed step that is later found in place.
+- Adoption risk: none. A consumer with no record at `attention` sees no change.
 ## 2026-12-31 (v2.225.0, ops center: an optional card that shows and runs the agent runtime update)
 
 - Added: an Agent update item on the Host and access page. It shows the installed version, whether an update is available (cached, refreshed by a detached job, and a failed check shows as failed, never as up to date), whether the local customisation is in place (only when `OPSCENTER_AGENT_UPDATE_PATCH_CHECK` is set) and the last after-update record.
