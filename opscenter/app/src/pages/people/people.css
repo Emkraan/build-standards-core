@@ -46,8 +46,8 @@
     box-shadow var(--dur-fast) var(--ease-out),
     opacity var(--dur-base) var(--ease-out);
 }
-.pp-person.card:focus-visible {
-  outline: none;
+/* The name is the button, the ring goes around the card it opens. */
+.pp-person:has(.pp-person-name:focus-visible) {
   box-shadow: var(--focus-ring);
 }
 .pp-person.is-dim {
@@ -61,6 +61,13 @@
   min-width: 0;
 }
 .pp-person-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  outline: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
   overflow: hidden;
   font-size: var(--fs-body);
   font-weight: 600;

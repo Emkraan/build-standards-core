@@ -48,7 +48,9 @@ export default function PhoneTrusted() {
     { key: 'exp', header: 'Trusted until', value: (d) => d.expires ?? '', render: (d) => trustedUntil(d.expires) },
     {
       key: 'act',
-      header: '',
+      header: 'Actions',
+      hideHeader: true,
+      sortable: false,
       value: () => '',
       render: (d) => (
         <Button

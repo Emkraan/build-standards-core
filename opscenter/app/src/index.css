@@ -47,6 +47,12 @@ body {
   a:hover {
     text-decoration: underline;
   }
+  /* A link inside a sentence is told apart by more than its colour. */
+  :where(.kc-digest, .bk-sub, .wt-meta, .rh-line) a:not([class]) {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklab, currentColor 45%, transparent);
+    text-underline-offset: 2px;
+  }
   h1,
   h2,
   h3 {

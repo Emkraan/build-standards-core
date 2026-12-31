@@ -41,7 +41,9 @@ export default function JobsTab() {
     { key: 'health', header: 'Health', width: '103px', value: (j) => HEALTH_RANK[j.health] ?? 9, render: (j) => <HealthPill j={j} /> },
     {
       key: 'run',
-      header: '',
+      header: 'Actions',
+      hideHeader: true,
+      sortable: false,
       render: (j) => (
         <RunButton
           label="Run now"

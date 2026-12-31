@@ -51,8 +51,10 @@
   outline: none;
   box-shadow: var(--focus-ring);
 }
+/* The initials are small text, so the hue leans toward the text colour. Icon tiles keep the plain hue. */
 .lk-tile .hue-tile {
   flex: none;
+  color: color-mix(in oklab, rgb(var(--hue)) 78%, var(--text-primary));
   font-size: var(--fs-micro, var(--fs-label));
   font-weight: 700;
   letter-spacing: 0.02em;
