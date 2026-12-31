@@ -92,6 +92,11 @@ class StandAlone(unittest.TestCase):
         self.assertTrue(route)
         self.assertIsNone(other)
 
+    def test_guard_refuses_the_folder_when_home_is_spelled_as_a_variable(self):
+        base = self.core.base_dir()
+        command = f"cd $HOME/{base.parent.name}/{base.name} && echo x > answers$n/a.json"
+        self.assertTrue(self.core.guard_refusal("terminal", {"command": command}))
+
     def test_guard_lets_source_work_name_the_route(self):
         note = "POST /api/chat-approvals/answer answers one waiting request"
         self.assertIsNone(

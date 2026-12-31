@@ -770,6 +770,8 @@ def guard_needles():
         str(base).lower(),
         str(hermes_home() / "chat-approvals").lower(),
         "chat-approvals/answers",
+        # the folder by its last two parts, so a command that spells home as a variable is caught too
+        f"/{base.parent.name}/{base.name}".lower(),
     }
     with contextlib.suppress(
         ValueError
