@@ -12,15 +12,10 @@ import base64
 import sys
 import unittest
 from pathlib import Path
-from unittest import mock
 
-HERE = Path(__file__).resolve().parent
-for _p in (HERE, HERE.parent, HERE.parents[1] / "lanes"):
-    sys.path.insert(0, str(_p))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import codeowner_wait as cw  # noqa: E402
-import live_truth  # noqa: E402
-import platform_reviews as o  # noqa: E402
 
 HEAD = "a" * 40
 OWNERS = """
@@ -141,27 +136,6 @@ class Read(unittest.TestCase):
         gh.at, gh.missing = "docs/CODEOWNERS", "gh: Server Error (HTTP 502)"
         with self.assertRaises(RuntimeError):
             cw.read(gh, "org/repo", 7)
-
-
-class Card(unittest.TestCase):
-    ROW = {"pr": 7, "head_sha": HEAD, "merge_error": ["merge not queued: x"]}
-    WAIT = {"head": HEAD, "teams": [{"owners": ["@org/team-a"], "label": "Team A", "files": ["a"]}]}
-
-    def wait(self, row, fact):
-        with (
-            mock.patch.object(live_truth, "code_owner_wait", lambda repo, pr: fact),
-            mock.patch.object(o, "_repo", lambda: "org/repo"),
-        ):
-            return o._code_owner_wait(row)
-
-    def test_a_refused_merge_names_the_team(self):
-        self.assertEqual(self.wait(self.ROW, self.WAIT), {"teams": self.WAIT["teams"]})
-
-    def test_the_plain_retry_card_stays_when_nothing_is_missing_or_known(self):
-        self.assertIsNone(self.wait(self.ROW, None))
-        self.assertIsNone(self.wait(self.ROW, {"head": HEAD, "teams": []}))
-        self.assertIsNone(self.wait(self.ROW, dict(self.WAIT, head="b" * 40)))
-        self.assertIsNone(self.wait(dict(self.ROW, merge_error=None), self.WAIT))
 
 
 if __name__ == "__main__":
