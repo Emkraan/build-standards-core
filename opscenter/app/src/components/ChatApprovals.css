@@ -1,0 +1,71 @@
+/* Chats waiting on me (Action Center): the command in a mono block, the answer controls under it. Phone first. */
+.ca-panel .ca-cmd {
+  margin: var(--space-2, 8px) 0;
+  padding: var(--space-2, 8px) var(--space-3, 12px);
+  max-height: 11rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.85em;
+  border-radius: var(--radius-md, 6px);
+  background: var(--surface-2, rgba(127, 127, 127, 0.12));
+}
+
+.ca-panel .ca-why {
+  margin: var(--space-1, 4px) 0;
+  color: var(--text-secondary, inherit);
+  overflow-wrap: anywhere;
+}
+
+.ca-panel .ca-q {
+  margin: var(--space-2, 8px) 0;
+}
+
+.ca-panel .ca-qtext {
+  margin: 0 0 var(--space-1, 4px);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ca-panel .ca-opts {
+  list-style: none;
+  margin: var(--space-2, 8px) 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2, 8px);
+}
+
+.ca-panel .ca-fields {
+  margin: var(--space-2, 8px) 0;
+  display: grid;
+  gap: var(--space-2, 8px);
+}
+
+.ca-panel .ca-fields dt {
+  font-weight: 600;
+}
+
+.ca-panel .ca-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.ca-panel .ca-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+  margin-top: var(--space-2, 8px);
+}
+
+.ca-panel .ca-actions:empty {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .ca-panel .ca-actions > * {
+    flex: 1 1 8rem;
+    min-height: 44px;
+  }
+}

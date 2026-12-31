@@ -186,6 +186,10 @@ differs by writing a new directory beside it and renaming it into place, and rep
 | `session-status` | desktop | A text badge on every sidebar row, read from the app's own status dot, and notifications for needs-input, failed, stopped and long turns |
 | `session-children` | agent and desktop | One pane for all background agent work (workstreams, headless runners, subagents, background processes) with state, times and outcome per row, plus spawned sessions linked to their launcher, hidden while they run and archived when they finish cleanly |
 
+One more plugin ships in the core but is optional and is not listed in `tools.json`, so `apply_setup.py` never installs it: `chat-approvals`
+lists what each agent process waits on (command approvals, questions) and lets a person answer from the ops center. A consumer that does not
+copy and enable it sees no change. See `chat-approvals.md`.
+
 A new shipped plugin carries no name, path or value of any estate, passes `ruff` and
 `check-hermes-tools.py`, and is described in `configurations.md`. Behaviour and limits of the two above are
 in `configurations.md` section 18, and which kind of background work to use is in section 19.

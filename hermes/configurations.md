@@ -1,6 +1,6 @@
 # Hermes configurations and plugins that proved themselves
 
-Version: 1.8 | Last reviewed: 2026-11-18 | Status: current | Scope: every consumer that runs the
+Version: 1.9 | Last reviewed: 2026-12-31 | Status: current | Scope: every consumer that runs the
 Hermes agent
 
 Each entry names the setting, the value, why, and the failure it prevents. Values that differ per
@@ -487,3 +487,18 @@ with a script job, never by hand.
 Prevents: an install that stays weeks behind with every attempt refused, a hand-off that dies and
 leaves its marker so every later attempt is refused too, and a consumer that learns it is behind only
 when a fix it needs is missing.
+
+## 21. Chats waiting on a person (optional plugin)
+
+An agent that waits on a command approval or a question holds the prompt in the memory of its own process, so a person away from the chat
+does not know. The optional `chat-approvals` plugin writes what each process waits on to a private folder, and the ops center lists it and
+answers a command (approve once or deny, never wider) or a question from the Action Center.
+
+- **Opt in on both sides.** Copy `hermes/plugins/chat-approvals` into the agent home, enable it, restart the processes, and set
+  `OPSCENTER_CHAT_APPROVALS=1`. Not listed in `tools.json`, so `apply_setup.py` does not install it and a consumer that does nothing sees no change.
+- **Passwords, secrets and codes are never read or answered.** They are listed by kind with a link to the chat.
+- **Fail closed.** A list that could not be read in full says so and is never shown as empty.
+- **The pre-tool guard is not a security boundary.** It stops a mistake or an instruction, not a process of the same user.
+
+Prevents: a chat that waits for hours on an approval nobody saw, and an agent that approves its own command by writing the answer itself.
+Full behaviour, limits and tests: `hermes/chat-approvals.md`.
