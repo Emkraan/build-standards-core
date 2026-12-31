@@ -48,3 +48,11 @@ test('the page sends a dry run before any real call and never decides what is sa
   assert.match(page, /requireText: plan\.confirm_with/)
   assert.doesNotMatch(page, /size_mb\s*[<>]|dirty_files\s*===?\s*0/)
 })
+
+test('the repo picker needs more than one repo, and a scan answer keeps the list', () => {
+  assert.deepEqual(m.repoChoices(null), [])
+  assert.deepEqual(m.repoChoices({}), [])
+  assert.deepEqual(m.repoChoices({ repos: ['alpha'] }), [])
+  assert.deepEqual(m.repoChoices({ repos: ['alpha', 'beta'] }), ['alpha', 'beta'])
+  assert.deepEqual(m.keepRepos({ total: 2 }, { repos: ['alpha', 'beta'] }).repos, ['alpha', 'beta'])
+})

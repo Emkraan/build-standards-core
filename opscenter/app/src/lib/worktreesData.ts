@@ -6,15 +6,34 @@ import { WORKTREES_OFF } from './worktreesSlot'
 
 const BASE = import.meta.env?.BASE_URL || './'
 
-/** A 404 is the slot being off, never an error. */
+let picked: string | undefined
+
+/** The last scan of the picked repo. A 404 is the slot being off, never an error. */
 export async function fetchWorktrees(): Promise<WorktreeState> {
-  const res = await fetch(`${BASE}api/worktrees`, { cache: 'no-cache' })
+  const asked = picked
+  const res = await fetch(`${BASE}api/worktrees${asked ? `?repo=${encodeURIComponent(asked)}` : ''}`, { cache: 'no-cache' })
+  // The pick changed while this answer was on its way, so it is for the wrong repo.
+  if (asked !== picked) return fetchWorktrees()
   if (res.status === 404) return WORKTREES_OFF
   const j = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error((j as { error?: string }).error || `api/worktrees -> ${res.status}`)
   return j as WorktreeState
 }
 export const useWorktrees = createLiveStore(fetchWorktrees, 60_000)
+
+/** Show another repo. A repo that does not load leaves the pick where it was. */
+export async function pickWorktreeRepo(key: string): Promise<WorktreeState> {
+  const before = picked
+  picked = key
+  try {
+    const next = await fetchWorktrees()
+    if (next.slot === 'off') throw new Error(`${key} is no longer listed`)
+    return next
+  } catch (e) {
+    picked = before
+    throw e
+  }
+}
 
 async function wtPost<T>(path: string, body: Record<string, unknown>): Promise<T> {
   const res = await fetch(`${BASE}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })

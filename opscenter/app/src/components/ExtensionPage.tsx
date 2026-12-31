@@ -9,6 +9,7 @@ import { LoadError } from '../components/StateBlocks'
 import { fetchExtensionRows, postExtensionAction, useExtensionRows, useExtensions } from '../lib/data'
 import type { ExtensionRow } from '../lib/extensions'
 import { pageMode, rowLinks, rowsInState, safeHref, stateTabs } from '../lib/extensions'
+import { stampOrText } from '../lib/time'
 import './ExtensionPage.css'
 
 export default function ExtensionPage({ id }: { id: string }) {
@@ -95,7 +96,7 @@ export default function ExtensionPage({ id }: { id: string }) {
                   Details
                 </Button>
               )}
-              {r.at && <span className="ext-at muted">{r.at}</span>}
+              {r.at && <span className="ext-at muted">{stampOrText(r.at)}</span>}
             </li>
           )
         })}

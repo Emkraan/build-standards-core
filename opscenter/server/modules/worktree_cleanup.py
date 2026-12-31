@@ -30,7 +30,8 @@ Config:  {"repos": [{"key": "app", "path": "/abs/path/to/clone", "slug": "owner/
          The `repos` list is the only required part. With no `backup_dir` a review or idle row cannot be removed. The default branches are
          always protected, whatever the list says.
 
-Routes:  GET  /api/worktrees?repo=KEY            the last scan of that repo (the first listed repo when omitted)
+Routes:  GET  /api/worktrees?repo=KEY            the last scan of that repo (the first listed repo when omitted),
+                                                 with `repo_key` and `repos`, every listed key
          POST /api/worktrees/scan    {repo}      scan and write the state file
          POST /api/worktrees/remove  {repo, paths, dry_run?, backup?, confirm?, approval?, counts?}
               dry run unless dry_run is false. A real removal needs `confirm` equal to the worktree folder names sorted and joined with commas,
@@ -1390,7 +1391,9 @@ def register(r, provider) -> None:
         return run
 
     def get(q, repo, out, body, actor):
-        return read_state(out)
+        # The page picks a repo from `repos`; `repo_key` names this one even before its first scan.
+        key = q.arg("repo") or REPOS[0]["name"]
+        return {**read_state(out), "repo_key": key, "repos": [r["name"] for r in REPOS]}
 
     def do_scan(q, repo, out, body, actor):
         return scan(repo, out)
