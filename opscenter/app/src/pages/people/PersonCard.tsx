@@ -1,9 +1,9 @@
 // The person picker card shared by the People pages (1:1 Board, This cycle, Member reviews,
 // Yearly review): a kit Card with the kit Avatar, raised with .is-selected when picked, never an
-// edge bar. The whole card is the button. Nested controls stop propagation themselves.
+// edge bar. The name is the button. Nested controls stop propagation themselves.
 import type { CategoricalHue } from '@kit'
 import { Avatar, Card } from '@kit'
-import type { KeyboardEvent, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import './people.css'
 
 export function PersonCard({
@@ -29,27 +29,24 @@ export function PersonCard({
   dim?: boolean
   onPick: () => void
 }) {
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-      e.preventDefault()
-      onPick()
-    }
-  }
+  // The name is the real button and its click bubbles to the card, so the whole card stays clickable and a
+  // nested button (Schedule) or tip is never inside another button.
   return (
     <Card
       interactive
       selected={selected}
       tone={selected ? undefined : tone}
       className={`pp-person${dim && !selected ? ' is-dim' : ''}`}
-      role="button"
-      tabIndex={0}
-      aria-pressed={selected}
       onClick={onPick}
-      onKeyDown={onKeyDown}
+      // Card makes a clickable card a button by itself. Here the name is that button.
+      role={undefined}
+      tabIndex={undefined}
     >
       <Avatar name={name} />
       <span className="pp-person-main">
-        <span className="pp-person-name">{name}</span>
+        <button type="button" className="pp-person-name" aria-pressed={selected}>
+          {name}
+        </button>
         {sub ? <span className="pp-person-sub">{sub}</span> : null}
         {children}
       </span>

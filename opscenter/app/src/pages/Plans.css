@@ -66,7 +66,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--accent-bright);
   font-size: var(--fs-label);
   cursor: pointer;
 }
