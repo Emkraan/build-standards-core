@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-31 (v2.230.0, sessions: archive again, and check our calls into the agent after an update)
+
+- Fixed: finished auto-fix sessions are archived again, and the session-children plugin hides and
+  archives again. An agent update had removed the methods both called, and the failure was swallowed.
+- Changed: the merge lane reports a failing archive once per distinct error.
+- Added: `hermes/after-update/hermes_api_check.py`, which finds calls into the agent that no longer exist,
+  and the opt in `api_check` setting that runs it after each agent update.
+- Adoption risk: low. The check is off until the after-update settings file asks for it.
 ## 2026-12-31 (v2.229.0, hermes: the after-update step restarts a named service that predates its files, never a busy one)
 
 - Added: `hermes/after-update/hermes_after_update.py` restarts the launchd services the operator names (`HERMES_AFTER_UPDATE_SERVICES` or `services` in `<agent home>/scripts/after-update.json`) once the step is in place, when a service started before the newest of the files the operator names (`HERMES_AFTER_UPDATE_PATCHED_FILES` or `patched_files`) and serves no open connection. A busy service, an unreadable process list, connection listing or start time, a failed restart, a service that does not return with a new process id and a setting that cannot be used are `attention` with the reason, looked at again on the next run, and `ok` once the service is idle.
