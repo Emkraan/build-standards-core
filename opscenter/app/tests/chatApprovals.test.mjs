@@ -67,3 +67,21 @@ test('the store treats a 404 as off and the answer names one request and its dig
   const page = readFileSync(new URL('../src/components/ChatApprovals.tsx', import.meta.url), 'utf8')
   assert.match(page, /id: item\.id, digest: item\.digest/)
 })
+
+test('the record of answers shows when there are rows or a problem reading it, and only applied or handed off counts as landed', () => {
+  const row = { at_utc: '2026-12-31T10:00:00Z', id: 'gate:1', kind: 'command', what: 'x', choice: 'approve once', chat: '', status: 'applied', via: 'this computer' }
+  assert.equal(m.recordShown(base), false)
+  assert.equal(m.recordShown({ ...base, recent: [] }), false)
+  assert.equal(m.recordShown({ ...base, recent: [row] }), true)
+  assert.equal(m.recordShown({ ...base, record_problem: '1 line of the record of answers cannot be read' }), true)
+  assert.equal(m.landed('applied'), true)
+  assert.equal(m.landed('handed_off'), true)
+  for (const s of ['gone', 'changed', 'refused', 'failed']) assert.equal(m.landed(s), false)
+})
+
+test('the panel keeps showing the record when nothing waits, and an answer that did not land is drawn as not applied', () => {
+  const page = readFileSync(new URL('../src/components/ChatApprovals.tsx', import.meta.url), 'utf8')
+  assert.match(page, /view === 'hidden'\) return recordShown\(data\)/)
+  assert.match(page, /not applied: \$\{r\.status\}/)
+  assert.match(page, /Answered here in the last 24 hours/)
+})

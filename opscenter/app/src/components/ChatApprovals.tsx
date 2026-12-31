@@ -3,10 +3,10 @@
 // empty one. The panel is hidden when the feature is off (a 404 from the server).
 import { Button, Checkbox, Input, Select, Textarea, useToast } from '@kit'
 import { useState } from 'react'
-import type { WaitingAnswer, WaitingCard, WaitingItem } from '../lib/chatApprovals'
-import { answerOk, KIND_TEXT, linkOnly, panelView, readProblems, titleOf } from '../lib/chatApprovals'
+import type { WaitingAnswer, WaitingCard, WaitingItem, WaitingRecord } from '../lib/chatApprovals'
+import { answerOk, KIND_TEXT, landed, linkOnly, panelView, readProblems, recordShown, titleOf } from '../lib/chatApprovals'
 import { postWaitingAnswer, useWaiting } from '../lib/chatApprovalsData'
-import { spanWords } from '../lib/time'
+import { spanWords, stamp } from '../lib/time'
 import { ErrorLine, LinkButton, ReviewItem, Tag } from '../pages/reviews/parts'
 import { Section } from './ds/Section'
 import './ChatApprovals.css'
@@ -275,6 +275,29 @@ function Waiting({ item, reload }: { item: WaitingItem; reload: () => void }) {
   )
 }
 
+/** What was answered from here in the last day. A history, not evidence: an answer given in a chat is not in it. */
+function Answered({ rows, problem }: { rows: WaitingRecord[]; problem?: string }) {
+  if (rows.length === 0 && !problem) return null
+  return (
+    <details className="ca-recent">
+      <summary>Answered here in the last 24 hours ({rows.length})</summary>
+      {problem && <ErrorLine>{problem}.</ErrorLine>}
+      <ul className="ca-opts">
+        {rows.map((r) => (
+          <li key={`${r.at_utc}-${r.id}-${r.status}`}>
+            <Tag tone={landed(r.status) ? 'neutral' : 'alert'}>{landed(r.status) ? r.choice : `not applied: ${r.status}`}</Tag>{' '}
+            <span className="ca-what">{r.what || r.id}</span>
+            <p className="ca-why">
+              {stamp(r.at_utc)} from {r.via}
+              {r.chat ? `, ${r.chat}` : ''}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
 export default function ChatApprovals() {
   const { data, error, reload } = useWaiting()
   if (!data) {
@@ -287,7 +310,8 @@ export default function ChatApprovals() {
   }
   if (!data.configured) return null
   const view = panelView(data)
-  if (view === 'hidden') return null
+  const answered = <Answered rows={data.recent ?? []} problem={data.record_problem} />
+  if (view === 'hidden') return recordShown(data) ? <div className="ca-panel">{answered}</div> : null
   return (
     <Section className="ca-panel" title="Waiting on me in chats" count={data.items.length} countTone={data.items.length ? 'warning' : 'neutral'}>
       {view === 'silent' && <ErrorLine>No agent process is reporting what it waits on, so commands and questions in chats cannot be listed here.</ErrorLine>}
@@ -295,6 +319,7 @@ export default function ChatApprovals() {
       {data.items.map((it) => (
         <Waiting key={it.id} item={it} reload={reload} />
       ))}
+      {answered}
     </Section>
   )
 }

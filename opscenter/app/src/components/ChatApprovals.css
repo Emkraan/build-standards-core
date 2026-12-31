@@ -63,6 +63,15 @@
   display: none;
 }
 
+.ca-panel .ca-recent summary {
+  cursor: pointer;
+  color: var(--text-secondary, inherit);
+}
+
+.ca-panel .ca-what {
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 640px) {
   .ca-panel .ca-actions > * {
     flex: 1 1 8rem;
