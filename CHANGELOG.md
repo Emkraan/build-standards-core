@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-30 (v2.212.0, opscenter: replies in one mail thread are one Action Center card)
+
+- Changed: several mails with files from one report on one subject make one card, keyed by the newest message. The card links the earlier messages, and the oldest open one sets the priority.
+- Changed: resolving that card covers the earlier messages. Only a later message brings the thread back. Pruning a handled card removes its earlier messages too.
+- Adoption risk: low. A thread with several open cards folds into its newest one on the next build. Chat files are unchanged.
+## 2026-12-30 (v2.211.0, opscenter: a refused merge names the code owner team it waits on)
+
+- Added: `server/modules/codeowner_wait.py` works out which code owner approval a pull request still needs, and for which files, from CODEOWNERS on the base branch, the changed files and who approved. `live_truth.code_owner_wait` caches it.
+- Changed: a platform review card whose merge did not queue names that team and its files. "Retry merge" moves under "More actions" for as long as the approval is missing.
+- Changed: the merge queue error no longer prints the merge method in brackets.
+- Adoption risk: low. The new read happens only for a card whose merge was refused. It needs a token that can read team membership. Without that the card stays as it was.
 ## 2026-12-30 (v2.210.0, opscenter: small text reads on its own tint and every control has a name)
 
 - Changed: priority chips and link tile initials mix their hue toward the text colour, so they keep a 4.5 to 1 contrast on their own tint in both themes.
