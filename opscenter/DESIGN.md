@@ -3119,3 +3119,13 @@ A merged pull request leaves every page, so a check that needs the merge first (
 - **One writer.** The route only reads. The CLI writes under a file lock with an atomic replace. A store that cannot be read is an error with no count, is never drawn as empty and is never written over.
 - **Card.** `PostMergeChecks` sits last on the In progress tab of the platform reviews, and its open checks count in that tab. A passed check leaves after a day.
 - **Not here.** The schedule that runs `sync`, and the evidence behind a verdict, stay in the consumer.
+
+### 12.143 Review card buttons and their guide
+
+A review card shows its main decision and the everyday buttons. Rare, emergency and discussion buttons sit under one
+"More actions" toggle in the same column (`components/CardActions.tsx`). A folded guide on the card names every button
+the card shows, what the click does and when to click it.
+
+The rows come from `lib/buttonGuide.ts`, built from the same facts that decide which buttons are drawn. A card never
+explains a button it does not have, and a card with work running on it shows neither buttons nor a guide. When a card
+gains a button, add its row in the same change. The guide replaces the prose note about the buttons on a pull request brief.

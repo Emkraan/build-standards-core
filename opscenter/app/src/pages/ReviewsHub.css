@@ -783,3 +783,14 @@
     justify-content: flex-start;
   }
 }
+/* More actions (CardActions): the folded buttons stay in the same action column. */
+.rh-more {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+.rh-guide td:first-child {
+  min-width: 11em;
+  font-weight: var(--fw-medium);
+}

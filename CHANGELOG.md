@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-30 (v2.209.0, opscenter: review cards say what each button does)
+
+- Added: `components/CardActions.tsx` and `lib/buttonGuide.ts`. Every review card that needs a decision carries a folded guide with one row per button it shows: what the click does and when to click it.
+- Changed: the discussion button and the emergency merge sit under a "More actions" toggle on the platform, team and repository review cards. The main decision stays visible.
+- Changed: a pull request brief shows the guide in place of its prose note about the buttons.
+- Adoption risk: low. No route, setting or stored data changes. A consumer that tests for the discussion button on the card must open "More actions" first.
+## 2026-12-30 (v2.208.0, opscenter: who is out reads addresses from the directory pull)
+
+- Fixed: `people/team_away.py` read the address of each report from the parameters list. An entry that holds a name only, which the 1:1 board supports, made every read fail. It now uses the same roster the board uses, with the address from the directory pull.
+- Changed: a person with no address is shown with that error and no longer stops the read for the rest. A team with no address at all is an error, never a team that is all in.
+- Adoption risk: none. A consumer that lists addresses in its parameters sees no change.
 ## 2026-12-30 (v2.207.0, opscenter: a merged pull request keeps its pending check on the reviews page)
 
 - Added: `server/modules/post_merge_checks.py` and its slot `server/slots/post_merge.py`. A consumer that sets `OPSCENTER_POST_MERGE_PROVIDER` gets `GET /api/post-merge` and a card on the In progress tab with every check that can only run after a merge. A check needs an owner and a due date or a closer, a failed one stays until it is dealt with, and `sync` keeps one Action Center item for the checks that need a verdict.

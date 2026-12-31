@@ -9,8 +9,10 @@ import AlertBanner from '../components/AlertBanner'
 import { ApprovalBriefView } from '../components/ApprovalBrief'
 import { confirmText } from '../components/confirmText'
 import { DecisionCard } from '../components/DecisionCard'
+import { ButtonGuide, MoreActions } from '../components/CardActions'
 import { DiscussPr } from '../components/DiscussPr'
 import { Tabs } from '../components/Tabs'
+import { teamGuide } from '../lib/buttonGuide'
 import { teamPrWorking, useActionCounts } from '../lib/counts'
 import type { TeamPr, TeamShipped } from '../lib/data'
 import { postTeamReview, relTime, useTeamReviews } from '../lib/data'
@@ -74,6 +76,7 @@ function NeedRow({ p }: { p: TeamPr }) {
   const label = p.kind === 'signoff' ? 'Approve and merge' : act === 'merge' ? 'Merge' : 'Approve as me'
   const [tone, text] = KIND[p.kind || 'escalated'] || KIND.escalated
   const working = teamPrWorking(p)
+  const guide = working ? undefined : teamGuide(p.kind, act)
   const { confirm: ask, dialog } = useConfirm()
   const run = async () => {
     if (!act) return
@@ -135,21 +138,26 @@ function NeedRow({ p }: { p: TeamPr }) {
               {busy ? 'Working...' : label}
             </Button>
           )}
-          {!working && <DiscussPr repo="team" pr={p.pr} />}
           {working && <Locked />}
           <LinkButton href={p.url}>Open PR</LinkButton>
+          {!working && (
+            <MoreActions>
+              <DiscussPr repo="team" pr={p.pr} />
+            </MoreActions>
+          )}
         </>
       }
     >
       {dialog}
       {p.brief ? (
-        <ApprovalBriefView repo="team" pr={p.pr} brief={p.brief} reload={reload}>
+        <ApprovalBriefView repo="team" pr={p.pr} brief={p.brief} reload={reload} buttons={guide}>
           {p.why && <Line>{p.why}</Line>}
           <Reasons tone="neutral" items={(p.rules || []).map((r) => <b key={r}>{r}</b>)} />
           {p.kind === 'escalated' && p.recommendation && <Line>Recommendation: {p.recommendation}</Line>}
         </ApprovalBriefView>
       ) : (
         <>
+          {guide && <ButtonGuide rows={guide} />}
           {p.why && <Line>{p.why}</Line>}
           <Reasons tone="neutral" items={(p.rules || []).map((r) => <b key={r}>{r}</b>)} />
         </>
@@ -252,7 +260,9 @@ function InProgress() {
                 }
                 actions={
                   p.mine && !teamPrWorking(p) && (p.checks.red.length > 0 || p.mergeable === 'CONFLICTING') ? (
-                    <DiscussPr repo="team" pr={p.pr} />
+                    <MoreActions>
+                      <DiscussPr repo="team" pr={p.pr} />
+                    </MoreActions>
                   ) : undefined
                 }
               />

@@ -9,8 +9,10 @@ import type { TableColumn } from '@kit'
 import { Button, Card, CardHead, EmptyState, Input, StatusDot, Table, useConfirm, useToast } from '@kit'
 import { useState } from 'react'
 import AlertBanner from '../components/AlertBanner'
+import { ButtonGuide, MoreActions } from '../components/CardActions'
 import { DiscussPr } from '../components/DiscussPr'
 import { Tabs } from '../components/Tabs'
+import { repoGuide } from '../lib/buttonGuide'
 import { postRepoApprove, postRepoRerun, type RepoIssue, type RepoPr, type RepoShipped, relTime, useRepoReviews } from '../lib/data'
 import {
   actedNow,
@@ -177,9 +179,13 @@ function NeedRow({ p }: { p: RepoPr }) {
               {busy ? 'Working...' : 'Re-run failed'}
             </Button>
           )}
-          {!working && <DiscussPr repo={p.slug} pr={p.pr} />}
           {working && <Locked />}
           <LinkButton href={p.url}>Open PR</LinkButton>
+          {!working && (
+            <MoreActions>
+              <DiscussPr repo={p.slug} pr={p.pr} />
+            </MoreActions>
+          )}
         </>
       }
     >
@@ -201,6 +207,7 @@ function NeedRow({ p }: { p: RepoPr }) {
             : `The ${approval.approver} account is not signed in yet. Run once in a terminal: ${approval.signin}`}
         </Line>
       )}
+      {!working && <ButtonGuide rows={repoGuide({ approve: approval?.ready, rerun: p.kind === 'checks' })} />}
       <ResultNote msg={msg} />
       {dialog}
     </ReviewItem>
