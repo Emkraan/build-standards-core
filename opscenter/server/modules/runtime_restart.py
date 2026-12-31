@@ -10,6 +10,8 @@ Date:    2026-10-17
 Force:   POST action force restarts at once and cuts off the running work. It needs confirm true (exactly) and a script that also exposes
          force(note, who), which starts the restart in a process of its own and returns. can_force in the status says whether it does, so
          the button shows only then. It is refused while a restart or a compaction runs, and when the status cannot be read.
+Reboot:  POST action reboot restarts the whole host. It needs a script that exposes reboot(note, who) and reboot_info(), and confirm
+         must be the text reboot_info gives as confirm_with. It is refused while reboot_info names a reason in blocked.
 Running: running.kind "compaction" means the runtime is down for maintenance rather than restarting, and the card and banner say so.
 
 alert is set when a restart is queued, a restart failed, or plugins or config changed after the runtime started (stale).
@@ -66,12 +68,31 @@ def _shape(st):
     return dict(st, alert=alert)
 
 
+def _reboot_info(eng):
+    """The host reboot card, or None when the script does not offer it. A failure here never hides the restart card."""
+    if not callable(getattr(eng, "reboot", None)) or not callable(
+        getattr(eng, "reboot_info", None)
+    ):
+        return None
+    try:
+        info = dict(eng.reboot_info())
+    except Exception as e:  # noqa: BLE001 - consumer code, any failure becomes the reason on the card
+        info = {"blocked": f"the reboot status could not be read: {str(e)[:200]}"}
+    info.setdefault("name", "this host")
+    info["confirm_with"] = str(info.get("confirm_with") or "REBOOT")
+    return info
+
+
 def get():
     if not _script():
         return {"alert": None, "busy": [], "safe": False, "configured": False}
     try:
         eng = _engine()
-        return dict(_shape(eng.status()), can_force=callable(getattr(eng, "force", None)))
+        return dict(
+            _shape(eng.status()),
+            can_force=callable(getattr(eng, "force", None)),
+            reboot=_reboot_info(eng),
+        )
     except (OSError, ImportError, AttributeError, ValueError, SyntaxError) as e:
         return {"alert": None, "error": str(e)[:300], "busy": [], "safe": False, "configured": True}
 
@@ -91,12 +112,30 @@ def _force(payload):
     return dict(get(), forcing=True)
 
 
+def _reboot(payload):
+    typed = (payload or {}).get("confirm")
+    if not isinstance(typed, str) or not typed:
+        raise ValueError("a reboot stops everything on the host, so confirm must be the typed text")
+    eng = _engine()
+    info = _reboot_info(eng)
+    if info is None:
+        raise NotConfigured("the runtime restart script has no reboot()")
+    if typed != info["confirm_with"]:
+        raise ValueError("the typed text does not match, so nothing was rebooted")
+    if info.get("blocked"):
+        raise Busy(info["blocked"])
+    eng.reboot("Reboot from the Ops Center", "Ops Center")
+    return get()
+
+
 def post(payload):
     action = (payload or {}).get("action")
+    if action == "reboot":
+        return _reboot(payload)
     if action == "force":
         return _force(payload)
     if action not in ("now", "idle", "cancel"):
-        raise ValueError("action must be now, idle, force or cancel")
+        raise ValueError("action must be now, idle, force, reboot or cancel")
     eng = _engine()
     if action == "cancel":
         eng.cancel()

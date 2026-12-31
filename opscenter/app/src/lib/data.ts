@@ -2613,7 +2613,25 @@ export interface HermesBusy {
   /** Where the work lives. Absent or gateway is work a forced restart cuts off, anything else keeps running. */
   where?: string
 }
+/** The host reboot card. The restart script supplies every word that is about this host. */
+export interface HostReboot {
+  name: string
+  confirm_with: string
+  booted?: string | null
+  /** A reboot was asked for and the host has not started again since. */
+  asked_at?: string | null
+  stops?: string[]
+  /** What it takes to come back. */
+  after?: string | null
+  note?: string | null
+  /** Why a reboot cannot be asked for. */
+  blocked?: string | null
+  /** The host refused the last request. */
+  failed?: string | null
+}
 export interface HermesRestartStatus {
+  /** Null or absent: the restart script does not offer a reboot. */
+  reboot?: HostReboot | null
   /** false: this host has no restart script, so the card offers no button. */
   configured?: boolean
   alert: 'pending' | 'failed' | 'stale' | null
@@ -2642,6 +2660,7 @@ export interface HermesRestartStatus {
 export const fetchHermesRestart = (fresh = false) => jiraGet<HermesRestartStatus>('api/hermes-restart', fresh)
 export const useHermesRestart = createLiveStore(fetchHermesRestart, 30_000)
 export const postHermesRestart = (action: 'now' | 'idle' | 'cancel') => jiraPost<HermesRestartStatus>('api/hermes-restart', { action })
+export const postHostReboot = (confirm: string) => jiraPost<HermesRestartStatus>('api/hermes-restart', { action: 'reboot', confirm })
 export const postHermesForce = () => jiraPost<HermesRestartStatus>('api/hermes-restart', { action: 'force', confirm: true })
 
 // Debt and improvements page: every TD (engineering-state/technical-debt.md) and IMP
