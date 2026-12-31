@@ -26,6 +26,10 @@ Other:   HERMES_HOME                   agent home (default ~/.hermes)
          HERMES_AFTER_UPDATE_POLL_S    marker poll interval while holding (default 0.5)
          HERMES_AFTER_UPDATE_CHECK_TIMEOUT_S, HERMES_AFTER_UPDATE_APPLY_TIMEOUT_S (defaults 60, 300)
          The commands run with HERMES_HOME and HERMES_AFTER_UPDATE_TRIGGER (update, drift or release).
+Calls:   Optional. An update can remove a function the operator's own scripts and plugins call, and the
+         failure shows only when one next runs. With "api_check" in the settings file, hermes_api_check.py
+         (installed beside this script) resolves those calls against the install once per new commit, and
+         anything missing makes the record `attention`.
 Services: Optional. A background service the agent install feeds (a relay, a worker) keeps running the
          stock files when the update restarts it before the step has written its files. Once the step is in
          place the services the operator names are restarted when they started before the newest file the
@@ -91,6 +95,10 @@ LSOF = os.environ.get("HERMES_AFTER_UPDATE_LSOF") or "/usr/sbin/lsof"
 PS = os.environ.get("HERMES_AFTER_UPDATE_PS") or "/bin/ps"
 SERVICE_SETTLE_S = number("HERMES_AFTER_UPDATE_SERVICE_SETTLE_S", 15)
 SERVICE_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
+API_CHECK = Path(__file__).resolve().with_name("hermes_api_check.py")
+API_STATUS = HOME / "state" / "api-check.json"
+API_TIMEOUT_S = 330
+API_RECHECK_S = number("HERMES_AFTER_UPDATE_API_RECHECK_S", 600)
 
 CHECK_CMD = os.environ.get("HERMES_AFTER_UPDATE_CHECK", "").strip()
 APPLY_CMD = os.environ.get("HERMES_AFTER_UPDATE_APPLY", "").strip()
@@ -373,12 +381,79 @@ def restart_stale_services(since: float | None = None) -> tuple[str, str]:
     return "none", ""
 
 
+# ---------------------------------------------------------------- calls our own code makes into the agent
+
+
+def api_settings() -> dict | None:
+    """The `api_check` setting: true, or {"dirs": [...], "skip": [...]}. None when it is off."""
+    try:
+        data = json.loads(SETTINGS.read_text(encoding="utf8"))
+    except (OSError, ValueError):
+        return None
+    wanted = data.get("api_check") if isinstance(data, dict) else None
+    if not wanted:
+        return None
+    wanted = wanted if isinstance(wanted, dict) else {}
+
+    def names(key: str) -> list[str]:
+        listed = wanted.get(key)
+        return [str(i) for i in listed if str(i).strip()] if isinstance(listed, list) else []
+
+    dirs = [str(Path(d).expanduser()) for d in names("dirs")]
+    if not dirs:
+        dirs = [str(d) for d in (HOME / "scripts", HOME / "plugins") if d.is_dir()]
+    return {"dirs": dirs, "skip": names("skip")}
+
+
+def read_api() -> dict:
+    try:
+        data = json.loads(API_STATUS.read_text(encoding="utf8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def api_due(now_head: str) -> bool:
+    """True when the check is on and has not looked at this commit, or its last finding is old
+    enough to look at again."""
+    if api_settings() is None:
+        return False
+    last = read_api()
+    if last.get("head") != now_head:
+        return True
+    return bool(last.get("problem")) and time.time() - float(last.get("epoch") or 0) > API_RECHECK_S
+
+
+def api_problem(now_head: str) -> str:
+    """What the check found wrong, "" when nothing or off. It runs once per commit, and a finding is
+    looked at again after API_RECHECK_S so that a fix made by hand clears it."""
+    settings = api_settings()
+    if settings is None:
+        return ""
+    if not api_due(now_head):
+        return str(read_api().get("problem") or "")
+    cmd = [sys.executable, str(API_CHECK), *[f"--skip={n}" for n in settings["skip"]]]
+    env = dict(os.environ, HERMES_HOME=str(HOME), HERMES_UPDATE_CHECKOUT=str(CHECKOUT))
+    code, out = execute(cmd + settings["dirs"], API_TIMEOUT_S, env)
+    problem = ""
+    if code != 0:
+        found = [ln for ln in out.splitlines() if ln.startswith(("MISSING:", "CANNOT:"))]
+        problem = " ".join(found) or out[-300:] or f"the agent call check ended with code {code}"
+    API_STATUS.parent.mkdir(parents=True, exist_ok=True)
+    record = {"head": now_head, "epoch": time.time(), "problem": problem[:600]}
+    API_STATUS.write_text(json.dumps(record), encoding="utf8")
+    return record["problem"]
+
+
 def settle(trigger: str, detail: str, now_head: str, last: dict) -> dict | None:
     """The step is in place. Bring the declared services up to date and record the outcome. A service
     left alone or a failed restart is `attention` with its reason, written once and looked at again on
     the next run, which is cheap, so it turns `ok` as soon as the service is idle."""
     outcome, note = restart_stale_services()
-    if outcome in ("busy", "failed"):
+    problem = api_problem(now_head)
+    if outcome in ("busy", "failed") or problem:
+        # a finding leads, so that it survives the record's length limit
+        note = " ".join(x for x in (problem, note if outcome != "none" else "") if x)
         if (
             last.get("state") == "attention"
             and last.get("detail") == note[-600:]
@@ -404,7 +479,7 @@ def hold_for_update() -> bool:
 def tick() -> dict | None:
     """Run once. Returns the record written, or None when there was nothing to do."""
     check, apply = commands()
-    if check is None and apply is None:
+    if check is None and apply is None and api_settings() is None:
         return None
     trigger = "drift"
     if updating():
@@ -418,6 +493,13 @@ def tick() -> dict | None:
             )
     now_head = head()
     last = read_status()
+    due = api_due(now_head)
+
+    if check is None and apply is None:  # only the agent call check is on
+        if not due and last.get("state") not in ("waiting", "attention"):
+            return None
+        trigger = trigger if trigger == "update" else "release"
+        return settle(trigger, "The agent calls were checked.", now_head, last)
 
     code, out = run(check, CHECK_TIMEOUT_S, trigger) if check else (MISSING, "")
     if check and code not in (IN_PLACE, MISSING):
@@ -432,11 +514,11 @@ def tick() -> dict | None:
         if not last:
             return write_status("ok", "baseline", "Recorded the install's commit.", now_head)
         if last.get("head") == now_head:
-            return None
+            return settle("release", "The step is in place.", now_head, last) if due else None
         trigger = "release"
     if code == IN_PLACE:
         # a record still at attention turns ok here, so a step put right by hand stops asking
-        if trigger == "drift" and last.get("state") not in ("waiting", "attention"):
+        if trigger == "drift" and last.get("state") not in ("waiting", "attention") and not due:
             return None
         return settle(trigger, "The step is in place.", now_head, last)
     if trigger == "drift" and last.get("state") == "attention" and last.get("head") == now_head:

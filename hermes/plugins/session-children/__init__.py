@@ -72,11 +72,8 @@ def _on_finalize(session_id=None, **_kw):
         store.set_vis(link["id"], 2)
         if link["outcome"] != "ok":
             return  # failed or interrupted: back in the sidebar for review
-        db = store.open_session_db()
-        try:
-            db.set_session_archived(link["tip_id"], True)
-        finally:
-            db.close()
+        with store.open_store() as opened:
+            opened.sessions.set_archived(link["tip_id"], True)
         store.mark_archived(link["id"])
     except Exception:
         logger.exception("session-children: archive on finalize failed")

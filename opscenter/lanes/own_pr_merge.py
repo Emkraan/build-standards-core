@@ -1500,8 +1500,13 @@ def tick():
         try:
             for sid in fixer.archive_finished(NOW):
                 log({"decision": "autofix-archived", "session": sid})
-        except Exception:  # noqa: BLE001 - session cleanup must never break the merge lane
-            pass
+            st.pop("archive_error", None)
+        except Exception as e:  # noqa: BLE001 - session cleanup must never break the merge lane
+            error = str(e)[:250]
+            if st.get("archive_error") != error:  # once per distinct error, not every pass
+                st["archive_error"] = error
+                log({"decision": "autofix-archive-failed", "detail": error})
+                out.append(f"{TAG} auto-fix sessions are not being archived: {error}")
         # Keep merged records 14 days for the Recently shipped tab; drop the rest once closed.
         for n in list(prs_state):
             if n in open_nums:

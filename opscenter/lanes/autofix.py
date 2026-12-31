@@ -720,10 +720,15 @@ class HermesRuntime:
         return [r[0] for r in rows]
 
     def archive(self, ids):
+        """Archive through the agent's storage interface. Raises RuntimeError when the call fails, so
+        an agent update can never stop the cleanup without a word."""
         code = (
-            "import sys\nfrom pathlib import Path\nfrom hermes_state import SessionDB\n"
-            "db = SessionDB(db_path=Path(sys.argv[1]))\nfor sid in sys.argv[2:]:\n"
-            "    print(sid, db.set_session_archived(sid, True))\n"
+            "import sys\nfrom pathlib import Path\n"
+            "from persistence_assembly import open_persistence, profile_scope\n"
+            "scope = profile_scope(home=Path(sys.argv[1]).parent)\n"
+            "with open_persistence(scope, eager=True) as store:\n"
+            "    for sid in sys.argv[2:]:\n"
+            "        print(sid, store.sessions.set_archived(sid, True).changed)\n"
         )
         try:
             res = subprocess.run(
@@ -733,10 +738,11 @@ class HermesRuntime:
                 timeout=60,
                 cwd=str(self.agent_dir),
             )
-        except (OSError, subprocess.SubprocessError):
-            return []
+        except (OSError, subprocess.SubprocessError) as e:
+            raise RuntimeError(f"session archive did not run: {type(e).__name__}") from e
         if res.returncode != 0:
-            return []
+            last = (res.stderr.strip().splitlines() or [f"exit {res.returncode}"])[-1]
+            raise RuntimeError(f"session archive failed: {last[:200]}")
         return [ln.split()[0] for ln in res.stdout.splitlines() if ln.endswith(" True")]
 
 
@@ -1043,14 +1049,11 @@ def finished_sessions(now):
 
 def archive_finished(now):
     """Archive every finished auto-fix session so they never pile up in the session list. Runs once per lane pass.
-    Returns the archived ids. Never raises."""
-    try:
-        ids = RUNTIME.finished_sessions(now)
-        if not ids or os.environ.get("OWNPR_ARCHIVE") == "record":
-            return ids
-        return RUNTIME.archive(ids)
-    except Exception:  # noqa: BLE001 - housekeeping never breaks a lane pass
-        return []
+    Returns the archived ids. A failed archive call raises, so the caller can report it."""
+    ids = RUNTIME.finished_sessions(now)
+    if not ids or os.environ.get("OWNPR_ARCHIVE") == "record":
+        return ids
+    return RUNTIME.archive(ids)
 
 
 def _nums(nums):

@@ -8,10 +8,13 @@ Purpose: Shared sqlite store used by the hooks in __init__.py and the dashboard 
 from __future__ import annotations
 
 import importlib
+import logging
 import os
 import sqlite3
 import time
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 def host_module(name: str):
@@ -24,9 +27,10 @@ def host_module(name: str):
     return importlib.import_module(name)
 
 
-def open_session_db():
-    """Open the agent's session store through its own API."""
-    return host_module("hermes_state").SessionDB()
+def open_store():
+    """Open the agent's session store through its own storage interface."""
+    assembly = host_module("persistence_assembly")
+    return assembly.open_persistence(assembly.profile_scope(), eager=True)
 
 
 def _home() -> Path:
@@ -142,12 +146,10 @@ def set_vis(link_id: int, vis: int) -> None:
 def set_hidden(session_id: str, hidden: bool) -> bool:
     """Hide or show a session (and its compression lineage) in the sidebar. Never raises."""
     try:
-        db = open_session_db()
-        try:
-            return bool(db.set_session_hidden(session_id, hidden))
-        finally:
-            db.close()
+        with open_store() as store:
+            return bool(store.sessions.set_hidden(session_id, hidden))
     except Exception:
+        logger.exception("session-children: set_hidden failed")
         return False
 
 

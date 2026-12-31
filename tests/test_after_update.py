@@ -32,6 +32,17 @@ open(os.path.join(here, "want"), "w").write("0")
 """
 
 
+CHECKER = """
+import os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+open(os.path.join(here, "api-calls"), "a").write("run\\n")
+if os.path.exists(os.path.join(here, "gone")):
+    print("MISSING: store.sessions.gone, used by job.py")
+    sys.exit(10)
+print("OK: fine")
+"""
+
+
 def git(repo, *args):
     cfg = ["-c", "user.name=t", "-c", "user.email=noreply"]
     subprocess.run(["git", "-C", str(repo), *cfg, *args], check=True, capture_output=True)
@@ -751,9 +762,10 @@ class Install(Work):
         self.assertIn(str(home / "scripts" / "hermes_after_update.py"), plist)
         self.assertNotIn("__HERMES_HOME__", plist)
         self.assertNotIn("__HOME__", plist)
+        self.assertTrue((home / "scripts" / "hermes_api_check.py").is_file())
         self.assertEqual(s.calls, ["print", "bootout", "bootstrap"])
         self.assertEqual(s.missing, [])
-        self.assertEqual(len(s.changed), 2)
+        self.assertEqual(len(s.changed), 3)
 
     def test_a_second_run_changes_nothing(self):
         self.ensure(self.setup_for(True))
@@ -766,7 +778,7 @@ class Install(Work):
         self.ensure(s)
         self.assertFalse((self.dir / "home").exists())
         self.assertFalse((self.dir / "agents").exists())
-        self.assertEqual(len(s.missing), 2)
+        self.assertEqual(len(s.missing), 3)
         self.assertEqual(s.calls, ["print"])
 
     def test_a_stale_script_is_replaced(self):
@@ -806,6 +818,59 @@ class Install(Work):
             with mock.patch.object(apply_setup, "REGISTRY", registry):
                 s.run_all()
             self.assertEqual(len(calls), expected)
+
+
+class ApiCheckStep(AfterUpdate):
+    """The opt in agent call check: it runs without a step, once per commit, and reports what is gone."""
+
+    def on(self, **env):
+        (self.home / "scripts" / "after-update.json").write_text('{"api_check": true}', "utf8")
+        self.put("api.py", CHECKER)
+        mod = self.module(**env)
+        mod.API_CHECK = self.dir / "api.py"
+        return mod
+
+    def runs(self):
+        try:
+            return len((self.dir / "api-calls").read_text(encoding="utf8").split())
+        except FileNotFoundError:
+            return 0
+
+    def test_off_by_default(self):
+        self.assertIsNone(self.module().tick())
+        self.assertFalse((self.home / "state").exists())
+
+    def test_once_per_commit(self):
+        mod = self.on()
+        self.assertEqual(mod.tick()["state"], "ok")
+        self.assertIsNone(mod.tick())
+        self.assertEqual(self.runs(), 1)
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "update")
+        self.assertEqual(mod.tick()["state"], "ok")
+        self.assertEqual(self.runs(), 2)
+
+    def test_a_missing_call_needs_attention_and_clears_when_fixed(self):
+        self.put("gone", "1")
+        mod = self.on()
+        record = mod.tick()
+        self.assertEqual(record["state"], "attention")
+        self.assertIn("MISSING: store.sessions.gone", record["detail"])
+        self.assertIsNone(mod.tick())  # said once, not every minute
+        (self.dir / "gone").unlink()
+        mod.API_RECHECK_S = 0.0
+        self.assertEqual(mod.tick()["state"], "ok")
+
+    def test_runs_after_an_update_the_step_already_survived(self):
+        self.on()
+        mod = self.with_commands()
+        mod.API_CHECK = self.dir / "api.py"
+        mod.tick()
+        before = self.runs()
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "update")
+        self.put("gone", "1")
+        self.assertEqual(mod.tick()["state"], "attention")
+        self.assertEqual(self.runs(), before + 1)
+        self.assertEqual(self.applied(), [])
 
 
 if __name__ == "__main__":
