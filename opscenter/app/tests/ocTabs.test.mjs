@@ -1657,6 +1657,30 @@ test('restart now shows only when the script offers it, asks first, and a compac
   })
 })
 
+test('the host reboot card shows only when offered, needs the typed text, and says why it is blocked', { skip, timeout: 120000 }, async () => {
+  const reboot = { name: 'this box', confirm_with: 'REBOOT', booted: new Date(Date.now() - 3600e3).toISOString(), stops: ['Every service on it'], after: 'Someone has to sign in.' }
+  const open = (extra, ready, what, check) => withApp({ ...fixtures(), restart: { ...RESTART_STALE, ...extra } }, async (s, origin) => {
+    await visit(s, origin, '/platform/host/hermes', 'light', ready, what)
+    await check(s)
+  })
+  const btn = `document.querySelector('.host-reboot button')`
+  const dlg = `document.querySelector('[role=dialog], [role=alertdialog]')`
+  const go = `[...${dlg}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Reboot this box')`
+  await open({}, `!!document.querySelector('.hermes-engine .hermes-actions')`, 'the engine card', async (s) => {
+    assert.equal(await s.evaluate(`!!document.querySelector('.host-reboot')`), false, 'not offered, no card')
+  })
+  await open({ reboot }, `!!${btn}`, 'the reboot button', async (s) => {
+    await s.evaluate(`${btn}.click()`)
+    await s.waitFor(`!!${dlg}`, 'the confirm')
+    assert.match(flat(await s.evaluate(`${dlg}.textContent`)), /Every service on it.*Someone has to sign in.*Type REBOOT to confirm/)
+    assert.equal(await s.evaluate(`${go}.disabled || ${go}.getAttribute('aria-disabled') === 'true'`), true, 'locked until the text is typed')
+  })
+  await open({ reboot: { ...reboot, blocked: 'The host does not allow it.' } }, `!!document.querySelector('.host-reboot')`, 'the blocked card', async (s) => {
+    assert.match(flat(await s.evaluate(`document.querySelector('.host-reboot').textContent`)), /not available.*does not allow it/)
+    assert.equal(await s.evaluate(`!!${btn}`), false, 'blocked, no button')
+  })
+})
+
 test('a restart card with no script, or one that cannot be read, says so and offers no button', { skip, timeout: 120000 }, async () => {
   const cases = [
     [{ alert: null, busy: [], safe: false, configured: false }, /restart not set up.*needs a restart script/],

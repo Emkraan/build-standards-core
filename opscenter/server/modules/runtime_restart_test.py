@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -93,6 +94,47 @@ class Card(unittest.TestCase):
         with self.assertRaises(rr.Busy):
             rr.post({"action": "force", "confirm": True})
         self.assertEqual(rr._mod["obj"].CALLS, [])
+
+    def _use(self, script):
+        p = mock.patch.object(rr, "_script", lambda: str(script))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _reboot_script(self, info):
+        script = TMP / f"reboot{len(list(TMP.iterdir()))}.py"
+        script.write_text(
+            SCRIPT.read_text()
+            + f"def reboot_info():\n    return {info}\n"
+            + "def reboot(note, who):\n    CALLS.append(('reboot', note, who))\n"
+        )
+        self._use(script)
+
+    def test_reboot_needs_a_script_that_offers_it(self):
+        self._use(SCRIPT)
+        self.assertIsNone(rr.get()["reboot"])
+        with self.assertRaises(rr.NotConfigured):
+            rr.post({"action": "reboot", "confirm": "REBOOT"})
+
+    def test_reboot_needs_the_typed_text(self):
+        self._reboot_script("{'name': 'box', 'confirm_with': 'REBOOT'}")
+        for bad in ({}, {"confirm": True}, {"confirm": ""}, {"confirm": "reboot"}):
+            with self.assertRaises(ValueError):
+                rr.post({"action": "reboot", **bad})
+        self.assertEqual(rr._mod["obj"].CALLS, [])
+        rr.post({"action": "reboot", "confirm": "REBOOT"})
+        self.assertEqual(
+            rr._mod["obj"].CALLS, [("reboot", "Reboot from the Ops Center", "Ops Center")]
+        )
+
+    def test_a_blocked_or_unreadable_reboot_is_refused_and_the_restart_card_stays(self):
+        for info in ("{'blocked': 'not allowed'}", "1 / 0"):
+            self._reboot_script(info)
+            got = rr.get()
+            self.assertTrue(got["safe"])
+            self.assertTrue(got["reboot"]["blocked"])
+            with self.assertRaises(rr.Busy):
+                rr.post({"action": "reboot", "confirm": "REBOOT"})
+            self.assertEqual(rr._mod["obj"].CALLS, [])
 
     def test_an_unloadable_script_is_an_error_on_the_card(self):
         os.environ["OPSCENTER_RUNTIME_RESTART_SCRIPT"] = str(TMP / "missing.py")
