@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-31 (v2.224.0, hermes: an opt-in step that runs the operator's own customisation right after an agent update)
+
+- Added: `hermes/after-update/hermes_after_update.py`. It waits while the update marker in the agent home is held by a live process (the desktop app's update button and a terminal `hermes update --keep-stash` hold the same marker), then runs a check and apply command pair or a hook script the operator supplies, before the app relaunches. It writes a small status record and prints nothing unless it acted. With nothing supplied it does nothing.
+- Added: a launchd agent template that runs it every 60 seconds, so one run can hold across a whole update, and `apply_setup.py --after-update`, `setup.py --after-update` and `apply.after_update` (off by default) to install and keep it current. The nightly never installs it unless the key is on.
+- Added: `tests/test_after_update.py`, `hermes/after-update/README.md`, a section 22 in `hermes/configurations.md`, and the new step in `CONSUMING.md` and `hermes/README.md`.
+- Failure behaviour: a check that cannot tell, an apply that fails or a command that hangs is recorded as attention once per install commit, never silently passed. A marker left by a dead process is ignored.
+- Adoption risk: none until a consumer turns `apply.after_update` on and supplies a step. The scheduler is a per-user launchd agent, so nothing runs while the machine is asleep or logged out.
 ## 2026-12-31 (v2.223.0, ops center: an optional card that reboots the host)
 
 - Added: a second card on the runtime page reboots the whole host. It shows only when the restart script exposes `reboot(note, who)` and `reboot_info()`. The confirm lists what stops and needs typed text, which the server checks again.
