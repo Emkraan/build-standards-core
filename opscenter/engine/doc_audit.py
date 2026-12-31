@@ -317,6 +317,16 @@ def gap(gid, rule, sev, text):
     return {"id": gid, "rule": rule, "severity": sev, "text": text}
 
 
+def changelog_pages(t, all_pages):
+    """The Changelog pages among all_pages, the page the registry names (changelog_page) first. A home
+    can hold the changelogs of other things too, and the search returns them in any order, so the
+    first title match is not always the thing's own record."""
+    own = str(t.get("changelog_page") or "")
+    found = [p for p in all_pages if re.search(PAGE_TYPES["changelog"], p["title"], re.I)]
+    named = [p for p in all_pages if own and str(p["id"]) == own]
+    return named + [p for p in found if str(p["id"]) != own]
+
+
 def audit_thing(t, conf, raci):
     gaps = []
     repo = t.get("repo")
@@ -439,9 +449,7 @@ def audit_thing(t, conf, raci):
                     )
                 )
         if ver and home:
-            cl_pages = [
-                p for p in all_pages if re.search(PAGE_TYPES["changelog"], p["title"], re.I)
-            ]
+            cl_pages = changelog_pages(t, all_pages)
             if cl_pages:
                 body = conf.page(cl_pages[0]["id"])["body"]
                 age = days_since(rel_date) or 0
