@@ -8,6 +8,7 @@ import { lazy, Suspense } from 'react'
 import type { ComponentType } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import HermesEngineCard from '../components/HermesEngineCard'
+import HostRebootCard from '../components/HostRebootCard'
 import PhoneAccess from '../components/PhoneAccess'
 import StatusFilesView from '../components/StatusFilesView'
 import LiveAutomation from '../components/LiveAutomation'
@@ -48,13 +49,22 @@ function CiAndGithub() {
   )
 }
 
+function RuntimeAndHost() {
+  return (
+    <div className="infra-stack">
+      <HermesEngineCard />
+      <HostRebootCard />
+    </div>
+  )
+}
+
 const BODY: Record<string, ComponentType> = {
   jobs: Jobs,
   ci: CiAndGithub,
   spend: Spend,
   core: CoreConsumption,
   'live-automation': LiveAutomation,
-  hermes: HermesEngineCard,
+  hermes: RuntimeAndHost,
   devices: PhoneAccess,
   'status-files': StatusFilesView,
 }
