@@ -27,7 +27,8 @@ supplies a step.
    `update` (an update was in flight), `drift` (no update, the check found the step missing), `release`
    (the commit changed with no check to say why) or `baseline`. `detail` is the last 600 characters the
    step printed. A step that failed is not run again every minute: it is reported once per install commit
-   (remove the record to force a retry).
+   (remove the record to force a retry). When the check later finds the step in place, the record turns
+   `ok` on the next run.
 
 ## What the operator supplies
 

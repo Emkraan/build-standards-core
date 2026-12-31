@@ -117,6 +117,19 @@ class Quiet(AfterUpdate):
         self.assertEqual(self.status()["state"], "ok")
 
 
+class AttentionClears(AfterUpdate):
+    def test_a_step_put_right_by_hand_turns_the_record_ok_once(self):
+        self.put("want", "10")
+        self.put("broken", "")
+        au = self.with_commands()
+        self.assertEqual(au.tick()["state"], "attention")
+        self.assertIsNone(au.tick(), "still failing: not reported twice")
+        self.put("want", "0")
+        self.assertEqual(au.tick()["state"], "ok")
+        self.assertEqual(self.status()["state"], "ok")
+        self.assertIsNone(au.tick(), "and it is quiet again after that")
+
+
 class Waiting(AfterUpdate):
     def test_nothing_runs_while_the_update_runs_and_the_step_lands_when_it_ends(self):
         proc = self.sleeper()
