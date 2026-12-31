@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -367,6 +369,351 @@ class EntryPoint(AfterUpdate):
     def test_the_source_is_ascii(self):
         text = SCRIPT.read_text(encoding="utf8")
         text.encode("ascii")
+
+
+# Stand-ins for the platform tools the services part calls. State is one file per fact in a folder:
+#   services          one "<label> <pid>" per line, what launchctl list shows as running
+#   start-<pid>       the epoch the process started (ps)
+#   lsof-<pid>        the raw lsof -FnT output for the process
+#   lsof_broken       when present lsof fails
+#   kick_fails        when present kickstart fails
+#   stays             when present a kickstart leaves the same pid running
+#   list_fails        when present launchctl list fails
+TOOL = """#!{python}
+import os, sys, time
+here = {here!r}
+args = sys.argv[1:]
+def read(name):
+    try:
+        return open(os.path.join(here, name)).read()
+    except OSError:
+        return None
+def log(line):
+    open(os.path.join(here, "tool.log"), "a").write(line + "\\n")
+tool = os.path.basename(sys.argv[0])
+if tool == "launchctl":
+    if args[:1] == ["list"]:
+        if read("list_fails") is not None:
+            sys.exit(113)
+        print("PID\\tStatus\\tLabel")
+        for line in (read("services") or "").splitlines():
+            label, pid = line.split()
+            print(pid + "\\t0\\t" + label)
+        print("-\\t0\\tcom.example.idle")
+    elif args[:2] == ["kickstart", "-k"]:
+        log("kick " + args[2])
+        if read("kick_fails") is not None:
+            print("Could not find service")
+            sys.exit(113)
+        if read("stays") is None:
+            label = args[2].rsplit("/", 1)[-1]
+            rows = [l.split() for l in (read("services") or "").splitlines()]
+            open(os.path.join(here, "services"), "w").write(
+                "".join(r[0] + " " + (str(int(r[1]) + 1000) if r[0] == label else r[1]) + "\\n" for r in rows))
+            for r in rows:
+                if r[0] == label:
+                    open(os.path.join(here, "start-" + str(int(r[1]) + 1000)), "w").write(str(time.time()))
+elif tool == "ps":
+    log("ps LC_ALL=" + os.environ.get("LC_ALL", ""))
+    start = read("start-" + args[-1])
+    if start is None:
+        sys.exit(1)
+    print(time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(float(start))))
+elif tool == "lsof":
+    if read("lsof_broken") is not None:
+        sys.exit(2)
+    out = read("lsof-" + args[args.index("-p") + 1])
+    if out is None:
+        sys.exit(1)
+    print(out, end="")
+"""
+LISTEN = "f5\nn*:9119\nTST=LISTEN\n"
+SERVED = "f6\nn127.0.0.1:9119->127.0.0.1:50000\nTST=ESTABLISHED\n"
+OUTBOUND = "f7\nn127.0.0.1:50001->127.0.0.1:8642\nTST=ESTABLISHED\n"
+LABEL = "com.example.relay"
+PATCHED = "agent/patched.py"
+
+
+class Services(AfterUpdate):
+    """Services that predate the step's files are restarted once the step is in place, never while busy."""
+
+    def setUp(self):
+        super().setUp()
+        self.tools = self.dir / "tools"
+        self.tools.mkdir()
+        self.bin = {}
+        for name in ("launchctl", "ps", "lsof"):
+            path = self.tools / name
+            path.write_text(
+                TOOL.format(python=sys.executable, here=str(self.tools)), encoding="utf8"
+            )
+            path.chmod(0o755)
+            self.bin[name] = str(path)
+        (self.repo / "agent").mkdir()
+        self.patched = self.repo / PATCHED
+        self.patched.write_text("x", encoding="utf8")
+        self.patched_at = time.time() - 100
+        os.utime(self.patched, (self.patched_at, self.patched_at))
+        self.run_service(4321, started=self.patched_at - 500, lsof=LISTEN)
+
+    def run_service(self, pid, started, lsof, label=LABEL):
+        with open(self.tools / "services", "a", encoding="utf8") as f:
+            f.write(f"{label} {pid}\n")
+        (self.tools / f"start-{pid}").write_text(str(started), encoding="utf8")
+        (self.tools / f"lsof-{pid}").write_text(lsof, encoding="utf8")
+
+    def flag(self, name, on=True):
+        path = self.tools / name
+        if on:
+            path.write_text("", encoding="utf8")
+        else:
+            path.unlink()
+
+    def tool_log(self):
+        try:
+            return (self.tools / "tool.log").read_text(encoding="utf8").splitlines()
+        except FileNotFoundError:
+            return []
+
+    def kicks(self):
+        return [line for line in self.tool_log() if line.startswith("kick ")]
+
+    def configured(self, **extra):
+        env = {
+            "HERMES_AFTER_UPDATE_SERVICES": LABEL,
+            "HERMES_AFTER_UPDATE_PATCHED_FILES": PATCHED,
+            "HERMES_AFTER_UPDATE_LAUNCHCTL": self.bin["launchctl"],
+            "HERMES_AFTER_UPDATE_PS": self.bin["ps"],
+            "HERMES_AFTER_UPDATE_LSOF": self.bin["lsof"],
+            "HERMES_AFTER_UPDATE_SERVICE_SETTLE_S": "2",
+            **extra,
+        }
+        return self.with_commands(**env)
+
+    def test_nothing_named_never_touches_a_service(self):
+        self.put("want", "10")
+        rec = self.with_commands(HERMES_AFTER_UPDATE_LAUNCHCTL=self.bin["launchctl"]).tick()
+        self.assertEqual((rec["state"], rec["detail"]), ("ok", "The step was applied."))
+        self.assertEqual(self.tool_log(), [])
+
+    def test_an_idle_service_older_than_the_files_is_restarted_after_the_step(self):
+        self.put("want", "10")
+        rec = self.configured().tick()
+        self.assertEqual((rec["state"], rec["trigger"]), ("ok", "drift"))
+        self.assertIn(f"restarted {LABEL}", rec["detail"])
+        self.assertEqual(self.kicks(), [f"kick gui/{os.getuid()}/{LABEL}"])
+        self.assertIsNone(self.configured().tick(), "and it is quiet once the service is current")
+        self.assertEqual(len(self.kicks()), 1)
+
+    def test_the_restart_follows_an_update_that_was_running(self):
+        proc = self.sleeper()
+        self.marker(f"{proc.pid}\n1\nct:1.000\n")
+        self.put("want", "10")
+        timer = threading.Timer(0.3, self.unmark)
+        timer.start()
+        self.addCleanup(timer.cancel)
+        rec = self.configured().tick()
+        self.assertEqual((rec["state"], rec["trigger"]), ("ok", "update"))
+        self.assertEqual(len(self.kicks()), 1)
+
+    def test_a_step_already_in_place_still_settles_the_services_after_an_update(self):
+        proc = self.sleeper()
+        self.marker(f"{proc.pid}\n1\nct:1.000\n")
+        timer = threading.Timer(0.3, self.unmark)
+        timer.start()
+        self.addCleanup(timer.cancel)
+        rec = self.configured().tick()
+        self.assertEqual(rec["trigger"], "update")
+        self.assertEqual(self.applied(), [])
+        self.assertEqual(len(self.kicks()), 1)
+
+    def test_a_service_that_started_after_the_files_is_left_alone(self):
+        (self.tools / "services").write_text("", encoding="utf8")
+        self.run_service(777, started=self.patched_at + 10, lsof=LISTEN)
+        self.put("want", "10")
+        rec = self.configured().tick()
+        self.assertEqual((rec["state"], rec["detail"]), ("ok", "The step was applied."))
+        self.assertEqual(self.kicks(), [])
+
+    def test_a_service_that_is_not_running_is_skipped(self):
+        (self.tools / "services").write_text("", encoding="utf8")
+        self.put("want", "10")
+        self.assertEqual(self.configured().tick()["state"], "ok")
+        self.assertEqual(self.kicks(), [])
+
+    def test_a_busy_service_is_left_alone_then_restarted_once_idle(self):
+        (self.tools / "lsof-4321").write_text(LISTEN + SERVED, encoding="utf8")
+        self.put("want", "10")
+        au = self.configured()
+        rec = au.tick()
+        self.assertEqual(rec["state"], "attention")
+        self.assertIn("1 open connection, not restarted", rec["detail"])
+        self.assertEqual(self.kicks(), [])
+        self.assertIsNone(au.tick(), "the same reason is not written twice")
+        (self.tools / "lsof-4321").write_text(LISTEN, encoding="utf8")
+        rec = au.tick()
+        self.assertEqual(rec["state"], "ok")
+        self.assertIn(f"restarted {LABEL}", rec["detail"])
+        self.assertEqual(len(self.kicks()), 1)
+
+    def test_its_own_outbound_connection_is_not_a_reason_to_wait(self):
+        (self.tools / "lsof-4321").write_text(LISTEN + OUTBOUND, encoding="utf8")
+        self.put("want", "10")
+        self.assertEqual(self.configured().tick()["state"], "ok")
+        self.assertEqual(len(self.kicks()), 1)
+
+    def test_an_unreadable_lsof_counts_as_busy(self):
+        self.flag("lsof_broken")
+        self.put("want", "10")
+        rec = self.configured().tick()
+        self.assertEqual(rec["state"], "attention")
+        self.assertIn("connections could not be read", rec["detail"])
+        self.assertEqual(self.kicks(), [])
+
+    def test_an_unreadable_start_time_is_not_judged(self):
+        (self.tools / "start-4321").unlink()
+        self.put("want", "10")
+        rec = self.configured().tick()
+        self.assertEqual(rec["state"], "attention")
+        self.assertIn("start time could not be read", rec["detail"])
+        self.assertEqual(self.kicks(), [])
+
+    def test_a_failed_kickstart_is_attention(self):
+        self.flag("kick_fails")
+        self.put("want", "10")
+        rec = self.configured().tick()
+        self.assertEqual(rec["state"], "attention")
+        self.assertIn("kickstart -k", rec["detail"])
+        self.assertIn("Could not find service", rec["detail"])
+
+    def test_a_service_that_does_not_come_back_is_attention(self):
+        self.flag("stays")
+        self.put("want", "10")
+        rec = self.configured(HERMES_AFTER_UPDATE_SERVICE_SETTLE_S="0.3").tick()
+        self.assertEqual(rec["state"], "attention")
+        self.assertIn("did not come back", rec["detail"])
+
+    def test_an_unreadable_launchctl_is_not_read_as_nothing_running(self):
+        self.flag("list_fails")
+        self.put("want", "10")
+        rec = self.configured().tick()
+        self.assertEqual(rec["state"], "attention")
+        self.assertIn("launchctl list could not be read", rec["detail"])
+
+    def test_a_service_with_no_files_named_is_reported_not_skipped(self):
+        self.put("want", "10")
+        rec = self.configured(HERMES_AFTER_UPDATE_PATCHED_FILES="").tick()
+        self.assertEqual(rec["state"], "attention")
+        self.assertIn("no patched files", rec["detail"])
+        self.assertEqual(self.kicks(), [])
+
+    def test_files_that_cannot_be_read_are_reported_not_skipped(self):
+        self.patched.unlink()
+        self.put("want", "10")
+        rec = self.configured().tick()
+        self.assertEqual(rec["state"], "attention")
+        self.assertIn("none of the named patched files", rec["detail"])
+        self.assertEqual(self.kicks(), [])
+
+    def test_the_newest_of_several_files_decides(self):
+        other = self.repo / "agent" / "other.py"
+        other.write_text("y", encoding="utf8")
+        newer = (
+            self.patched_at + 700
+        )  # after the service started, which was 500 before the first file
+        os.utime(other, (newer, newer))
+        (self.tools / "services").write_text("", encoding="utf8")
+        self.run_service(888, started=self.patched_at + 300, lsof=LISTEN)
+        self.put("want", "10")
+        self.configured(HERMES_AFTER_UPDATE_PATCHED_FILES=f"{PATCHED}, agent/other.py").tick()
+        self.assertEqual(len(self.kicks()), 1, "newer than the first file, older than the second")
+
+    def test_a_name_that_is_not_a_label_or_a_path_outside_the_checkout_is_named_and_unused(self):
+        self.put("want", "10")
+        rec = self.configured(
+            HERMES_AFTER_UPDATE_SERVICES=f"{LABEL} ../x&rm",
+            HERMES_AFTER_UPDATE_PATCHED_FILES=f"{PATCHED}, ../outside, /etc/hosts",
+        ).tick()
+        self.assertEqual(rec["state"], "attention")
+        self.assertIn("service name ignored", rec["detail"])
+        self.assertIn("../x&rm"[:20], rec["detail"])
+        self.assertIn("patched file ignored", rec["detail"])
+        self.assertEqual([k for k in self.kicks() if LABEL not in k], [])
+
+    def test_the_settings_file_is_read_and_a_variable_wins_over_it(self):
+        settings = self.home / "scripts" / "after-update.json"
+        settings.write_text(
+            json.dumps({"services": [LABEL], "patched_files": [PATCHED]}), encoding="utf8"
+        )
+        self.put("want", "10")
+        tools = {
+            "HERMES_AFTER_UPDATE_LAUNCHCTL": self.bin["launchctl"],
+            "HERMES_AFTER_UPDATE_PS": self.bin["ps"],
+            "HERMES_AFTER_UPDATE_LSOF": self.bin["lsof"],
+        }
+        self.assertEqual(self.with_commands(**tools).tick()["state"], "ok")
+        self.assertEqual(len(self.kicks()), 1)
+        (self.tools / "services").write_text("", encoding="utf8")
+        self.run_service(999, started=self.patched_at - 5, lsof=LISTEN, label="com.example.other")
+        self.put("want", "10")
+        self.with_commands(HERMES_AFTER_UPDATE_SERVICES="com.example.other", **tools).tick()
+        self.assertEqual(self.kicks()[-1], f"kick gui/{os.getuid()}/com.example.other")
+
+    def test_a_damaged_settings_file_means_nothing_named(self):
+        (self.home / "scripts" / "after-update.json").write_text("{not json", encoding="utf8")
+        self.put("want", "10")
+        rec = self.with_commands(HERMES_AFTER_UPDATE_LAUNCHCTL=self.bin["launchctl"]).tick()
+        self.assertEqual((rec["state"], rec["detail"]), ("ok", "The step was applied."))
+        self.assertEqual(self.tool_log(), [])
+
+    def test_the_start_time_is_read_in_the_c_locale(self):
+        self.put("want", "10")
+        self.configured(LC_ALL="de_DE.UTF-8").tick()
+        self.assertIn("ps LC_ALL=C", self.tool_log())
+
+    def test_nothing_runs_without_a_step_even_when_services_are_named(self):
+        rec = self.module(
+            HERMES_AFTER_UPDATE_SERVICES=LABEL,
+            HERMES_AFTER_UPDATE_PATCHED_FILES=PATCHED,
+            HERMES_AFTER_UPDATE_LAUNCHCTL=self.bin["launchctl"],
+        ).tick()
+        self.assertIsNone(rec)
+        self.assertEqual(self.tool_log(), [])
+
+    def command(self, *args, **extra):
+        au = self.configured(**extra)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = au.main(["services", *args])
+        return code, out.getvalue()
+
+    def test_the_services_command_exit_codes(self):
+        (self.tools / "lsof-4321").write_text(LISTEN + SERVED, encoding="utf8")
+        code, out = self.command()
+        self.assertEqual(code, 3)
+        self.assertIn("open connection", out)
+        (self.tools / "lsof-4321").write_text(LISTEN, encoding="utf8")
+        self.flag("kick_fails")
+        self.assertEqual(self.command()[0], 1)
+        self.flag("kick_fails", False)
+        self.assertEqual(self.command()[0], 0)
+        self.assertEqual(self.command()[0], 0, "now current: nothing to do")
+        self.assertEqual(self.command("--since", "x")[0], 2)
+        self.assertEqual(self.command("--bogus")[0], 2)
+
+    def test_the_services_command_takes_the_time_from_since(self):
+        code, out = self.command(
+            "--since", str(time.time() - 1000), HERMES_AFTER_UPDATE_PATCHED_FILES=""
+        )
+        self.assertEqual((code, out), (0, ""), "the service started after that time: left alone")
+        code, out = self.command("--since", str(time.time()), HERMES_AFTER_UPDATE_PATCHED_FILES="")
+        self.assertEqual(code, 0)
+        self.assertIn("restarted", out)
+
+    def test_the_services_command_needs_no_step(self):
+        self.assertEqual(self.command()[0], 0)
+        self.assertEqual(self.applied(), [])
+        self.assertEqual(self.calls(), [])
 
 
 class Install(Work):

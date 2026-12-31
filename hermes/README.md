@@ -216,5 +216,6 @@ update, before the desktop app relaunches. It waits while the update marker is h
 app's update button and a terminal `hermes update --keep-stash` hold the same marker), then runs a check
 and apply command pair, or a hook script, the operator supplies, and writes a small status record. With
 nothing supplied it does nothing. A launchd agent runs it every 60 seconds. The nightly installs it only
-when `apply.after_update` is on (`hermes/setup.py --after-update`). Design, parameters and the scheduling
-rule are in `hermes/after-update/README.md`.
+when `apply.after_update` is on (`hermes/setup.py --after-update`). It can also restart a named background
+service that the update brought back before the step wrote its files, but never one that is busy (off until
+the operator names it). Design, parameters and the scheduling rule are in `hermes/after-update/README.md`.
