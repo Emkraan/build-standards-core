@@ -1,5 +1,6 @@
 // Header facts that ride on every page: the next 1:1 chip and the sync indicator, plus the live
 // feed strip items built from the same counts the rail badges use.
+import { CHANGES_NAME } from '../lib/config'
 import { entChip } from '../lib/entChip'
 import type { FeedItem, HealthLine } from '@kit'
 import { Link, useNavigate } from 'react-router-dom'
@@ -168,7 +169,7 @@ export function useFeed(refreshedEt: string | undefined): { health: HealthLine; 
     items.push({
       id: 'changes',
       tone: 'info',
-      title: `JSM: ${pending} change${pending === 1 ? '' : 's'} waiting on my approval.`,
+      title: `${CHANGES_NAME}: ${pending} change${pending === 1 ? '' : 's'} waiting on my approval.`,
       onOpen: () => nav('/work/changes'),
     })
   }

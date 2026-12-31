@@ -1,7 +1,8 @@
 """
 data_slots.py
 Purpose: The data file form of the tracker and people slots (opscenter/DESIGN.md 12.74). A consumer with no tracker driver and no people
-         provider puts plain JSON files in the state directory and the pages render from them. Read only: every write route stays absent.
+         provider puts plain JSON files in the state directory and the pages render from them. Read only: every write route stays absent,
+         and each tracker answer says so (`read_only: true`, never taken from the file), so a page draws no control that has no route.
 Settings: OPSCENTER_TRACKER_FILES=1   the Work tracking pages read <state>/slots/tracker/*.json
           OPSCENTER_PEOPLE_FILES=1    the 1:1s page reads <state>/slots/people/board.json
           (OPSCENTER_TRACKER and OPSCENTER_PEOPLE keep their meaning: the reference tracker driver, and the people provider file. When a
@@ -22,6 +23,8 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
+
+import change_approvals
 
 OFF = ("", "0", "false", "off", "no")
 
@@ -73,21 +76,34 @@ def _listed(d, key="items"):
     return d
 
 
+def _read_only(d):
+    """The server states that no tracker write exists in this form; a file cannot claim otherwise."""
+    d["read_only"] = True
+    return d
+
+
 def sprint(fresh=False, sprint_id=None):
     if sprint_id not in (None, ""):
         raise SlotFileError("closed sprints are not part of the data file form")
-    return _listed(_read("tracker/sprint.json", {"sprint": None, "me": "", "items": []}))
+    return _read_only(
+        _listed(_read("tracker/sprint.json", {"sprint": None, "me": "", "items": []}))
+    )
 
 
 def backlog(fresh=False):
     d = _listed(_read("tracker/backlog.json", {"active_sprint": None, "items": []}))
     d.setdefault("count", len(d["items"]))
-    return d
+    return _read_only(d)
 
 
 def approvals(fresh=False):
     d = _read("tracker/approvals.json", {"pending": [], "inflight": []})
-    return _listed(_listed(d, "pending"), "inflight")
+    _listed(_listed(d, "pending"), "inflight")
+    # The decision route is not a tracker write and stays on, but it takes one key shape. Say per row whether it would take this one.
+    for row in d["pending"]:
+        if isinstance(row, dict):
+            row["can_decide"] = bool(change_approvals.KEY.match(str(row.get("key") or "")))
+    return _read_only(d)
 
 
 def needs_me(fresh=False):
@@ -100,7 +116,7 @@ def needs_me(fresh=False):
             if isinstance(i, dict) and i.get("phase", "needs_me") == "needs_me"
         ),
     )
-    return d
+    return _read_only(d)
 
 
 def board(fresh=False):

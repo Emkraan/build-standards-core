@@ -823,7 +823,7 @@ def create_tracker(key, slug, title="", what_if=False):
         f"updated: {today}",
         f"tickets: {key}",
         "owner: owner-name",
-        "next: Reconcile this tracker against the PRs, the ticket and Confluence.",
+        "next: Reconcile this tracker against the PRs, the ticket and the documentation.",
         "---",
         "",
         "## Where it stands",

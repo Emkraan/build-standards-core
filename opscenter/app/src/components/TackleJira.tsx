@@ -5,6 +5,7 @@
 // is a kit Modal (Cmd+Enter starts, Esc cancels).
 import { Button, Field, Modal, Textarea } from '@kit'
 import { useState } from 'react'
+import { TRACKER_NAME } from '../lib/config'
 import { hermesSessionUrl, postJiraTackle, useTackleSessions } from '../lib/data'
 import { sessionHint, useLiveTickets } from './InHermes'
 import { LinkButton } from './StateBlocks'
@@ -49,7 +50,7 @@ export function TackleJira({ issueKey, compact = false, summary }: { issueKey: s
             size="sm"
             variant="primary"
             onClick={() => setAsk(true)}
-            data-tip="Work this ticket in a Hermes session. Nothing is posted to Jira until I say so."
+            data-tip={`Work this ticket in a Hermes session. Nothing is posted to ${TRACKER_NAME} until I say so.`}
           >
             {rec?.session_id || elsewhere ? 'Tackle again' : 'Tackle'}
           </Button>
@@ -74,7 +75,7 @@ export function TackleJira({ issueKey, compact = false, summary }: { issueKey: s
         open={ask && !opening}
         onClose={() => setAsk(false)}
         title={`Tackle ${issueKey} in Hermes`}
-        subtitle={summary || 'Work this ticket in a Hermes session. Nothing is posted to Jira until I say so.'}
+        subtitle={summary || `Work this ticket in a Hermes session. Nothing is posted to ${TRACKER_NAME} until I say so.`}
         hue="violet"
         size="md"
         busy={busy}

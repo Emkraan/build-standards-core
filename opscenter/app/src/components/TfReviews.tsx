@@ -1,3 +1,4 @@
+import { fullTime } from '../lib/time'
 import type { TableColumn } from '@kit'
 import { Button, Card, CardHead, EmptyState, Input, Table, useConfirm } from '@kit'
 import { useState } from 'react'
@@ -116,7 +117,7 @@ const AUTO_COLS: TableColumn<TfDecision>[] = [
     key: 'ts',
     header: 'When (UTC)',
     value: (d) => d.ts,
-    render: (d) => <span className="rh-mono">{d.ts.slice(0, 16).replace('T', ' ')}Z</span>,
+    render: (d) => <span className="rh-mono">{fullTime(d.ts)}</span>,
     width: '170px',
   },
   {

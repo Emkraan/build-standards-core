@@ -1954,6 +1954,13 @@ with one build time variable, `VITE_NAV` (read by `app/src/lib/navLayout.ts`), a
 | `order` | core order | route paths, first to last. A route not named follows in core order. |
 | `groups` | Today (`/action`), Deliver (`/work`, `/reviews`, `/platform`), Improve (`/debt`), People (`/people`, `/team`), Knowledge (`/knowledge`, `/plans`, `/links`) | `[{"label": "Operate", "items": ["/action"]}]`, used only by `grouped`. A page no group names (a consumer extension page) still shows, in a last group called More, and is never dropped. |
 
+**The tool names are parameters too.** Three build time variables beside `VITE_NAV`, each a short plain text name, name the consumer's tools in
+every visible text, label and tooltip: `VITE_TRACKER_NAME` (default Tracker), `VITE_CHANGES_NAME` (default Change desk) and
+`VITE_DOCS_NAME` (the documentation home, default Docs). Unset or blank means the default. A page takes the name from
+`app/src/lib/config.ts` and never spells one itself (`app/tests/toolNames.test.mjs` fails on a new one). The hint for a lapsed
+token shows only when `VITE_TRACKER_CONNECTOR` names the Hermes connector to test. `VITE_TRACKER_URL` and `VITE_DOCS_URL` are the addresses a ticket key and a page
+id are added to. Unset, or not a real address, draws the key or title as plain text, never a dead link.
+
 A value that does not parse, or names no known route, falls back to the default for that key, so a typo never empties the rail. A
 group with no visible item (its slot is off) is not drawn. Pages a consumer adds through the extension manifest (12.69) follow the
 core items of the flat rail. The slot rules are unchanged: with the people slot off the 1:1s and Team items leave the rail, with the
@@ -1990,6 +1997,12 @@ A consumer on another tracker, or with no tracker, supplies Work tracking, 1:1s 
 (`server/modules/data_slots.py`). It turns the slot on for the pages without a driver command and without a provider file. Read only:
 no write route is registered, so approvals, ticket moves and 1:1 edits are absent (a button that needs one is not drawn or answers 404).
 
+Each of the four tracker answers carries `read_only: true`, set by the server and never read from the file. The pages follow it and guess
+nothing: they say the list is read only and draw no Update, Back to backlog, Add an item, Move To Current Sprint, Close, Keep or Tackle control.
+Tackle has a route in this form but reads the item through the tracker driver, which this form does not have. The filters, refresh and the
+log only change decisions of the Changes tab stay, except on a row whose key the decision route refuses (`can_decide: false`, set by the
+server). A key or parent without an address is plain text.
+
 | Switch | Pages it turns on | Files (under `<state>/slots/`) |
 |---|---|---|
 | `OPSCENTER_TRACKER_FILES=1` | Work tracking: Sprint, Needs me, Backlog, Changes | `tracker/sprint.json`, `tracker/backlog.json`, `tracker/approvals.json`, `tracker/needs-me.json` |
@@ -2002,7 +2015,7 @@ Each file is one JSON object in the shape its page already reads (the `SprintDat
 
 | File | Keys | Notes |
 |---|---|---|
-| `tracker/sprint.json` | `sprint` (`{id, name, start, end, active}` or null), `me`, `items[]` (`{key, summary, status, status_category, mine, priority, points, url, ...}`) | No sprint means the Sprint tab says so. |
+| `tracker/sprint.json` | `sprint` (`{id, name, start, end, active, board_url?}` or null), `me`, `items[]` (`{key, summary, status, status_category, mine, priority, points, url, ...}`) | No sprint means the Sprint tab says so. The board link shows only when `board_url` is a full http or https address. |
 | `tracker/backlog.json` | `active_sprint`, `items[]` | `count` defaults to the length of `items`. |
 | `tracker/approvals.json` | `pending[]`, `inflight[]` | The Changes tab rows. |
 | `tracker/needs-me.json` | `items[]` (`{key, summary, status, url, question, since, days, phase, decision}`) | `phase` is `needs_me` or `closing`; `count` defaults to the number of `needs_me` rows. |

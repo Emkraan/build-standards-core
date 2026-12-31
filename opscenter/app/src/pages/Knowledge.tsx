@@ -1,7 +1,9 @@
+import { clockTime, fullTime, stamp } from '../lib/time'
 import type { StatusTone, TableColumn } from '@kit'
 import { Badge, Button, Card, CardHead, EmptyState, Field, Pill, Skeleton, StatusDot, Table, Textarea } from '@kit'
 import { useEffect, useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
+import { DOCS_NAME, docPageUrl } from '../lib/config'
 import DocCoverage from '../components/DocCoverage'
 import DocPipeline from '../components/DocPipeline'
 import DocsDrift from '../components/DocsDrift'
@@ -78,7 +80,7 @@ const APPLIED_COLUMNS: TableColumn<AppliedRecord & { i: number }>[] = [
     header: 'When',
     width: '170px',
     value: (a) => a.when || null,
-    render: (a) => <span className="kc-faint">{a.when ? `${a.when.slice(0, 16).replace('T', ' ')}Z` : '-'}</span>,
+    render: (a) => <span className="kc-faint">{a.when ? fullTime(a.when) : '-'}</span>,
   },
 ]
 
@@ -190,7 +192,7 @@ export default function Knowledge() {
 
   const modeNote =
     cur?.mode === 'staged'
-      ? 'staged \u00b7 Confluence is read-only; nothing publishes until I approve'
+      ? `staged \u00b7 ${DOCS_NAME} is read-only; nothing publishes until I approve`
       : 'AUTONOMOUS \u00b7 approved-scope changes apply automatically; these are for review'
 
   const flashBox = flash && (
@@ -213,9 +215,8 @@ export default function Knowledge() {
             ? 'rejected'
             : ''
     const isApplied = !!rec
-    const url = p.target_id ? `https://atlassian_host/wiki/spaces/it/pages/${p.target_id}` : null
-    const publishedUrl =
-      rec && rec.result === 'published' && rec.page_id ? `https://atlassian_host/wiki/spaces/it/pages/${rec.page_id}` : null
+    const url = docPageUrl(p.target_id)
+    const publishedUrl = rec && rec.result === 'published' ? docPageUrl(rec.page_id) : null
     const statusTone: StatusTone = stuck ? 'warning' : status === 'published' ? 'success' : status === 'rejected' ? 'neutral' : 'accent'
     return (
       <Card key={p.fp} as="article" tone={stuck ? 'amber' : undefined} className={isDecided ? 'kc-prop is-decided' : 'kc-prop'}>
@@ -252,7 +253,7 @@ export default function Knowledge() {
         <DiffView diff={p.diff} />
         {stuck && (
           <div className="kc-flash tone hue-amber">
-            <b>Stuck:</b> I {localAct} this at {sent[p.fp].at.slice(11, 16)}Z and the applier has no record of it after{' '}
+            <b>Stuck:</b> I {localAct} this at {clockTime(sent[p.fp].at)} and the applier has no record of it after{' '}
             {Math.round(STUCK_MS / 60000)} minutes. Nothing was published. Decide again to re-queue it.
           </div>
         )}
@@ -266,13 +267,13 @@ export default function Knowledge() {
             ) : p.feedback.pending ? (
               <>
                 <b>
-                  {p.feedback.status === 'rewriting' ? 'Rewriting now' : 'Sent back, rewrite starting'} ({p.feedback.at.slice(11, 16)}Z):
+                  {p.feedback.status === 'rewriting' ? 'Rewriting now' : 'Sent back, rewrite starting'} ({clockTime(p.feedback.at)}):
                 </b>{' '}
                 {p.feedback.reason}
               </>
             ) : (
               <>
-                <b>Rewritten{p.restaged_utc ? ` ${p.restaged_utc.slice(0, 16).replace('T', ' ')}Z` : ''} after your note:</b>{' '}
+                <b>Rewritten{p.restaged_utc ? ` ${stamp(p.restaged_utc)}` : ''} after your note:</b>{' '}
                 {p.feedback.reason}
                 {p.feedback.response ? ` \u00b7 What changed: ${p.feedback.response}` : ''}
               </>
@@ -369,8 +370,8 @@ export default function Knowledge() {
   const proposalsTab = (
     <div className="page">
       <Lede>
-        Staged Confluence changes waiting on my approval &middot; {modeNote}
-        {cur?.generated_utc ? ` \u00b7 generated ${cur.generated_utc.slice(0, 16).replace('T', ' ')}Z` : ''}
+        Staged {DOCS_NAME} changes waiting on my approval &middot; {modeNote}
+        {cur?.generated_utc ? ` \u00b7 generated ${stamp(cur.generated_utc)}` : ''}
       </Lede>
       {flashBox}
       <PublishModeCard />
@@ -385,7 +386,7 @@ export default function Knowledge() {
           <EmptyState
             pose="celebrate"
             title="Nothing waiting on me."
-            body="The nightly knowledge job and Tackle sessions stage Confluence changes here for my approval. Confluence stays read-only until I approve."
+            body={`The nightly knowledge job and Tackle sessions stage ${DOCS_NAME} changes here for my approval. ${DOCS_NAME} stays read-only until I approve.`}
           />
         </Card>
       ) : (

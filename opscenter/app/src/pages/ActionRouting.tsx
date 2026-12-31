@@ -9,6 +9,7 @@
  * showing up here.
  */
 
+import { clockTime } from '../lib/time'
 import type { SegmentedOption, TableColumn } from '@kit'
 import { Button, Card, CardHead, EmptyState, IconButton, IconRefresh, Pill, Segmented, Table, Toolbar, useConfirm, useToast } from '@kit'
 import { useState } from 'react'
@@ -231,7 +232,7 @@ export default function ActionRouting() {
       <Card>
         <CardHead
           title="Routing"
-          subtitle={`What decides my board. ${active} rules in force, ${Object.keys(data.sources).length} sources registered${rep.generated_utc ? `, collected ${rep.generated_utc.slice(11, 16)}Z` : ''}.`}
+          subtitle={`What decides my board. ${active} rules in force, ${Object.keys(data.sources).length} sources registered${rep.generated_utc ? `, collected ${clockTime(rep.generated_utc)}` : ''}.`}
         />
         {Boolean(data.error || rep.errors?.length || rep.unregistered?.length) && (
           <div className="ar-banner tone hue-amber" role="status">

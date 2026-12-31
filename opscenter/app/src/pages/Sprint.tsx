@@ -1,10 +1,14 @@
-// Jira hub > Sprint: the active sprint scoped to me (default) or the team
-// team. Time-vs-done pace bars, per-person progress for the team, a board by
+// Jira hub > Sprint: the active sprint scoped to me (default) or the team.
+// Time-vs-done pace bars, per-person progress for the team, a board by
 // status category, and inline status changes / back-to-backlog on MY items
 // only. Closing is deliberately not here: it runs through my closure-comment
 // process (server refuses done-category transitions too).
 // Kit build: Toolbar (scope Segmented, refresh), a sprint Card, StatTile strip, Avatar person
 // tiles with the raised .is-selected state, and board columns of issue cards.
+import { ReadOnlyNote } from '../components/ReadOnlyNote'
+import { RowLink } from '../components/RowLink'
+import { boardUrl } from '../lib/toolNames'
+import { TRACKER_NAME, ticketUrl } from '../lib/config'
 import { IconKanban } from '../components/icons'
 import { StatRow } from '../components/StatRow'
 import type { DotTone, SegmentedOption } from '@kit'
@@ -89,12 +93,14 @@ function Bar({ pct, tone, label }: { pct: number; tone: Tone | 'time'; label: st
 function IssueCard({
   it,
   showWho,
+  readOnly,
   now,
   onChanged,
   onRemoved,
 }: {
   it: SprintItem
   showWho: boolean
+  readOnly: boolean
   now: number
   onChanged: (key: string, status: string, cat: string) => void
   onRemoved: (key: string) => void
@@ -137,7 +143,7 @@ function IssueCard({
   }
   const pull = async () => {
     const ok = await ask({
-      ...confirmText(`Pull ${it.key} out of the sprint and back to my backlog? Jira logs it as a scope change.`),
+      ...confirmText(`Pull ${it.key} out of the sprint and back to my backlog? ${TRACKER_NAME} logs it as a scope change.`),
       confirmLabel: 'Pull from sprint',
     })
     if (!ok) return
@@ -164,9 +170,9 @@ function IssueCard({
     <article className={`sp-card${done ? ' done' : ''}${mineInTeam ? ' tone hue-blue' : ''}`}>
       {dialog}
       <div className="sp-card-top">
-        <a className="tkt" href={it.url} target="_blank" rel="noreferrer">
+        <RowLink className="tkt" href={it.url}>
           {it.key}
-        </a>
+        </RowLink>
         <InHermes ticket={it.key} />
         {!done && (
           <Pill tone={priorityTone(it.priority)} dot>
@@ -186,21 +192,19 @@ function IssueCard({
         )}
         <span className="sp-type">{it.issuetype}</span>
         {it.parent_key && (
-          <a
+          <RowLink
             className="sp-epic"
-            href={`https://atlassian_host/browse/${it.parent_key}`}
-            target="_blank"
-            rel="noreferrer"
+            href={ticketUrl(it.parent_key)}
             title={`${it.parent_key} ${it.parent_summary}`}
           >
             {it.parent_summary || it.parent_key}
-          </a>
+          </RowLink>
         )}
         {!done && it.carry > 0 && <Pill tone={it.carry >= 3 ? 'danger' : 'warning'}>carried {it.carry}x</Pill>}
         {stale && <Pill tone="warning">no update {Math.floor(age)}d</Pill>}
         {overdue && <Pill tone="danger">due {fmtDate(it.due)}</Pill>}
       </div>
-      {it.mine && !done && (
+      {it.mine && !done && !readOnly && (
         <div className="sp-act">
           <div className="sp-act-row">
             <Button size="sm" onClick={toggle} disabled={!!busy} aria-expanded={open}>
@@ -223,9 +227,9 @@ function IssueCard({
                 <p className="sp-note">
                   Closing needs a closure comment, so it is not a button here.{' '}
                   <a href={it.url} target="_blank" rel="noreferrer">
-                    Open in Jira
+                    Open in {TRACKER_NAME}
                   </a>{' '}
-                  or use Tackle and pick "Close the ticket in Jira" when the work is done.
+                  or use Tackle and pick "Close the ticket in {TRACKER_NAME}" when the work is done.
                 </p>
               )}
             </div>
@@ -247,6 +251,8 @@ export default function Sprint() {
   const now = useNow(60_000)
   const [view, setView] = useLocalStore<View>('jira-sprint-view-v1', { scope: 'mine', hideDone: false, person: '' })
   const sp = data?.sprint ?? null
+  const readOnly = !!data?.read_only
+  const board = boardUrl(sp?.board_url)
   const all = useMemo(() => data?.items || [], [data])
   const team = view.scope === 'team'
   const scoped = team ? all : all.filter((i) => i.mine)
@@ -278,15 +284,16 @@ export default function Sprint() {
   const columns = COLS.filter((c) => !(view.hideDone && c.cat === 'done'))
   const scopes: SegmentedOption<Scope>[] = [
     { value: 'mine', label: 'Mine' },
-    { value: 'team', label: 'team team' },
+    { value: 'team', label: 'Team' },
   ]
 
   return (
     <div className="page">
       <p className="jr-lede">
-        {team ? 'Every team item in the active sprint.' : 'My items in the active sprint.'} Updates write straight to Jira. I can only
-        change my own items here.
+        {team ? 'Every team item in the active sprint.' : 'My items in the active sprint.'}
+        {data && !readOnly && ` Updates write straight to ${TRACKER_NAME}. I can only change my own items here.`}
       </p>
+      {readOnly && <ReadOnlyNote />}
 
       <Toolbar
         label="Sprint controls"
@@ -299,12 +306,12 @@ export default function Sprint() {
 
       {error && !data && (
         <Card>
-          <LoadError title="Could not load the sprint from Jira" error={error} hint={TOKEN_HINT} />
+          <LoadError title={`Could not load the sprint from ${TRACKER_NAME}`} error={error} hint={TOKEN_HINT} />
         </Card>
       )}
       {!data && !error && (
         <div className="sp-loading">
-          <Skeleton variant="card" label="Loading the sprint from Jira..." />
+          <Skeleton variant="card" label={`Loading the sprint from ${TRACKER_NAME}...`} />
           <Skeleton variant="table" count={4} columns={3} />
         </div>
       )}
@@ -332,9 +339,11 @@ export default function Sprint() {
               </>
             }
             controls={
-              <LinkButton external href={`https://atlassian_host/secure/RapidBoard.jspa?rapidView=${sp.board_id}`}>
-                Board in Jira &rarr;
-              </LinkButton>
+              board ? (
+                <LinkButton external href={board}>
+                  Board in {TRACKER_NAME} &rarr;
+                </LinkButton>
+              ) : undefined
             }
           />
           {clock && (
@@ -372,7 +381,7 @@ export default function Sprint() {
 
       {sp && team && (
         <Card>
-          <CardHead title="team team" subtitle="Click a person to filter the board" />
+          <CardHead title="Team" subtitle="Click a person to filter the board" />
           <div className="sp-people">
             <button
               type="button"
@@ -443,7 +452,7 @@ export default function Sprint() {
                   </div>
                   {items.length === 0 && <p className="sp-col-empty">Nothing here</p>}
                   {items.map((it) => (
-                    <IssueCard key={it.key} it={it} showWho={team} now={now} onChanged={onChanged} onRemoved={onRemoved} />
+                    <IssueCard key={it.key} it={it} showWho={team} readOnly={readOnly} now={now} onChanged={onChanged} onRemoved={onRemoved} />
                   ))}
                 </section>
               )

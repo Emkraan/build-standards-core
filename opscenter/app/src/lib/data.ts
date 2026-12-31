@@ -608,6 +608,8 @@ export interface ActiveSprint {
   id: number
   name: string
   board_id: number
+  /** The board's own address. The page links to the board only when the data carries it. */
+  board_url?: string
   start: string
   end: string
   goal?: string
@@ -638,6 +640,8 @@ export interface SprintData {
   sprint: ActiveSprint | null
   me: string
   items: SprintItem[]
+  /** The server has no write route behind this list (the data file form, DESIGN.md 12.74). */
+  read_only?: boolean
 }
 export type BacklogItem = JiraItem
 export interface BacklogData {
@@ -645,6 +649,7 @@ export interface BacklogData {
   active_sprint: ActiveSprint | null
   count: number
   items: BacklogItem[]
+  read_only?: boolean
 }
 export interface ChangeRow {
   key: string
@@ -658,11 +663,14 @@ export interface ChangeRow {
   created: string
   url: string
   portal_url: string
+  /** False when the server's decision route would refuse this key (the data file form says so per row). */
+  can_decide?: boolean
 }
 export interface ApprovalsData {
   generated_utc: string
   pending: ChangeRow[]
   inflight: ChangeRow[]
+  read_only?: boolean
 }
 export interface JiraTransition {
   id: string
@@ -730,6 +738,7 @@ export interface NeedsMeData {
   live_error: string
   count: number
   items: NeedsMeItem[]
+  read_only?: boolean
   /** 'off' when the server has no tracker routes (the tracker slot is off, opscenter/DESIGN.md 12.67). */
   slot?: 'off'
 }
@@ -2161,7 +2170,8 @@ export interface PlatformReviews {
   privileged_recent: PrivItem[]
   privileged_health?: { failures?: number; last_error?: string; updated?: string }
   waiting_on_others: {
-    secrets: { status: string; updated?: string; last_ok?: string; error?: string | null; items: PendingSecret[] }
+    /** An empty object when no secrets check is configured. */
+    secrets: { status?: string; updated?: string; last_ok?: string; error?: string | null; items?: PendingSecret[] }
   }
   owner_roots?: {
     items: OwnerRoot[]

@@ -25,6 +25,7 @@ import {
   Toolbar,
   useConfirm,
 } from '@kit'
+import { DOCS_NAME, TRACKER_NAME } from '../lib/config'
 import { EmptyState } from '../components/ds/EmptyState'
 import { Panel } from '../components/ds/Panel'
 import { Section } from '../components/ds/Section'
@@ -409,7 +410,7 @@ export default function YearlyReview() {
     <div className="rv yr">
       {confirmDialog}
       <p className="pp-lede">
-        One review per person per year, written from the whole year of evidence: Jira, Teams, email, meetings, my notes and the ledgers.
+        One review per person per year, written from the whole year of evidence: {TRACKER_NAME}, Teams, email, meetings, my notes and the ledgers.
         Draft it, steer any section in my own words, then mark it final for HR.
       </p>
 
@@ -608,7 +609,7 @@ export default function YearlyReview() {
                 />
               ))}
               <p className="pp-foot">
-                Export writes a .docx for Confluence and HR and archives a copy under state/team-performance/yearly-reviews/{year}/. Private
+                Export writes a .docx for {DOCS_NAME} and HR and archives a copy under state/team-performance/yearly-reviews/{year}/. Private
                 notes, my analysis and the evidence lists stay on this dashboard.
               </p>
             </Panel>

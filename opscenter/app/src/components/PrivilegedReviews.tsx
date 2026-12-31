@@ -565,7 +565,7 @@ export function PendingSecrets() {
   const { data } = usePlatformReviews()
   const [q, setQ] = useState('')
   const s = data?.waiting_on_others?.secrets
-  if (!s) return null
+  if (!s?.status) return null // no secrets check is configured: no card
   const items = s.items || []
   const sub =
     s.status === 'ok'

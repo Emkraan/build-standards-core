@@ -1,3 +1,4 @@
+import { DOCS_NAME, ticketUrl } from '../lib/config'
 import { safeHref } from '../lib/extensions'
 import type { SegmentedOption, StatusTone } from '@kit'
 import {
@@ -133,6 +134,9 @@ function Summary({ text }: { text: string }) {
   )
 }
 
+// The server's label for a doc is the default documentation home, the page shows the consumer's name for it.
+const typeLabel = (d: { type: string; type_label: string }) => (d.type === 'doc' ? DOCS_NAME : d.type_label)
+
 function Tickets({ d }: { d: PlanItem }) {
   if (!d.tickets.length) return null
   return (
@@ -143,7 +147,7 @@ function Tickets({ d }: { d: PlanItem }) {
           <a
             key={k}
             className={`pl-tix-link${st?.done ? ' is-done' : ''}`}
-            href={`https://atlassian_host/browse/${k}`}
+            href={ticketUrl(k) ?? undefined}
             target="_blank"
             rel="noreferrer noopener"
             data-tip={st ? `${k}: ${st.status}` : k}
@@ -220,7 +224,7 @@ function Reader({
     <>
       <div className="pl-r-head">
         <div className="pl-r-meta">
-          <Pill tone="neutral">{d.type_label}</Pill>
+          <Pill tone="neutral">{typeLabel(d)}</Pill>
           <StatusPill status={d.status} />
           <span className="pl-faint">Updated {fmtDay(d.updated)}</span>
           {d.owner && <span className="pl-faint">Owner {d.owner}</span>}
@@ -462,7 +466,7 @@ function ProjectCard({
             {shownDocs.map((d) => (
               <li key={d.id}>
                 <button type="button" className="pl-doc" onClick={() => onOpen(d.id)} data-tip={d.summary || d.name}>
-                  <span className="pl-doc-type">{d.type_label}</span>
+                  <span className="pl-doc-type">{typeLabel(d)}</span>
                   {d.title}
                 </button>
               </li>
@@ -544,7 +548,7 @@ function PlanRow({
           <span className="pl-row-top">
             <span className="pl-row-title">{d.title}</span>
             <StatusPill status={d.status} />
-            {d.type !== 'plan' && <Pill tone="neutral">{d.type_label}</Pill>}
+            {d.type !== 'plan' && <Pill tone="neutral">{typeLabel(d)}</Pill>}
             {d.type === 'plan' && !d.sbar && <Pill tone="warning">Not SBAR</Pill>}
             <DupePills twin={d.twin} similar={d.similar} />
           </span>

@@ -1,6 +1,8 @@
+import { stamp } from '../lib/time'
 import { Button, Pill as KitPill, useToast } from '@kit'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { CHANGES_NAME } from '../lib/config'
 import ActionTable, { type ActionItem } from '../components/ActionTable'
 import { hoursUntil } from '../components/Approvals'
 import { useCopyDialog } from '../components/CopyDialog'
@@ -65,7 +67,7 @@ function ReviewsBanner() {
       <Link className="lane-banner" to={platform ? '/reviews/platform' : '/reviews/team'}>
         <span className="lane-dot" />
         <b>
-          Reviews: {reviews} item{reviews === 1 ? '' : 's'} need{reviews === 1 ? 's' : ''} you ({parts})
+          Reviews: {reviews} item{reviews === 1 ? '' : 's'} need{reviews === 1 ? 's' : ''} you{parts ? ` (${parts})` : ''}
         </b>
         <span className="lane-go">Review &rarr;</span>
       </Link>
@@ -105,7 +107,7 @@ function ChangesBanner() {
     <Link className="lane-banner" to="/work/changes">
       <span className="lane-dot" />
       <b>
-        JSM: {n} change{n === 1 ? '' : 's'} waiting on my approval
+        {CHANGES_NAME}: {n} change{n === 1 ? '' : 's'} waiting on my approval
       </b>
       {soonest !== undefined && (
         <span className="muted">{soonest < 0 ? 'a window has already passed' : `next window in ${Math.max(1, Math.round(soonest))}h`}</span>
@@ -303,7 +305,7 @@ export default function ActionCenter() {
         <h1>Action Center</h1>
         <p>
           What needs my attention now
-          {data?.generated_utc ? ` \u00b7 synthesized ${data.generated_utc.slice(0, 16).replace('T', ' ')}Z` : ''}
+          {data?.generated_utc ? ` \u00b7 synthesized ${stamp(data.generated_utc)}` : ''}
         </p>
       </div>
 
