@@ -1,11 +1,13 @@
-import { Button, Card, CardHead, HueTile, IconRefresh, Pill, Skeleton } from '@kit'
+import { Button, Card, CardHead, HueTile, IconRefresh, Pill, Skeleton, useConfirm } from '@kit'
 import { useEffect, useState } from 'react'
-import { type HermesBusy, type HermesRestartStatus, postHermesRestart, relTime, useHermesRestart, useNow } from '../lib/data'
+import { type HermesBusy, type HermesRestartStatus, postHermesForce, postHermesRestart, relTime, useHermesRestart, useNow } from '../lib/data'
+import { cutLines } from '../lib/runtimeForce'
 
 // Always-on Hermes engine control (Infrastructure > Overview). Restart is always one click away and
 // shows live progress: queued, waiting for idle (with what is still running), then each restart
 // phase as the LaunchAgent ai.ops_center.hermes-restart reports it in running.json. The Ops Center
-// server is not part of Hermes, so this card stays up while the backend restarts.
+// server is not part of Hermes, so this card stays up while the backend restarts. Restart now, without
+// waiting, shows only when the restart script offers it (can_force) and asks first.
 const KIND: Record<HermesBusy['kind'], string> = {
   session: 'Session',
   subagent: 'Subagents',
@@ -68,6 +70,7 @@ export default function HermesEngineCard() {
   const { data, error, refresh, mutate } = useHermesRestart()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const { confirm: ask, dialog } = useConfirm()
   useNow(5_000)
   const active = !!(data?.pending || data?.running)
   // Poll every 3 s while a restart is queued or running, so each phase shows as it happens.
@@ -81,6 +84,35 @@ export default function HermesEngineCard() {
     setBusy(true)
     setErr('')
     postHermesRestart(action)
+      .then((d) => mutate(() => d))
+      .catch((e) => setErr(String(e).replace(/^Error: /, '')))
+      .finally(() => setBusy(false))
+  }
+
+  const forceRestart = async () => {
+    const [first, ...rest] = cutLines(data?.busy, (k) => KIND[k as HermesBusy['kind']] ?? k)
+    const ok = await ask({
+      title: 'Restart Hermes now, without waiting?',
+      body: (
+        <>
+          <p>{first}</p>
+          {rest.length > 0 && (
+            <ul>
+              {rest.map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+          )}
+          <p>The gateway is down for about a minute, then reconnects on its own.</p>
+        </>
+      ),
+      confirmLabel: 'Restart now',
+      danger: true,
+    })
+    if (!ok) return
+    setBusy(true)
+    setErr('')
+    postHermesForce()
       .then((d) => mutate(() => d))
       .catch((e) => setErr(String(e).replace(/^Error: /, '')))
       .finally(() => setBusy(false))
@@ -102,10 +134,11 @@ export default function HermesEngineCard() {
 
   const dash = data.dashboard
   const gw = data.gateway
+  const compacting = data.running?.kind === 'compaction'
   const pill = data.running ? (
     <Pill tone="info" className="ui-pill-live">
       <span className="spin" aria-hidden="true" />
-      restarting
+      {compacting ? 'down for maintenance' : 'restarting'}
     </Pill>
   ) : data.pending ? (
     <Pill tone="warning" dot>
@@ -134,7 +167,9 @@ export default function HermesEngineCard() {
 
   let line = `${what} A restart waits until everything is idle, so a click never cuts off running work.`
   if (data.running) {
-    line = `${data.running.label || 'Restarting'}. Started ${relTime(data.running.since)}. Chat drops for under a minute and reconnects on its own.`
+    line = compacting
+      ? `${data.running.label || 'Hermes is down for maintenance'}. Started ${relTime(data.running.since)}. It starts again by itself when the compaction ends.`
+      : `${data.running.label || 'Restarting'}. Started ${relTime(data.running.since)}. Chat drops for under a minute and reconnects on its own.`
   } else if (data.pending) {
     line = `${data.pending.reason}. Queued ${relTime(data.pending.requested_at)}. ${what} ${
       running
@@ -159,7 +194,7 @@ export default function HermesEngineCard() {
         controls={pill}
       />
       <p className="hermes-line">{line}</p>
-      <Progress d={data} />
+      {!compacting && <Progress d={data} />}
       {data.last && !active && <LastResult last={data.last} />}
       {err && <p className="infra-muted">{err}</p>}
       <div className="infra-area-foot hermes-actions">
@@ -177,7 +212,19 @@ export default function HermesEngineCard() {
             </Button>
           </>
         )}
+        {data.can_force && (
+          <Button
+            size="sm"
+            variant="danger"
+            disabled={busy || !!data.running}
+            disabledReason={data.running ? 'A restart is already running, wait for it to finish' : undefined}
+            onClick={forceRestart}
+          >
+            Restart now, without waiting
+          </Button>
+        )}
       </div>
+      {dialog}
     </Card>
   )
 }

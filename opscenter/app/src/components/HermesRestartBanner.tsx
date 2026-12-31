@@ -22,7 +22,9 @@ export default function HermesRestartBanner() {
   const { data, mutate } = useHermesRestart()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  if (!data?.alert) return null
+  // A compaction takes the runtime down with no alert set, so the banner also shows while one runs.
+  const compacting = data?.running?.kind === 'compaction'
+  if (!data?.alert && !compacting) return null
   const act = (action: 'now' | 'idle' | 'cancel') => {
     setBusy(true)
     setErr('')
@@ -30,6 +32,13 @@ export default function HermesRestartBanner() {
       .then((d) => mutate(() => d))
       .catch((e) => setErr(String(e).replace(/^Error: /, '')))
       .finally(() => setBusy(false))
+  }
+  if (compacting && data.running) {
+    return (
+      <AlertBanner tone="info" title="Hermes is down for maintenance">
+        {data.running.label || 'Compacting the session database'}. Started {relTime(data.running.since)}. It starts again by itself when the compaction ends.
+      </AlertBanner>
+    )
   }
   const running = data.busy.length
   const what = running

@@ -57,6 +57,43 @@ class Card(unittest.TestCase):
         mod.STATE["stale"] = True
         self.assertEqual(rr.get()["alert"], "stale")
 
+    def test_force_needs_a_script_that_offers_it(self):
+        os.environ["OPSCENTER_RUNTIME_RESTART_SCRIPT"] = str(SCRIPT)
+        self.assertFalse(rr.get()["can_force"])
+        with self.assertRaises(rr.NotConfigured):
+            rr.post({"action": "force", "confirm": True})
+
+    def test_force_needs_a_plain_true_confirm_and_is_refused_while_one_runs(self):
+        script = TMP / "force.py"
+        script.write_text(
+            SCRIPT.read_text() + "def force(note, who):\n    CALLS.append(('force', note, who))\n"
+        )
+        os.environ["OPSCENTER_RUNTIME_RESTART_SCRIPT"] = str(script)
+        self.assertTrue(rr.get()["can_force"])
+        mod = rr._mod["obj"]
+        for bad in ({}, {"confirm": "yes"}, {"confirm": 1}):
+            with self.assertRaises(ValueError):
+                rr.post({"action": "force", **bad})
+        mod.STATE["running"] = {"since": "x", "kind": "compaction"}
+        with self.assertRaises(rr.Busy) as e:
+            rr.post({"action": "force", "confirm": True})
+        self.assertEqual(e.exception.status, 409)
+        self.assertEqual(mod.CALLS, [])
+        mod.STATE["running"] = None
+        self.assertTrue(rr.post({"action": "force", "confirm": True})["forcing"])
+        self.assertEqual(mod.CALLS, [("force", "Restart now from the Ops Center", "ops-center")])
+
+    def test_force_is_refused_when_the_status_cannot_be_read(self):
+        script = TMP / "blind.py"
+        script.write_text(
+            "CALLS = []\ndef status():\n    raise OSError('gone')\n"
+            "def force(note, who):\n    CALLS.append(1)\n"
+        )
+        os.environ["OPSCENTER_RUNTIME_RESTART_SCRIPT"] = str(script)
+        with self.assertRaises(rr.Busy):
+            rr.post({"action": "force", "confirm": True})
+        self.assertEqual(rr._mod["obj"].CALLS, [])
+
     def test_an_unloadable_script_is_an_error_on_the_card(self):
         os.environ["OPSCENTER_RUNTIME_RESTART_SCRIPT"] = str(TMP / "missing.py")
         got = rr.get()
