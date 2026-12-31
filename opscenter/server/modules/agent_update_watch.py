@@ -118,7 +118,8 @@ def sync(dry_run=False):
     import automation_actions
 
     updating = bool(au.run_state().get("running") or au.marker_live())
-    cache, record = au.read_cache(), au.read_record()
+    # a verdict made before the last update says nothing about this install, so it neither raises nor closes
+    cache, record = au.drop_stale_check(au.read_cache()), au.read_record()
     patches = None if updating else au.read_patches()
     before = _load()
     cards, state = build(cache, record, patches, updating, before)

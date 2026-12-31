@@ -150,6 +150,32 @@ class Watch(unittest.TestCase):
         self.assertEqual((res["raised_or_updated"], res["closed"]), ([], []))
         self.assertEqual(self.open_ids(), ["agent-update-available"])
 
+    def test_an_available_check_from_before_the_update_does_not_keep_the_item_raised(self):
+        self.cache()
+        self.sync()
+        self.assertEqual(self.open_ids(), ["agent-update-available"])
+        c = self.au.read_cache()
+        c["check_at"] = self.au._iso(time.time() - 3 * 3600)
+        c["version"] = {"line": "Agent v1.1.2 (2026.12.31)", "version": "1.1.2"}
+        self.au._write_json(self.au._cache_path(), c)
+        Path(os.environ["HERMES_AFTER_UPDATE_STATUS"]).write_text(
+            json.dumps(
+                {
+                    "at": self.au._iso(time.time() - 600),
+                    "state": "ok",
+                    "trigger": "update",
+                    "detail": "",
+                    "head": "x",
+                }
+            )
+        )
+        with mock.patch.object(self.au, "_spawn_refresh") as spawn:
+            res = self.w.sync()
+        spawn.assert_called_once_with(True)
+        self.assertEqual(res["raised_or_updated"], [], "the old answer is not raised again")
+        self.cache("current")
+        self.assertEqual(self.sync()["closed"], ["agent-update-available"])
+
     def test_no_cache_raises_nothing(self):
         self.assertEqual(self.sync()["raised_or_updated"], [])
 

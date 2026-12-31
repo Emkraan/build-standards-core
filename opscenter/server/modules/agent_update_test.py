@@ -433,6 +433,190 @@ class Get(Base):
         self.assertIn("without recording a result", run["error"])
 
 
+SHA_A = "a" * 40
+SHA_B = "b" * 40
+
+
+class StaleCheck(Base):
+    """A cached update check is only good for the install it was made against."""
+
+    def checkout(self, head=SHA_A, how="detached"):
+        git = self.home / "hermes-agent" / ".git"
+        git.mkdir(parents=True, exist_ok=True)
+        if how == "detached":
+            (git / "HEAD").write_text(head + "\n")
+        elif how == "branch":
+            (git / "HEAD").write_text("ref: refs/heads/main\n")
+            (git / "refs" / "heads").mkdir(parents=True, exist_ok=True)
+            (git / "refs" / "heads" / "main").write_text(head + "\n")
+        elif how == "packed":
+            (git / "HEAD").write_text("ref: refs/heads/main\n")
+            (git / "packed-refs").write_text(f"# pack-refs\n{head} refs/heads/main\n")
+
+    def cache(self, version="1.1.2", age_s=3600, **check):
+        """A cache whose check was made age_s ago and says an update to 1.2.0 is available."""
+        check.setdefault("target", "stable v1.2.0 (0123456789ab)")
+        self.write_cache(age_s=age_s, **check)
+        cache = au._read_json(au._cache_path())
+        cache["version"] = {"line": f"Agent v{version}", "version": version}
+        cache["local_at"] = au._iso()
+        au._write_json(au._cache_path(), cache)
+
+    def record(self, trigger="update", ago_s=60):
+        Path(os.environ["HERMES_AFTER_UPDATE_STATUS"]).write_text(
+            json.dumps(
+                {
+                    "at": au._iso(time.time() - ago_s),
+                    "state": "ok",
+                    "trigger": trigger,
+                    "detail": "",
+                    "head": "x",
+                }
+            )
+        )
+
+    def get(self):
+        with mock.patch.object(au, "_spawn_refresh") as spawn:
+            card = au.get()
+        return card, spawn
+
+    def test_a_check_made_before_the_last_update_is_discarded_and_made_again(self):
+        self.cache(version="1.1.2", age_s=4 * 3600)  # still says "update available v1.1.2"
+        self.record("update", ago_s=600)
+        card, spawn = self.get()
+        self.assertIsNone(card["check"])
+        self.assertIn("before the last update", card["check_discarded"])
+        self.assertFalse(card["can_update"])
+        self.assertIn("before the last update", card["update_reason"])
+        spawn.assert_called_once_with(True)
+
+    def test_a_check_made_after_the_update_is_kept(self):
+        self.cache(version="1.1.2", age_s=60, **{"against": {"version": "1.1.2", "head": SHA_A}})
+        self.checkout(SHA_A)
+        self.record("update", ago_s=600)
+        card, spawn = self.get()
+        self.assertEqual(card["check"]["state"], "available")
+        self.assertIsNone(card["check_discarded"])
+        self.assertNotIn(
+            mock.call(True), spawn.call_args_list, "no network check for a check that still holds"
+        )
+
+    def test_a_check_made_against_another_version_is_discarded(self):
+        self.cache(version="1.1.2", age_s=60, against={"version": "0.23.6", "head": SHA_A})
+        card, spawn = self.get()
+        self.assertIsNone(card["check"])
+        self.assertIn("against 0.23.6 and 1.1.2 is installed", card["check_discarded"])
+        spawn.assert_called_once_with(True)
+
+    def test_a_check_made_against_another_head_is_discarded(self):
+        self.cache(version="0.23.6", age_s=60, against={"version": "0.23.6", "head": SHA_A})
+        self.checkout(SHA_B)
+        card, spawn = self.get()
+        self.assertIsNone(card["check"])
+        self.assertIn("checkout changed", card["check_discarded"])
+        spawn.assert_called_once_with(True)
+
+    def test_a_check_for_this_head_is_kept_and_an_unreadable_head_never_discards(self):
+        self.cache(version="0.23.6", age_s=60, against={"version": "0.23.6", "head": SHA_A})
+        self.checkout(SHA_A)
+        self.assertEqual(self.get()[0]["check"]["state"], "available")
+        os.remove(self.home / "hermes-agent" / ".git" / "HEAD")
+        self.assertEqual(self.get()[0]["check"]["state"], "available")
+
+    def test_an_old_check_that_offers_the_installed_release_is_discarded(self):
+        # a check cached before it recorded what it was made against, and an update that left no record
+        self.cache(version="1.1.2", age_s=60, target="stable v1.1.2 (d8778557d325)")
+        card, spawn = self.get()
+        self.assertIsNone(card["check"])
+        self.assertIn("is the one installed", card["check_discarded"])
+        spawn.assert_called_once_with(True)
+
+    def test_a_current_check_that_offers_the_installed_number_is_kept(self):
+        # a release re-cut under the same number: discarding it would check again on every read
+        self.cache(
+            version="1.1.2",
+            age_s=60,
+            target="stable v1.1.2 (0123456789ab)",
+            against={"version": "1.1.2", "head": SHA_A},
+        )
+        self.checkout(SHA_A)
+        card, spawn = self.get()
+        self.assertEqual(card["check"]["state"], "available")
+        self.assertNotIn(mock.call(True), spawn.call_args_list)
+
+    def test_a_longer_version_is_not_mistaken_for_the_installed_one(self):
+        self.cache(version="1.1.2", age_s=60, target="stable v1.1.2.1 (d8778557d325)")
+        self.assertEqual(self.get()[0]["check"]["state"], "available")
+
+    def test_a_check_older_than_a_run_started_here_is_discarded(self):
+        self.cache(version="1.1.2", age_s=3600)
+        au._write_json(
+            au._run_path(),
+            {"state": "finished", "ok": True, "finished_at": au._iso(time.time() - 600)},
+        )
+        card, _ = self.get()
+        self.assertIsNone(card["check"])
+
+    def test_a_drift_record_is_not_an_update(self):
+        self.cache(version="0.23.6", age_s=3600)
+        self.record("drift", ago_s=60)
+        self.assertEqual(self.get()[0]["check"]["state"], "available")
+
+    def test_a_moved_head_starts_a_local_refresh(self):
+        self.cache(version="0.23.6", age_s=60, against={"version": "0.23.6", "head": SHA_A})
+        self.checkout(SHA_A)
+        au.refresh(network=False)
+        self.assertEqual(au.read_cache()["head"], SHA_A)
+        self.checkout(SHA_B)
+        self.assertEqual(au._stale(au.read_cache(), time.time())[1], True)
+
+    def test_the_new_check_records_what_it_was_made_against_and_is_then_kept(self):
+        self.checkout(SHA_A)
+        (self.fake_dir / "version.out").write_text("Agent v1.1.2 (2026.12.31)\n")
+        (self.fake_dir / "check.out").write_text(CHECK_CURRENT)
+        au.refresh(network=True)
+        cache = au.read_cache()
+        self.assertEqual(cache["check"]["against"], {"version": "1.1.2", "head": SHA_A})
+        card, spawn = self.get()
+        self.assertEqual(card["check"]["state"], "current")
+        spawn.assert_not_called()
+
+    def test_read_head_reads_a_branch_a_packed_ref_a_gitdir_file_and_rejects_junk(self):
+        self.checkout(SHA_A, "branch")
+        self.assertEqual(au.read_head(), SHA_A)
+        (self.home / "hermes-agent" / ".git" / "refs" / "heads" / "main").unlink()
+        self.assertIsNone(au.read_head())
+        self.checkout(SHA_B, "packed")
+        self.assertEqual(au.read_head(), SHA_B)
+        git = self.home / "hermes-agent" / ".git"
+        moved = self.home / "elsewhere"
+        git.rename(moved)
+        (self.home / "hermes-agent" / ".git").write_text(f"gitdir: {moved}\n")
+        self.assertEqual(au.read_head(), SHA_B)
+        (moved / "HEAD").write_text("not a commit\n")
+        self.assertIsNone(au.read_head())
+
+    def test_the_button_refuses_a_stale_available_check(self):
+        self.cache(version="1.1.2", age_s=4 * 3600)
+        self.record("update", ago_s=600)
+        with (
+            mock.patch.object(au, "_engine_status", return_value=idle()),
+            mock.patch.object(au, "_spawn_run") as run,
+            mock.patch.object(au, "_spawn_refresh"),
+            self.assertRaises(au.UpdateRefused) as e,
+        ):
+            au.post({"action": "update", "confirm": True})
+        self.assertIn("before the last update", str(e.exception))
+        run.assert_not_called()
+
+    def test_the_checkout_setting_is_read(self):
+        self.checkout(SHA_A)
+        (self.home / "hermes-agent").rename(self.home / "source")
+        self.assertIsNone(au.read_head())
+        os.environ["HERMES_UPDATE_CHECKOUT"] = str(self.home / "source")
+        self.assertEqual(au.read_head(), SHA_A)
+
+
 class Update(Base):
     def post(self, payload, eng=None, cache="available"):
         if cache:
