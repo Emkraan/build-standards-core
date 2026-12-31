@@ -1,3 +1,4 @@
+import { clockTime } from '../lib/time'
 import type { StatusTone, TableColumn } from '@kit'
 import { Button, Card, CardHead, EmptyState, Pill, Skeleton, Switch, Table, Toolbar, useConfirm } from '@kit'
 import { useState } from 'react'
@@ -188,7 +189,7 @@ export default function Approvals() {
       <CardHead
         title="Changes pending my approval"
         subtitle={
-          data ? `${pending.length} waiting on me \u00b7 checked ${data.generated_utc.slice(11, 16)}Z` : loading ? `Checking ${CHANGES_NAME}` : ''
+          data ? `${pending.length} waiting on me \u00b7 checked ${clockTime(data.generated_utc)}` : loading ? `Checking ${CHANGES_NAME}` : ''
         }
       />
       <Toolbar

@@ -1,3 +1,4 @@
+import { clockTime } from '../lib/time'
 import { Button, Card, CardHead, EmptyState, Pill, useConfirm, useToast } from '@kit'
 import { useState } from 'react'
 import { createLiveStore, fetchApi } from '../lib/data'
@@ -46,8 +47,6 @@ async function postMode(cls: string, mode: 'staged' | 'auto'): Promise<PublishMo
   }
   return (await res.json()) as PublishModes
 }
-
-const clock = (iso: string) => (iso ? `${iso.slice(11, 16)}Z` : '')
 
 export function PublishModeCard() {
   const { data, error, mutate, reload } = usePublishModes()
@@ -140,7 +139,7 @@ export function AutoPublishDigest() {
                   <li key={i.fp + i.when}>
                     <span className="kc-strong">{i.title}</span>{' '}
                     <span className="kc-faint">
-                      {clock(i.when)} &middot; version {i.version_before ?? '?'} to {i.version_after ?? '?'}
+                      {clockTime(i.when)} &middot; version {i.version_before ?? '?'} to {i.version_after ?? '?'}
                     </span>{' '}
                     {i.revert_url && (
                       <a href={i.revert_url} target="_blank" rel="noreferrer">

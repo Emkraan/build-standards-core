@@ -1,3 +1,4 @@
+import { stamp } from '../lib/time'
 import type { SegmentedOption, StatusTone, TableColumn } from '@kit'
 import { Button, Card, CardHead, EmptyState, Field, Modal, ModalSection, Pill, Segmented, Skeleton, Table, Textarea, Toolbar } from '@kit'
 import { useState } from 'react'
@@ -232,7 +233,7 @@ export default function DocCoverage({ bare = false }: { bare?: boolean }) {
     )
   const sub =
     `Registry of everything we run, checked daily at 05:00 against our documentation standard` +
-    (d.audited_utc ? ` \u00b7 last audit ${d.audited_utc.slice(0, 16).replace('T', ' ')}Z` : '') +
+    (d.audited_utc ? ` \u00b7 last audit ${stamp(d.audited_utc)}` : '') +
     ` \u00b7 gaps: ${d.counts.high || 0} high, ${d.counts.medium || 0} medium, ${d.counts.low || 0} low` +
     ` \u00b7 ${d.open_count} need me`
 

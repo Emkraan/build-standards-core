@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-// Build stamps for the sidebar build card (the web-ui-standard doc): version from package.json, the
+// Build stamps for the sidebar build card (the web-ui-standard doc): version from VITE_APP_VERSION (else package.json), the
 // commit (GITHUB_SHA in CI, else the local HEAD) and the build time.
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: string }
 function buildSha(): string {
@@ -23,7 +23,7 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   define: {
-    __APP_VERSION__: JSON.stringify(pkg.version || '0.0.0'),
+    __APP_VERSION__: JSON.stringify((process.env.VITE_APP_VERSION || pkg.version || '0.0.0').trim()),
     __BUILD_SHA__: JSON.stringify(buildSha()),
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
   },

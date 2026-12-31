@@ -1,3 +1,4 @@
+import { clockTime, fullTime, stamp } from '../lib/time'
 import type { StatusTone, TableColumn } from '@kit'
 import { Badge, Button, Card, CardHead, EmptyState, Field, Pill, Skeleton, StatusDot, Table, Textarea } from '@kit'
 import { useEffect, useState } from 'react'
@@ -79,7 +80,7 @@ const APPLIED_COLUMNS: TableColumn<AppliedRecord & { i: number }>[] = [
     header: 'When',
     width: '170px',
     value: (a) => a.when || null,
-    render: (a) => <span className="kc-faint">{a.when ? `${a.when.slice(0, 16).replace('T', ' ')}Z` : '-'}</span>,
+    render: (a) => <span className="kc-faint">{a.when ? fullTime(a.when) : '-'}</span>,
   },
 ]
 
@@ -252,7 +253,7 @@ export default function Knowledge() {
         <DiffView diff={p.diff} />
         {stuck && (
           <div className="kc-flash tone hue-amber">
-            <b>Stuck:</b> I {localAct} this at {sent[p.fp].at.slice(11, 16)}Z and the applier has no record of it after{' '}
+            <b>Stuck:</b> I {localAct} this at {clockTime(sent[p.fp].at)} and the applier has no record of it after{' '}
             {Math.round(STUCK_MS / 60000)} minutes. Nothing was published. Decide again to re-queue it.
           </div>
         )}
@@ -266,13 +267,13 @@ export default function Knowledge() {
             ) : p.feedback.pending ? (
               <>
                 <b>
-                  {p.feedback.status === 'rewriting' ? 'Rewriting now' : 'Sent back, rewrite starting'} ({p.feedback.at.slice(11, 16)}Z):
+                  {p.feedback.status === 'rewriting' ? 'Rewriting now' : 'Sent back, rewrite starting'} ({clockTime(p.feedback.at)}):
                 </b>{' '}
                 {p.feedback.reason}
               </>
             ) : (
               <>
-                <b>Rewritten{p.restaged_utc ? ` ${p.restaged_utc.slice(0, 16).replace('T', ' ')}Z` : ''} after your note:</b>{' '}
+                <b>Rewritten{p.restaged_utc ? ` ${stamp(p.restaged_utc)}` : ''} after your note:</b>{' '}
                 {p.feedback.reason}
                 {p.feedback.response ? ` \u00b7 What changed: ${p.feedback.response}` : ''}
               </>
@@ -370,7 +371,7 @@ export default function Knowledge() {
     <div className="page">
       <Lede>
         Staged {DOCS_NAME} changes waiting on my approval &middot; {modeNote}
-        {cur?.generated_utc ? ` \u00b7 generated ${cur.generated_utc.slice(0, 16).replace('T', ' ')}Z` : ''}
+        {cur?.generated_utc ? ` \u00b7 generated ${stamp(cur.generated_utc)}` : ''}
       </Lede>
       {flashBox}
       <PublishModeCard />

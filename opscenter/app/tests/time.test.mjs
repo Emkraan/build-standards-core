@@ -1,7 +1,7 @@
 // The time rule (Ops Center Layout rule 21): a clock time carries the zone abbreviation, never UTC and never a trailing Z, a bare
 // calendar date keeps its own day, and a relative time is spelled out. Run: node --test tests/time.test.mjs
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -80,4 +80,12 @@ test('spans read in plain words and an age is in whole minutes', () => {
   assert.equal(t.spanWords(7200), 'about 2 hours')
   assert.equal(t.ageMinutes('2026-11-16T11:30:00Z', Date.parse('2026-11-16T12:00:00Z')), 30)
   assert.equal(t.ageMinutes(null), null)
+})
+
+test('no page cuts a clock time out of an ISO stamp and writes Z after it', () => {
+  const src = join(import.meta.dirname, '..', 'src')
+  const files = readdirSync(src, { recursive: true }).map(String).filter((f) => f.endsWith('.tsx'))
+  assert.ok(files.length > 50, 'the scan reads the whole app')
+  const hits = files.filter((f) => /slice\((0|11), 16\)[^\n]{0,24}\}Z/.test(readFileSync(join(src, f), 'utf8')))
+  assert.deepEqual(hits, [], 'use clockTime, stamp or fullTime from lib/time.ts')
 })
