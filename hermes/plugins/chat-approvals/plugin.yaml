@@ -1,0 +1,8 @@
+name: chat-approvals
+label: Waiting on me
+kind: standalone
+version: 1.0.0
+author: build-standards-core
+description: Lists everything a Hermes process is waiting on a person for (command approvals, clarify questions, and the password, secret and vault prompts that are only linked) into one small file per process, and applies an answer that the local ops center writes. A command offers only approve once and deny. An answer names one request, expires, and is applied once. Refuses agent tool calls that touch its own answer folder or route. Optional, nothing runs until a consumer enables it.
+provides_hooks:
+  - pre_tool_call

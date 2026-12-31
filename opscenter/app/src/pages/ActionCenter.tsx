@@ -28,6 +28,8 @@ import {
 const CounterRow = lazy(() => import('../components/CounterRow'))
 const WaitingOnMe = lazy(() => import('../components/WaitingOnMe'))
 const ActiveBuilds = lazy(() => import('../components/ActiveBuilds'))
+// Hidden unless the consumer turned chat approvals on (the server answers 404 and the panel draws nothing).
+const ChatApprovals = lazy(() => import('../components/ChatApprovals'))
 
 interface ActionCenterData {
   headline?: string
@@ -315,6 +317,7 @@ export default function ActionCenter() {
 
       <Suspense fallback={null}>
         <CounterRow />
+        <ChatApprovals />
         <WaitingOnMe />
         <ActiveBuilds />
       </Suspense>

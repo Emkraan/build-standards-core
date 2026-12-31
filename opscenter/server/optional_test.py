@@ -127,7 +127,7 @@ class Off(Base):
     def test_nothing_is_imported_either(self):
         code = (
             f"import sys; sys.path.insert(0, {str(HERE)!r}); import routes; routes.build(); "
-            "print([m for m in ('log_intake', 'reports', 'active_builds', 'disk_cleanup', 'worktree_cleanup', 'now_feed', 'post_merge_checks', 'session_store') if m in sys.modules])"
+            "print([m for m in ('log_intake', 'reports', 'active_builds', 'disk_cleanup', 'worktree_cleanup', 'now_feed', 'post_merge_checks', 'session_store', 'chat_approvals', 'chat_approval_cards') if m in sys.modules])"
         )
         env = {k: v for k, v in os.environ.items() if not k.startswith("OPSCENTER_")}
         out = subprocess.run(
