@@ -18,6 +18,7 @@ MAX_BODY = int(os.environ.get("OPSCENTER_MAX_BODY") or 1_048_576)
 NO_STORE_PREFIXES = (
     "/api/one-on-ones",
     "/api/action-center/replied",
+    "/api/chat-approvals",
     "/api/yearly-reviews",
     "/api/team",
     "/api/member",

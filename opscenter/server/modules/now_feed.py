@@ -9,7 +9,8 @@ Date:    2026-12-16
 Notes:   Opt in: with no provider (`OPSCENTER_NOW_PROVIDER` unset) there is no route, nothing is imported and the tab draws what it drew before.
          The core ships two lanes of its own, for data it already reads: `alerts` (a failing scheduled job is stuck, a report that asks
          for an acknowledgement needs me) and `platform` (each line of the problem list that needs me is stuck). `OPSCENTER_NOW_LANES`
-         is a comma list of the core lanes to keep, `none` keeps none, unset keeps both. A lane whose source cannot be read contributes no
+         is a comma list of the core lanes to keep, `none` keeps none, unset keeps both. A third lane, `approvals` (a command or a question a chat
+         waits on me for is needs me, a list that cannot be read in full is one stuck row), exists only while OPSCENTER_CHAT_APPROVALS is on. A lane whose source cannot be read contributes no
          rows and is named in `errors`, never shown as quiet, because "nothing is moving" and "I could not tell" are different answers.
 
 Provider (`path/to/file.py:ClassName`), every method optional:
@@ -53,6 +54,7 @@ CACHE_SECONDS = 10
 FINISHED_HOURS = 24
 LANE_KEY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 CORE_LANES = (("alerts", "Scheduled jobs"), ("platform", "Platform health"))
+APPROVALS_LANE = ("approvals", "Approvals and questions")
 CACHE_KEY = "now:feed"
 
 
@@ -214,13 +216,67 @@ def _core_platform():
 _CORE_READERS = {"alerts": _core_alerts, "platform": _core_platform}
 
 
+def _approvals_on():
+    return os.environ.get("OPSCENTER_CHAT_APPROVALS", "").strip().lower() not in (
+        "",
+        "0",
+        "false",
+        "off",
+        "no",
+    )
+
+
+def approval_items(feed):
+    """One needs_you row per command approval or question waiting on me, from the chat approvals list. A list that could not be read in
+    full is one stuck row too, so a quiet lane is never mistaken for an empty one."""
+    import chat_approvals as ca
+
+    out = [
+        {
+            "id": r["id"],
+            "state": "needs_you",
+            "title": r["title"],
+            "what": r["what"],
+            "next": r["next"],
+            "since": r["since"],
+            "links": r["links"],
+            "app": "/",
+        }
+        for r in ca.now_items(feed)
+    ]
+    why = ca.unreadable_reasons(feed)
+    if why:
+        out.append(
+            {
+                "id": "approvals:unreadable",
+                "state": "stuck",
+                "title": "The approvals list cannot be read in full",
+                "what": ". ".join(why),
+                "next": "Open the Action Center. Answer in the chat until it reads again.",
+                "app": "/",
+            }
+        )
+    return out
+
+
+def _core_approvals():
+    import chat_approvals as ca
+
+    return approval_items(ca.get(op.load(ca.PROVIDER_ENV)))
+
+
+_CORE_READERS["approvals"] = _core_approvals
+
+
 def core_lanes():
-    """The core lanes this consumer keeps: all of them unless OPSCENTER_NOW_LANES names some, or says `none`."""
+    """The core lanes this consumer keeps: all of them unless OPSCENTER_NOW_LANES names some, or says `none`. The approvals lane is
+    added only when chat approvals are on, so a consumer that did not turn them on reads exactly the lanes it read before."""
     raw = os.environ.get("OPSCENTER_NOW_LANES", "").strip().lower()
-    if not raw:
-        return list(CORE_LANES)
     wanted = {x.strip() for x in raw.split(",") if x.strip()}
-    return [(k, label) for k, label in CORE_LANES if k in wanted]
+    lanes = [(k, label) for k, label in CORE_LANES if not raw or k in wanted]
+    if _approvals_on() and (not raw or "approvals" in wanted):
+        lanes.insert(0, APPROVALS_LANE)
+    return lanes
 
 
 # ---- assembly ------------------------------------------------------------------------------------------
