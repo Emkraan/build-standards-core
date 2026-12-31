@@ -2,7 +2,7 @@ import { clockTime } from '../lib/time'
 import type { StatusTone, TableColumn } from '@kit'
 import { Button, Card, CardHead, EmptyState, Pill, Skeleton, Switch, Table, Toolbar, useConfirm } from '@kit'
 import { useState } from 'react'
-import { CHANGES_NAME, DEFAULT_CONNECTOR, DEFAULT_TRACKER } from '../lib/config'
+import { CHANGES_NAME, TRACKER_CONNECTOR } from '../lib/config'
 import type { ChangeRow } from '../lib/data'
 import { postApprovalDecide, postApprovalSwitch, useApprovalQueue, useApprovals } from '../lib/data'
 import { LinkButton, LoadError } from './StateBlocks'
@@ -217,9 +217,9 @@ export default function Approvals() {
           title={`Could not load changes from ${CHANGES_NAME}`}
           error={error}
           hint={
-            DEFAULT_TRACKER ? (
+            TRACKER_CONNECTOR ? (
               <>
-                If the {DEFAULT_CONNECTOR} token lapsed, run <code>hermes mcp test atlassian</code> and refresh.
+                If the connector token lapsed, run <code>hermes mcp test {TRACKER_CONNECTOR}</code> and refresh.
               </>
             ) : undefined
           }

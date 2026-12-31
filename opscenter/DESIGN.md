@@ -1953,10 +1953,10 @@ with one build time variable, `VITE_NAV` (read by `app/src/lib/navLayout.ts`), a
 | `groups` | Today (`/action`), Deliver (`/work`, `/reviews`, `/platform`), Improve (`/debt`), People (`/people`, `/team`), Knowledge (`/knowledge`, `/plans`, `/links`) | `[{"label": "Operate", "items": ["/action"]}]`, used only by `grouped`. A page no group names (a consumer extension page) still shows, in a last group called More, and is never dropped. |
 
 **The tool names are parameters too.** Three build time variables beside `VITE_NAV`, each a short plain text name, name the consumer's tools in
-every visible text, label and tooltip: `VITE_TRACKER_NAME` (default Jira), `VITE_CHANGES_NAME` (the change desk, default JSM) and
-`VITE_DOCS_NAME` (the documentation home, default Confluence). Unset or blank means the default. A page takes the name from
-`app/src/lib/config.ts` and never spells one itself (`app/tests/toolNames.test.mjs` fails on a new one). The token hint that names the default
-tracker's connector shows only under the default tracker name. `VITE_TRACKER_URL` and `VITE_DOCS_URL` are the addresses a ticket key and a page
+every visible text, label and tooltip: `VITE_TRACKER_NAME` (default Tracker), `VITE_CHANGES_NAME` (default Change desk) and
+`VITE_DOCS_NAME` (the documentation home, default Docs). Unset or blank means the default. A page takes the name from
+`app/src/lib/config.ts` and never spells one itself (`app/tests/toolNames.test.mjs` fails on a new one). The hint for a lapsed
+token shows only when `VITE_TRACKER_CONNECTOR` names the Hermes connector to test. `VITE_TRACKER_URL` and `VITE_DOCS_URL` are the addresses a ticket key and a page
 id are added to. Unset, or not a real address, draws the key or title as plain text, never a dead link.
 
 A value that does not parse, or names no known route, falls back to the default for that key, so a typo never empties the rail. A

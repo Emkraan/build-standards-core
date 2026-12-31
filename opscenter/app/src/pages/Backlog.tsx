@@ -8,7 +8,7 @@ import { Badge, Button, Field, Input, Modal, Pill, Segmented, Select, Skeleton, 
 import { useMemo, useState } from 'react'
 import { ReadOnlyNote } from '../components/ReadOnlyNote'
 import { RowLink } from '../components/RowLink'
-import { DEFAULT_CONNECTOR, DEFAULT_TRACKER, TRACKER_NAME, ticketUrl } from '../lib/config'
+import { TRACKER_CONNECTOR, TRACKER_NAME, ticketUrl } from '../lib/config'
 import { EmptyState } from '../components/ds/EmptyState'
 import { Panel } from '../components/ds/Panel'
 import { Section } from '../components/ds/Section'
@@ -45,9 +45,9 @@ export function fmtDate(iso: string): string {
   }
 }
 
-export const TOKEN_HINT = DEFAULT_TRACKER ? (
+export const TOKEN_HINT = TRACKER_CONNECTOR ? (
   <>
-    If the {DEFAULT_CONNECTOR} token has lapsed, refresh it with <code>hermes mcp test atlassian</code> and retry.
+    If the connector token has lapsed, refresh it with <code>hermes mcp test {TRACKER_CONNECTOR}</code> and retry.
   </>
 ) : undefined
 

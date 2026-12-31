@@ -5,12 +5,11 @@ import { dirname, join, relative } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parseAst } from 'vite'
-import { boardUrl, itemUrl, toolName } from '../src/lib/toolNames.ts'
+import * as names from '../src/lib/toolNames.ts'
+import { boardUrl, connectorName, itemUrl, toolName } from '../src/lib/toolNames.ts'
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'src')
 const TOOL = /\b(Jira|Confluence|Atlassian|JSM)\b/
-// The one file that may spell the default names.
-const HOME = 'lib/toolNames.ts'
 
 /** Every string, template part and JSX text in the source that names a tool. Comments and import paths are not text a person sees. */
 function toolText(code, lang = 'tsx') {
@@ -31,7 +30,6 @@ test('no page or component names a tool in its own text', () => {
   const files = readdirSync(SRC, { recursive: true }).map(String).filter((f) => /\.tsx?$/.test(f) && !f.endsWith('.d.ts'))
   assert.ok(files.length > 100, 'the scan reads the whole app')
   const hits = files
-    .filter((f) => f !== HOME)
     .flatMap((f) => toolText(readFileSync(join(SRC, f), 'utf8'), f.endsWith('x') ? 'tsx' : 'ts').map((t) => `${relative('.', f)}: ${t}`))
   assert.deepEqual(hits, [], 'use TRACKER_NAME, CHANGES_NAME or DOCS_NAME from lib/config.ts')
 })
@@ -44,8 +42,8 @@ test('the guard sees every kind of visible text and skips comments, imports and 
 })
 
 test('a name is trimmed to one line, and an unset or blank one is the default', () => {
-  assert.equal(toolName('  Work \n items ', 'Jira'), 'Work items')
-  for (const raw of [undefined, null, '', '  ', 3]) assert.equal(toolName(raw, 'Jira'), 'Jira')
+  assert.equal(toolName('  Work \n items ', 'Tracker'), 'Work items')
+  for (const raw of [undefined, null, '', '  ', 3]) assert.equal(toolName(raw, 'Tracker'), 'Tracker')
 })
 
 test('config.ts reads the three names at build time', () => {
@@ -70,4 +68,13 @@ test('no source file links to a placeholder host', () => {
   const files = readdirSync(SRC, { recursive: true }).map(String).filter((f) => /\.tsx?$/.test(f))
   const hits = files.filter((f) => /https?:\/\/[a-z0-9]*_[a-z0-9_]*\//i.test(readFileSync(join(SRC, f), 'utf8')))
   assert.deepEqual(hits, [], 'use ticketUrl or docPageUrl from lib/config.ts')
+})
+
+test('the default names are neutral: they say what the tool is for, not whose it is', () => {
+  assert.deepEqual([names.DEFAULT_TRACKER_NAME, names.DEFAULT_CHANGES_NAME, names.DEFAULT_DOCS_NAME], ['Tracker', 'Change desk', 'Docs'])
+})
+
+test('the token hint shows only for a plain connector name', () => {
+  assert.equal(connectorName(' my-tracker '), 'my-tracker')
+  for (const raw of [undefined, null, '', '  ', 'a b', '--help', 'x; y']) assert.equal(connectorName(raw), null, String(raw))
 })

@@ -1,15 +1,19 @@
 // The names of the tools a consumer works in (DESIGN.md 12.72). Free of React and import.meta, so a node test can load it.
 // Every user visible text takes its tool name from lib/config.ts, never from a literal (tests/toolNames.test.mjs guards that).
-export const DEFAULT_TRACKER_NAME = 'Jira'
-export const DEFAULT_CHANGES_NAME = 'JSM'
-export const DEFAULT_DOCS_NAME = 'Confluence'
-/** The connector behind the default tracker, named only by the token hint. */
-export const DEFAULT_CONNECTOR = 'Atlassian'
+export const DEFAULT_TRACKER_NAME = 'Tracker'
+export const DEFAULT_CHANGES_NAME = 'Change desk'
+export const DEFAULT_DOCS_NAME = 'Docs'
 
 /** A build time name: the trimmed value on one line, or the default when it is unset, blank or not text. */
 export function toolName(raw: unknown, fallback: string): string {
   const name = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : ''
   return name || fallback
+}
+
+/** The Hermes connector a token hint tells the reader to test, or null when it is unset or not a plain connector name. */
+export function connectorName(raw: unknown): string | null {
+  const name = typeof raw === 'string' ? raw.trim() : ''
+  return /^[A-Za-z0-9][\w-]*$/.test(name) ? name : null
 }
 
 /** A link under a consumer's own base address, or null when the base is unset or not a real address, or there is no id. */

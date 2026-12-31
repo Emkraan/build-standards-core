@@ -2,7 +2,7 @@
 // A value that is not set falls back to a neutral default, never to an estate name.
 import type { NavLayout } from './navLayout'
 import { parseNavLayout } from './navLayout'
-import { DEFAULT_CHANGES_NAME, DEFAULT_DOCS_NAME, DEFAULT_TRACKER_NAME, itemUrl, toolName } from './toolNames'
+import { connectorName, DEFAULT_CHANGES_NAME, DEFAULT_DOCS_NAME, DEFAULT_TRACKER_NAME, itemUrl, toolName } from './toolNames'
 
 export const PRIMARY_REPO: string = import.meta.env.VITE_PRIMARY_REPO ?? 'owner/primary'
 export const APP_SUBTITLE: string = import.meta.env.VITE_APP_SUBTITLE ?? ''
@@ -18,6 +18,5 @@ export const DOCS_NAME: string = toolName(import.meta.env.VITE_DOCS_NAME, DEFAUL
 // Where one ticket and one documentation page open: the key or page id is added to the address. Unset draws plain text, never a dead link.
 export const ticketUrl = (key: unknown): string | null => itemUrl(import.meta.env.VITE_TRACKER_URL, key)
 export const docPageUrl = (id: unknown): string | null => itemUrl(import.meta.env.VITE_DOCS_URL, id)
-/** The token hint names the default tracker's own connector, so a consumer on another tracker does not see it. */
-export const DEFAULT_TRACKER: boolean = TRACKER_NAME === DEFAULT_TRACKER_NAME
-export { DEFAULT_CONNECTOR } from './toolNames'
+/** The connector behind the tracker, for the token hint. Unset shows no hint, because the command would be a guess. */
+export const TRACKER_CONNECTOR: string | null = connectorName(import.meta.env.VITE_TRACKER_CONNECTOR)
