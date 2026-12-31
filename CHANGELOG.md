@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-31 (v2.218.0, skills: lessons from opening core pull requests)
+
+- Changed: `core-improvement-pr` says how to clear a `ci` failure caused by a release cut after the branch, to re-read the description after later fixes, what a review re-run needs, and how to find shared state that breaks a test only in CI.
+- Adoption risk: low. Guidance only.
+## 2026-12-30 (v2.217.0, core ci: the attribution check runs on the documented Python floor again)
+
+- Fixed: `cmd_attribution` in the overlay's `core-ci.py` called `zip(..., strict=True)`, which needs Python 3.10. The floor for every shipped script and for core CI is 3.9, where that call raises `TypeError: zip() takes no keyword arguments`, so the attribution check failed on every pull request of a consumer whose runner carries 3.9, and the consumer's own test of its preflight failed with it. The same length check is now written on the floor.
+- Added: a test that every shipped Python file parses on the floor, and that none calls a keyword the floor lacks. Syntax newer than the floor fails to parse, but a newer runtime API parses everywhere and raises only when the line runs, which is how this one reached consumers.
+- Adoption risk: none. The check behaves as before on a newer interpreter and now also on the floor.
 ## 2026-12-30 (v2.216.0, docs: the documentation audit reads the changelog page the registry names)
 
 - Fixed: `opscenter/engine/doc_audit.py` holds a release to the page in the registry field `changelog_page` when that page sits under the home. Before, it read the first page with changelog in its title. A home that also holds the changelogs of other things could then report a listed release as missing, or hide a release that was missing.
