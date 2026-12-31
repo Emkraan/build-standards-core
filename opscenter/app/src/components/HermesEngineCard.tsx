@@ -18,6 +18,9 @@ const KIND: Record<HermesBusy['kind'], string> = {
   unknown: 'Unknown',
 }
 
+const CARD_CLASS = 'hermes-engine'
+const CARD_TITLE = 'Hermes engine'
+
 const PHASES: { key: string; label: string; match: string[] }[] = [
   { key: 'queued', label: 'Queued', match: [] },
   { key: 'idle', label: 'Waiting for idle', match: [] },
@@ -125,9 +128,31 @@ export default function HermesEngineCard() {
   )
   if (!data) {
     return (
-      <Card className="hermes-engine">
-        <CardHead title="Hermes engine" icon={icon} />
+      <Card className={CARD_CLASS}>
+        <CardHead title={CARD_TITLE} icon={icon} />
         {error ? <p className="infra-muted">Status unavailable: {error}</p> : <Skeleton variant="card" label="Loading Hermes status" />}
+      </Card>
+    )
+  }
+
+  // A button that can only answer an error is worse than none, so an unset or unreadable script shows no buttons.
+  if (data.configured === false || data.error) {
+    return (
+      <Card className={CARD_CLASS} tone="amber">
+        <CardHead
+          title={CARD_TITLE}
+          icon={icon}
+          controls={
+            <Pill tone="warning" dot>
+              {data.error ? 'status unavailable' : 'restart not set up'}
+            </Pill>
+          }
+        />
+        <p className="infra-muted">
+          {data.error
+            ? `The restart script could not be read: ${data.error}`
+            : 'Restart is not set up on this host. It needs a restart script, see section 12.35 of the design guide.'}
+        </p>
       </Card>
     )
   }
@@ -181,9 +206,9 @@ export default function HermesEngineCard() {
   }
 
   return (
-    <Card className="hermes-engine" tone={data.alert === 'failed' ? 'red' : data.alert ? 'amber' : undefined}>
+    <Card className={CARD_CLASS} tone={data.alert === 'failed' ? 'red' : data.alert ? 'amber' : undefined}>
       <CardHead
-        title="Hermes engine"
+        title={CARD_TITLE}
         subtitle={[
           dash?.started && `backend up ${relTime(dash.started).replace(' ago', '')}`,
           gw?.started && `gateway up ${relTime(gw.started).replace(' ago', '')}`,

@@ -1657,6 +1657,20 @@ test('restart now shows only when the script offers it, asks first, and a compac
   })
 })
 
+test('a restart card with no script, or one that cannot be read, says so and offers no button', { skip, timeout: 120000 }, async () => {
+  const cases = [
+    [{ alert: null, busy: [], safe: false, configured: false }, /restart not set up.*needs a restart script/],
+    [{ alert: null, busy: [], safe: false, configured: true, error: 'cannot load it' }, /status unavailable.*cannot load it/],
+  ]
+  for (const [restart, says] of cases) {
+    await withApp({ ...fixtures(), restart }, async (s, origin) => {
+      await visit(s, origin, '/platform/host/hermes', 'light', `!!document.querySelector('.hermes-engine .infra-muted')`, 'the engine card')
+      assert.match(flat(await s.evaluate(`document.querySelector('.hermes-engine').textContent`)), says)
+      assert.equal(await s.evaluate(`document.querySelectorAll('.hermes-engine button').length`), 0, 'no button that can only fail')
+    })
+  }
+})
+
 test('a server that sends no areas shows no rollup, and an empty areas list shows none either', { skip, timeout: 90000 }, async () => {
   for (const areas of [undefined, []]) {
     const fx = fixtures()
