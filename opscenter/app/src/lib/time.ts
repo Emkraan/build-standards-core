@@ -72,6 +72,9 @@ export function fullTime(v: TimeInput): string {
   return d ? `${DAY_YEAR.format(d)}, ${CLOCK.format(d)}` : ''
 }
 
+/** A full ISO stamp from another program as local time. Anything else is the sender's own wording and is shown as it came. */
+export const stampOrText = (v: string): string => (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v) && fullTime(v)) || v
+
 /** The calendar day in the configured zone of a moment as YYYY-MM-DD (grouping by day). */
 export function dayKey(v: TimeInput): string {
   const d = toDate(v)

@@ -21,6 +21,8 @@ export interface WorktreeRow {
 export interface WorktreeState {
   checked_utc: string | null
   repo_key?: string
+  /** Every repo the server covers. An older server leaves it out. */
+  repos?: string[]
   total: number
   total_mb: number
   remove: WorktreeRow[]
@@ -54,6 +56,15 @@ export function worktreeSlot(data: Pick<WorktreeState, 'slot'> | null | undefine
   if (!data) return 'unknown'
   return data.slot === 'off' ? 'off' : 'on'
 }
+
+/** The repos to choose from: none unless there is more than one. */
+export const repoChoices = (data: Pick<WorktreeState, 'repos'> | null | undefined): string[] => {
+  const all = data?.repos ?? []
+  return all.length > 1 ? all : []
+}
+
+/** A scan or a removal answers for one repo without the list, so the list already on screen is kept. */
+export const keepRepos = (fresh: WorktreeState, shown: Pick<WorktreeState, 'repos'>): WorktreeState => ({ ...fresh, repos: fresh.repos ?? shown.repos })
 
 export type WorktreeStateKey = 'remove' | 'review' | 'idle'
 export const REMOVABLE_STATES: readonly WorktreeStateKey[] = ['remove', 'review', 'idle']

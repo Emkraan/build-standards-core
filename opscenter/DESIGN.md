@@ -3041,6 +3041,7 @@ The page for the worktree cleanup slot of 12.116. It is an item of Host and acce
 - **What it shows.** The last scan grouped as the server sorted it: merged and safe, has work, idle. The kept rows are only counted. Each row names its branch, its pull request, its size and the server's reasons. The client holds no rule about what is safe.
 - **How a removal goes.** Remove sends the dry run first and shows what would be lost, in plain words. The confirm is typed (the sorted folder names the server asks for), and the real call repeats the server's approval and the counts. A refusal keeps the dialog open with the server's words. The page says Removed only after every row of the answer says ok, which is the server's read back of git and the disk, never the exit code.
 - **Limits it keeps.** One row with work in it per request (the server says the same). A row the dry run marks not removable is shown as kept by the server and nothing is sent. Merged rows may go together with the Remove N merged button.
+- **More than one repo.** `GET /api/worktrees` lists every configured repo in `repos` and names the one it answers for in `repo_key`. With two or more the Last scan card has a Repository picker, and every scan and removal goes to the picked repo.
 - **State.** `lib/worktreesSlot.ts` holds the decisions free of React, `lib/worktreesData.ts` the store and the three writes, `components/Worktrees.tsx` the page. `tests/worktreesSlot.test.mjs` pins them.
 
 ### 12.135 Optional slots are one file each

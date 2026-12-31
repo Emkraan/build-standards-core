@@ -94,6 +94,12 @@ class Routes(Base):
             "mergedAt": when.strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
 
+    def test_a_read_names_its_repo_and_every_listed_one(self):
+        self.cfg["repos"].append({"key": "beta", "path": str(self.repo), "slug": "test/beta"})
+        first = self.call("worktrees.get")
+        self.assertEqual((first["repo_key"], first["repos"]), ("alpha", ["alpha", "beta"]))
+        self.assertEqual(self.call("worktrees.get", {"repo": "beta"})["repo_key"], "beta")
+
     def test_the_routes_are_exactly_these_four(self):
         r = reg.Registry()
         wc.register(r, self.prov)

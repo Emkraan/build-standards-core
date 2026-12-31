@@ -3,12 +3,12 @@
 // first (a live read, nothing touched), a typed confirm of the folder names, the server's approval repeated, and the server's read
 // back shown as the result. A failure keeps the dialog open with the server's words. The tab exists only when the slot answers
 // (pages/operations/sections.ts), the client applies no rule of its own about what is safe.
-import { Alert, Button, Card, CardHead, EmptyState, Pill, Skeleton, useConfirm } from '@kit'
+import { Alert, Button, Card, CardHead, EmptyState, Pill, Select, Skeleton, useConfirm } from '@kit'
 import { useState } from 'react'
 import { relTime } from '../lib/data'
-import { postWorktreePlan, postWorktreeRemove, postWorktreeScan, useWorktrees } from '../lib/worktreesData'
+import { pickWorktreeRepo, postWorktreePlan, postWorktreeRemove, postWorktreeScan, useWorktrees } from '../lib/worktreesData'
 import type { WorktreeRow, WorktreeStateKey } from '../lib/worktreesSlot'
-import { confirmText, countsFor, lostLine, needsBackup, REMOVABLE_STATES, removeVerdict, splitBatch, STATE_LABEL } from '../lib/worktreesSlot'
+import { confirmText, countsFor, keepRepos, lostLine, needsBackup, REMOVABLE_STATES, removeVerdict, repoChoices, splitBatch, STATE_LABEL } from '../lib/worktreesSlot'
 import { StatRow } from './StatRow'
 import { LoadError } from './StateBlocks'
 import './Worktrees.css'
@@ -22,13 +22,27 @@ export default function Worktrees() {
   const [msg, setMsg] = useState<{ tone: 'success' | 'danger' | 'warning'; title: string; lines: string[] } | null>(null)
   if (!data) return error ? <LoadError title="Worktrees did not load" error={error} /> : <Skeleton variant="lines" count={4} label="Loading worktrees" />
   const repo = data.repo_key
+  const repos = repoChoices(data)
+
+  const pick = async (key: string) => {
+    setBusy(true)
+    setMsg(null)
+    try {
+      const next = await pickWorktreeRepo(key)
+      mutate(() => next)
+    } catch (e) {
+      setMsg({ tone: 'danger', title: `${key} did not load`, lines: [e instanceof Error ? e.message : String(e)] })
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const scan = async () => {
     setBusy(true)
     setMsg(null)
     try {
       const fresh = await postWorktreeScan(repo)
-      mutate(() => fresh)
+      mutate((d) => keepRepos(fresh, d))
     } catch (e) {
       setMsg({ tone: 'danger', title: 'The scan failed', lines: [e instanceof Error ? e.message : String(e)] })
     } finally {
@@ -72,7 +86,7 @@ export default function Worktrees() {
         action: async () => {
           const r = await postWorktreeRemove(repo, paths, plan.approval, plan.confirm_with, work, countsFor(plan.rows))
           const verdict = removeVerdict(r.results)
-          if (r.state) mutate(() => r.state)
+          if (r.state) mutate((d) => keepRepos(r.state, d))
           if (!verdict.ok) throw new Error(verdict.lines.join(' / '))
           setMsg({ tone: 'success', title: 'Removed and read back', lines: verdict.lines })
         },
@@ -114,6 +128,15 @@ export default function Worktrees() {
           subtitle={data.checked_utc ? `Scanned ${relTime(data.checked_utc)}, ${data.total} worktrees, ${data.total_mb} MB.` : 'Not scanned yet.'}
           controls={
             <>
+              {repos.length > 0 && (
+                <Select
+                  aria-label="Repository"
+                  value={repo ?? ''}
+                  onChange={(e) => void pick(e.target.value)}
+                  disabled={busy}
+                  options={repos.map((r) => ({ value: r, label: r }))}
+                />
+              )}
               <Button variant="secondary" size="sm" onClick={() => void scan()} disabled={busy}>
                 Scan now
               </Button>
