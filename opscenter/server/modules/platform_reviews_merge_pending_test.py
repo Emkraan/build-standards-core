@@ -322,5 +322,26 @@ class ApproveRecordsPending(Base):
         self.assertEqual(cm.exception.code, 404)
 
 
+class CodeOwnerWait(unittest.TestCase):
+    ROW = {"pr": PR, "head_sha": HEAD, "merge_error": ["merge not queued: x"]}
+    WAIT = {"head": HEAD, "teams": [{"owners": ["@org/team-a"], "label": "Team A", "files": ["a"]}]}
+
+    def wait(self, row, fact):
+        with (
+            mock.patch.object(live_truth, "code_owner_wait", lambda repo, pr: fact),
+            mock.patch.object(o, "_repo", lambda: "org/repo"),
+        ):
+            return o._code_owner_wait(row)
+
+    def test_a_refused_merge_names_the_team(self):
+        self.assertEqual(self.wait(self.ROW, self.WAIT), {"teams": self.WAIT["teams"]})
+
+    def test_the_plain_retry_card_stays_when_nothing_is_missing_or_known(self):
+        self.assertIsNone(self.wait(self.ROW, None))
+        self.assertIsNone(self.wait(self.ROW, {"head": HEAD, "teams": []}))
+        self.assertIsNone(self.wait(self.ROW, dict(self.WAIT, head="b" * 40)))
+        self.assertIsNone(self.wait(dict(self.ROW, merge_error=None), self.WAIT))
+
+
 if __name__ == "__main__":
     unittest.main()

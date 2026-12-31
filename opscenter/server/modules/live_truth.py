@@ -4,6 +4,7 @@ Purpose: Live GitHub facts every Needs me lane checks before it shows a card as 
          (a card that cannot be actioned is not shown as actionable). Every fact is refreshed in the background so a page GET never waits:
            pr_heads(repo)  -> {pr number: head sha} of the repo's open PRs, or None when unknown
            queue_failure(repo, pr, since) -> what failed in the PR's newest merge queue run, {} when nothing did
+           code_owner_wait(repo, pr) -> {head, teams} naming the code owner approvals still missing
            run(run_id)     -> {status, head_sha, run_attempt, head_branch, envs} or None when unknown
          The first call for a key blocks once (cold cache), later calls serve the cached value and
          kick one refresh when it is older than TTL_S. Unknown never hides a card: the action
@@ -176,6 +177,21 @@ def queue_failure(repo, pr, since):
     """{checks, url} of the newest merge queue run that failed, {} when none did, None when unknown."""
     key = (repo, int(pr), since or "")
     return _get(("qfail", *key), _fetch_queue_failure, key)
+
+
+def _fetch_code_owner_wait(repo_pr):
+    import codeowner_wait
+
+    try:
+        return codeowner_wait.read(_gh, *repo_pr)
+    except (AttributeError, KeyError, TypeError) as e:
+        raise RuntimeError(f"unexpected code host answer: {e}") from e
+
+
+def code_owner_wait(repo, pr):
+    """{head, teams: [{owners, label, files}]} for one PR, or None when unknown. An empty teams list means every
+    changed file has the code owner approval it needs."""
+    return _get(("owners", repo, int(pr)), _fetch_code_owner_wait, (repo, int(pr)))
 
 
 def run(repo, run_id):

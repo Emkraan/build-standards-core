@@ -1715,6 +1715,9 @@ export interface DepView {
   // What a merged PR in the chain still owes, keyed by PR number ("347": "Owner apply").
   steps?: Record<string, string>
 }
+export interface CodeOwnerWait {
+  teams: { owners: string[]; label: string; files: string[] }[]
+}
 export interface PlatformNeed extends CardWatch {
   key: string
   // Server truth (10/13): needs_me = the action would go through now, in_flight = locked with a reason.
@@ -1725,6 +1728,8 @@ export interface PlatformNeed extends CardWatch {
   threads_wait?: PlatformThreadWait | null
   // the approval posted but the merge did not queue. The card stays here with the reason.
   merge_error?: string[] | null
+  // Other teams whose code owner approval the merge still needs (codeowner_wait.py). A retry cannot clear it.
+  code_owner_wait?: CodeOwnerWait | null
   // live-actions 1.9: the merge was accepted for later (merge queue or auto-merge). pending = in flight
   // with no actions until a direct read shows the end state, ejected = it left the queue and the actions are back.
   merge_pending?: { kind: 'queued' | 'auto'; state: 'pending' | 'ejected'; text: string; position?: number | null } | null
