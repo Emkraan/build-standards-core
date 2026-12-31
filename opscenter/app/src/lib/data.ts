@@ -2614,6 +2614,8 @@ export interface HermesBusy {
   where?: string
 }
 export interface HermesRestartStatus {
+  /** false: this host has no restart script, so the card offers no button. */
+  configured?: boolean
   alert: 'pending' | 'failed' | 'stale' | null
   safe: boolean
   busy: HermesBusy[]
