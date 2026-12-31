@@ -408,7 +408,10 @@ def main(argv: list[str] | None = None) -> int:
         sys.path[0] = str(agent)  # never this script's folder, its files would shadow the agent's
         # The bootstrap puts the installed packages on the path. It must see the agent's real home,
         # an empty one makes it install a whole runtime. Everything after it works in the scratch home.
-        os.environ["HERMES_HOME"] = str(agent.parent)
+        home = agent.parent
+        if not (home / "installs").is_dir():  # the checkout lives apart from its home
+            home = os.environ.get("HERMES_HOME") or home
+        os.environ["HERMES_HOME"] = str(home)
         with contextlib.suppress(ImportError):
             importlib.import_module("hermes_bootstrap")
         os.environ["HERMES_HOME"] = args.inside

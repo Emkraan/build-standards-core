@@ -1,8 +1,11 @@
 """The agent call check against a small stand-in agent, so it runs without the agent installed."""
 
+import os
 import subprocess
 import sys
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from support import ROOT, Work
 
@@ -125,6 +128,22 @@ class ApiCheck(Work):
         code = "import agent_state\ntry:\n    from agent_state import Old\nexcept ImportError:\n    Old = None\n"
         rc, out = self.check(code, "--skip", "third")
         self.assertEqual(rc, 0, out)
+
+    def test_the_bootstrap_sees_the_real_home_and_the_rest_a_scratch_home(self):
+        seen = self.dir / "seen"
+        boot = f"import os\nopen({str(seen)!r}, 'w').write(os.environ['HERMES_HOME'])\n"
+        (self.agent / "hermes_bootstrap.py").write_text(boot, encoding="utf8")
+        (self.agent / "agent_state.py").write_text(
+            "import os\nclass Store:\n    home = os.environ['HERMES_HOME']\n", encoding="utf8"
+        )
+        code = "from agent_state import Store\n"
+        real = str(self.dir / "home")
+        with mock.patch.dict(os.environ, {"HERMES_HOME": real}):
+            self.assertEqual(self.check(code)[0], 0)
+            self.assertEqual(Path(seen.read_text()).resolve(), Path(real).resolve())
+            (self.dir / "installs").mkdir()  # the folder above the checkout owns it
+            self.assertEqual(self.check(code)[0], 0)
+            self.assertEqual(Path(seen.read_text()).resolve(), self.dir.resolve())
 
     def test_nothing_to_check_is_not_a_pass(self):
         rc, out = self.check("print(1)\n")
