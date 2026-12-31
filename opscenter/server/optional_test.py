@@ -127,7 +127,7 @@ class Off(Base):
     def test_nothing_is_imported_either(self):
         code = (
             f"import sys; sys.path.insert(0, {str(HERE)!r}); import routes; routes.build(); "
-            "print([m for m in ('log_intake', 'reports', 'active_builds', 'disk_cleanup', 'worktree_cleanup', 'now_feed', 'post_merge_checks', 'session_store', 'chat_approvals', 'chat_approval_cards') if m in sys.modules])"
+            "print([m for m in ('log_intake', 'reports', 'active_builds', 'disk_cleanup', 'worktree_cleanup', 'now_feed', 'post_merge_checks', 'session_store', 'chat_approvals', 'chat_approval_cards', 'agent_update') if m in sys.modules])"
         )
         env = {k: v for k, v in os.environ.items() if not k.startswith("OPSCENTER_")}
         out = subprocess.run(
@@ -197,6 +197,34 @@ class SessionStoreSlot(Base):
             {p for _, p in probe.paths()}, {"/api/session-store", "/api/session-store/compact"}
         )
         self.assertEqual(probe.background, [])
+
+
+class AgentUpdateSlot(Base):
+    """The agent update card is on only when its flag is set, and then serves one route with a read and a write."""
+
+    def test_the_flag_turns_the_route_on_and_nothing_else(self):
+        import optional
+
+        os.environ["OPSCENTER_AGENT_UPDATE"] = "1"
+        self.addCleanup(os.environ.pop, "OPSCENTER_AGENT_UPDATE", None)
+        probe = reg.Registry()
+        self.assertEqual(optional.register(probe), ["agent_update"])
+        self.assertEqual(
+            probe.paths(), [("GET", "/api/agent-update"), ("POST", "/api/agent-update")]
+        )
+        self.assertEqual(probe.background, [])
+
+    def test_off_there_is_no_route_and_no_file(self):
+        import optional
+
+        before = sorted(self.d.rglob("*"))
+        for v in ("", "0", "off"):
+            os.environ["OPSCENTER_AGENT_UPDATE"] = v
+            probe = reg.Registry()
+            self.assertEqual(optional.register(probe), [])
+            self.assertEqual(probe.paths(), [])
+        os.environ.pop("OPSCENTER_AGENT_UPDATE")
+        self.assertEqual(sorted(self.d.rglob("*")), before)
 
 
 class LogIntake(Base):

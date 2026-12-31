@@ -578,6 +578,23 @@
   gap: var(--space-2);
 }
 
+/* ---- Agent update card: the tail of the update log (components/AgentUpdate.tsx) ---- */
+.agent-update-log {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3);
+  max-height: 14rem;
+  overflow: auto;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--surface-inset);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* ---- Live automation (components/LiveAutomation.tsx) ---- */
 .la-stack {
   display: flex;
