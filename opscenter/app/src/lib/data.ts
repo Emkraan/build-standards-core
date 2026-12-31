@@ -2610,6 +2610,8 @@ export interface HermesBusy {
   label: string
   id?: string
   source?: string
+  /** Where the work lives. Absent or gateway is work a forced restart cuts off, anything else keeps running. */
+  where?: string
 }
 export interface HermesRestartStatus {
   alert: 'pending' | 'failed' | 'stale' | null
@@ -2618,8 +2620,12 @@ export interface HermesRestartStatus {
   quiet_s?: number | null
   quiet_needed_s?: number
   pending?: { mode: 'now' | 'idle'; reason: string; by: string; requested_at: string } | null
+  /** The restart script offers force(), so the restart-now button shows. */
+  can_force?: boolean
   running?: {
     since: string
+    /** compaction: down for maintenance, not restarting. */
+    kind?: string
     reason?: string
     phase?: string
     label?: string
@@ -2634,6 +2640,7 @@ export interface HermesRestartStatus {
 export const fetchHermesRestart = (fresh = false) => jiraGet<HermesRestartStatus>('api/hermes-restart', fresh)
 export const useHermesRestart = createLiveStore(fetchHermesRestart, 30_000)
 export const postHermesRestart = (action: 'now' | 'idle' | 'cancel') => jiraPost<HermesRestartStatus>('api/hermes-restart', { action })
+export const postHermesForce = () => jiraPost<HermesRestartStatus>('api/hermes-restart', { action: 'force', confirm: true })
 
 // Debt and improvements page: every TD (engineering-state/technical-debt.md) and IMP
 // (state/improvement-backlog.md) entry, parsed live by eng_backlog.py. The markdown files stay

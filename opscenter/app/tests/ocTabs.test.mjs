@@ -1634,6 +1634,29 @@ test('the engine card the restart link points at is on Host and access, not on t
   })
 })
 
+test('restart now shows only when the script offers it, asks first, and a compaction reads as maintenance', { skip, timeout: 120000 }, async () => {
+  const btn = `[...document.querySelectorAll('.hermes-engine button')].find((b) => b.textContent.trim().startsWith('Restart now, without waiting'))`
+  const busy = [{ kind: 'cron', label: 'Nightly job' }]
+  const open = (restart, ready, what, check) => withApp({ ...fixtures(), restart }, async (s, origin) => {
+    await visit(s, origin, '/platform/host/hermes', 'light', ready, what)
+    await check(s)
+  })
+  await open({ ...RESTART_STALE, busy }, `!!document.querySelector('.hermes-engine .hermes-actions')`, 'the engine card', async (s) => {
+    assert.equal(await s.evaluate(`!!${btn}`), false, 'no force() in the script, no button')
+  })
+  await open({ ...RESTART_STALE, busy, can_force: true }, `!!${btn}`, 'the restart-now button', async (s) => {
+    await s.evaluate(`${btn}.click()`)
+    await s.waitFor(`!!document.querySelector('[role=dialog], [role=alertdialog]')`, 'the confirm')
+    assert.match(flat(await s.evaluate(`document.querySelector('[role=dialog], [role=alertdialog]').textContent`)), /cuts off 1 running item:.*Nightly job/)
+  })
+  const running = { since: new Date().toISOString(), kind: 'compaction', label: 'Compacting the session database' }
+  await open({ ...RESTART_STALE, alert: null, can_force: true, running }, `/down for maintenance/.test(document.querySelector('.hermes-engine')?.textContent || '')`, 'the maintenance state', async (s) => {
+    assert.match(flat(await s.evaluate(`document.body.textContent`)), /Hermes is down for maintenance/)
+    assert.equal(await s.evaluate(`document.querySelectorAll('.hermes-steps').length`), 0, 'no restart steps during a compaction')
+    assert.equal(await s.evaluate(`${btn}.disabled || ${btn}.getAttribute('aria-disabled') === 'true'`), true, 'no restart during a compaction')
+  })
+})
+
 test('a server that sends no areas shows no rollup, and an empty areas list shows none either', { skip, timeout: 90000 }, async () => {
   for (const areas of [undefined, []]) {
     const fx = fixtures()
