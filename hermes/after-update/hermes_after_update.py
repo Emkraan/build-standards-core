@@ -207,7 +207,8 @@ def tick() -> dict | None:
             return None
         trigger = "release"
     if code == IN_PLACE:
-        if trigger == "drift" and last.get("state") != "waiting":
+        # a record still at attention turns ok here, so a step put right by hand stops asking
+        if trigger == "drift" and last.get("state") not in ("waiting", "attention"):
             return None
         return write_status("ok", trigger, "The step is in place.", now_head)
     if trigger == "drift" and last.get("state") == "attention" and last.get("head") == now_head:
