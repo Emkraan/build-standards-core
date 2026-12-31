@@ -171,6 +171,7 @@ TYPES = (
     "revert",
 )
 CC = re.compile(r"^(" + "|".join(TYPES) + r")(\([A-Za-z0-9._/-]+\))?!?: \S")
+GIT_REVERT = re.compile(r'^Revert ".+"$')
 NOREPLY = ("*@users.noreply.github.com", "noreply@github.com")
 STACKS = ("web", "wpf", "local-ops", "powershell", "python", "iac")
 
@@ -485,6 +486,8 @@ def commit_findings(subject: str, message: str) -> list:
     config keeps: type-enum, type-case, scope-case lower-case, subject-empty,
     subject-full-stop never, header-max-length 100, body-leading-blank. Subject case and
     body line length are off."""
+    if GIT_REVERT.match(subject) and "\nThis reverts commit " in message:
+        return []  # written by git or by the Revert button; commitlint lets these through too
     out = []
     m = CC.match(subject)
     if not m:

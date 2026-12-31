@@ -109,6 +109,15 @@ class PrHygiene(Overlay):
         head = self.commit("feat(ui): " + "x" * 90, {"c": "1"})
         self.assertEqual(self.ci("commitlint", self.base, head)[0], 0)
 
+    def test_the_revert_git_writes_passes_the_commit_rule(self):
+        self.commit("feat: one", {"a": "1"})
+        git(self.repo, "revert", "--no-edit", "HEAD")
+        head = git(self.repo, "rev-parse", "HEAD")
+        self.assertEqual(self.ci("commitlint", self.base, head)[0], 0)
+        # the words alone are not enough: git also names the commit it takes back
+        head = self.commit('Revert "feat: one"', {"b": "1"})
+        self.assertEqual(self.ci("commitlint", self.base, head)[0], 1)
+
     def test_pr_issue_declaration(self):
         def run(body, title="feat: x", author="rp", branch="feat/x", repo="acme/apps"):
             return self.ci(
