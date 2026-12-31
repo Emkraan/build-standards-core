@@ -502,3 +502,24 @@ answers a command (approve once or deny, never wider) or a question from the Act
 
 Prevents: a chat that waits for hours on an approval nobody saw, and an agent that approves its own command by writing the answer itself.
 Full behaviour, limits and tests: `hermes/chat-approvals.md`.
+
+## 22. Local customisations after an update
+
+An update replaces files in the install, so a customisation kept there (a patch, a setting, a file) is
+undone, and the desktop app relaunches the agent with the stock files. Put it back with a step run by a
+scheduler, never by hand and never by the agent's own cron.
+
+- **Wait on the update marker, then act at once.** `hermes/after-update/hermes_after_update.py` waits
+  while `<agent home>/.hermes-update-in-progress` is held by a live process, then runs the operator's step
+  before the app relaunches. The app's update button and `hermes update --keep-stash` hold the same marker.
+- **The operator supplies the step.** A check command (exit 0 in place, 10 missing) and an apply command,
+  or a hook script at `<agent home>/scripts/after-update.sh`. With nothing supplied the script does nothing.
+- **Schedule it outside the agent, about every 60 seconds.** A launchd agent (`StartInterval` 60) lets one
+  run hold across the whole update. The agent's own cron is restarted by the update and is not a place to
+  hold. Template and install: `hermes/after-update/README.md`.
+- **Opt in.** `apply.after_update` is off by default. The step must be idempotent and cheap to check.
+- **Fail closed and say so once.** A check that cannot tell, an apply that fails or a hung command is
+  `attention` in `<agent home>/state/after-update.json`, reported once per install commit.
+
+Prevents: a patch that survives only until the next update, an app that relaunches on stock files for a
+minute or a day before anyone notices, and a one-off fix script nobody remembers to run.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bring a consumer's Hermes setup in line with the core decisions in hermes/tools.json.
 
-    python3 hermes/apply_setup.py [--hermes-home DIR] [--check] [--no-binaries] [--safe-restart] [--no-update-watch] [--quiet]
+    python3 hermes/apply_setup.py [--hermes-home DIR] [--check] [--no-binaries] [--safe-restart] [--after-update] [--no-update-watch] [--quiet]
 
 For every required tool it checks the consumer and, unless --check is given, installs what is
 missing with the registry's own commands:
@@ -88,12 +88,15 @@ class Setup:
         binaries: bool,
         safe_restart: bool = False,
         update_watch: bool = True,
+        after_update: bool = False,
     ):
         self.home = home
         self.apply = apply
         self.binaries = binaries
         self.safe_restart = safe_restart
         self.update_watch = update_watch
+        self.after_update = after_update
+        self.launch_agents = Path.home() / "Library" / "LaunchAgents"
         self.changed: list[str] = []
         self.missing: list[str] = []
         self.skipped: list[str] = []
@@ -427,6 +430,55 @@ class Setup:
             else f"update watch job create failed: {out[-200:]}"
         )
 
+    def launchctl(self, *args: str) -> int:
+        return subprocess.run(["launchctl", *args], capture_output=True).returncode
+
+    def ensure_after_update(self) -> None:
+        """Keep the after-update step (hermes/after-update/) installed and current: the script and the
+        launchd agent that runs it every 60 seconds. macOS only: the scheduler is launchd, which holds a
+        run for as long as an update takes. The step does nothing until the operator supplies a check
+        and apply command or a hook script, so installing it changes nothing about an agent update."""
+        if sys.platform != "darwin":
+            return
+        src = ROOT / "hermes" / "after-update"
+        name = "hermes_after_update.py"
+        want = (src / name).read_text(encoding="utf8")
+        dst = self.home / "scripts" / name
+        have = dst.read_text(encoding="utf8") if dst.exists() else None
+        if have != want:
+            if not self.apply:
+                self.missing.append(f"after-update script is {'stale' if have else 'absent'}")
+            else:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_text(want, encoding="utf8")
+                self.changed.append("after-update script installed")
+        label = "ai.hermes.after-update"
+        agent = self.launch_agents / f"{label}.plist"
+        plist = (
+            (src / f"{label}.plist")
+            .read_text(encoding="utf8")
+            .replace("__HERMES_HOME__", str(self.home))
+            .replace("__HOME__", str(Path.home()))
+        )
+        have = agent.read_text(encoding="utf8") if agent.exists() else None
+        target = f"gui/{os.getuid()}"
+        loaded = self.launchctl("print", f"{target}/{label}") == 0
+        if have == plist and loaded:
+            return
+        if not self.apply:
+            self.missing.append("after-update launchd agent is not installed or is stale")
+            return
+        (self.home / "logs").mkdir(parents=True, exist_ok=True)
+        agent.parent.mkdir(parents=True, exist_ok=True)
+        agent.write_text(plist, encoding="utf8")
+        self.launchctl("bootout", f"{target}/{label}")
+        rc = self.launchctl("bootstrap", target, str(agent))
+        (self.changed if rc == 0 else self.missing).append(
+            "after-update launchd agent installed"
+            if rc == 0
+            else "after-update launchd agent failed to load"
+        )
+
     def run_all(self) -> Setup:
         reg = json.loads(REGISTRY.read_text(encoding="utf8"))
         self.load_opt_out(
@@ -453,6 +505,8 @@ class Setup:
             self.ensure_safe_restart()
         if self.update_watch:
             self.ensure_update_watch()
+        if self.after_update:
+            self.ensure_after_update()
         return self
 
     def lines(self) -> list[str]:
@@ -487,6 +541,11 @@ def main() -> int:
         help="also keep the safe restart job and its launchd agent installed (off by default)",
     )
     ap.add_argument(
+        "--after-update",
+        action="store_true",
+        help="also keep the after-update script and its launchd agent installed (off by default)",
+    )
+    ap.add_argument(
         "--no-update-watch",
         action="store_true",
         help="do not install the update watch script and its hourly job (on by default)",
@@ -500,6 +559,7 @@ def main() -> int:
         binaries=not a.no_binaries,
         safe_restart=a.safe_restart,
         update_watch=not a.no_update_watch,
+        after_update=a.after_update,
     ).run_all()
     lines = s.lines()
     if lines:

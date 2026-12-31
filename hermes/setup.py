@@ -3,7 +3,7 @@
 
     python3 hermes/setup.py [--ui OWNER/REPO[=MODE[:PATH]]] ... [--at "15 3 * * *"]
                             [--claude | --no-claude] [--safe-restart | --no-safe-restart]
-                            [--update-watch | --no-update-watch] [--no-run] [--check]
+                            [--update-watch | --no-update-watch] [--after-update | --no-after-update] [--no-run] [--check]
 
 What it does, all idempotent (run it again to change anything):
   1. Writes the consumer file ~/.config/build-standards-core/consumer.json: where the core clone is,
@@ -13,8 +13,9 @@ What it does, all idempotent (run it again to change anything):
      "vendored:PATH" records the release on this machine only; "pin-file:PATH" keeps a one-line pin
      current by pull request (set "file" and the other hermes/pin_file.py keys in the entry) ("local:PATH" is the old name of
      ops-center and is migrated). The file is version 2; an older file is migrated with a backup.
-     apply.claude and apply.safe_restart are off unless the file or --claude / --safe-restart turns
-     them on; --no-claude and --no-safe-restart turn them off again. apply.update_watch is on unless the
+     apply.claude, apply.safe_restart and apply.after_update are off unless the file or --claude /
+     --safe-restart / --after-update turns them on; --no-claude, --no-safe-restart and --no-after-update
+     turn them off again. apply.update_watch is on unless the
      file or --no-update-watch turns it off.
   2. Writes the cron wrapper <hermes home>/scripts/core-nightly.sh, which runs hermes/nightly.py from
      the core clone, so the job's logic always comes from the core and never from a local copy.
@@ -226,7 +227,7 @@ def main() -> int:
     ap.add_argument(
         "--no-binaries", action="store_true", help="never let the job run a package manager"
     )
-    for step in ("claude", "safe-restart", "update-watch"):
+    for step in ("claude", "safe-restart", "update-watch", "after-update"):
         g = ap.add_mutually_exclusive_group()
         g.add_argument(
             f"--{step}",
@@ -292,7 +293,7 @@ def main() -> int:
     nightly.migrate(cfg)
     if a.no_binaries:
         cfg["apply"]["binaries"] = False
-    for key in ("claude", "safe_restart", "update_watch"):
+    for key in ("claude", "safe_restart", "update_watch", "after_update"):
         if getattr(a, key) is not None:
             cfg["apply"][key] = getattr(a, key)
     ui = {u["repo"]: u for u in cfg.get("ui_consumers", [])}

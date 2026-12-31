@@ -132,6 +132,7 @@ Consumers set up before `setup.py` existed call `nightly_sync.sh`, which now han
 | `hermes`, `binaries`, `ui` | on | Hermes skills and settings, binaries, UI consumers |
 | `claude` | off | the Claude Code layer; skipped quietly when the `claude` CLI is absent |
 | `safe_restart` | off | the safe restart job (`apply_setup.py --safe-restart`) |
+| `after_update` | off | the after-update step and its launchd agent (`apply_setup.py --after-update`) |
 | `report` | on | the optional report sections, inert until `report_repo` is set (below) |
 | `consumption` | on | the consumption feed `consumption.json` (below) |
 
@@ -207,3 +208,13 @@ days. It runs as an hourly job with no agent, prints nothing while healthy, and 
 code, the streak, the last good time and the updater's refusal text when not. The nightly installs it
 by default (`apply.update_watch`, off with `--no-update-watch`) and leaves any job that already runs the
 script alone. Design, parameters and how to read a failure are in `hermes/update-watch/README.md`.
+
+## 9. After update
+
+`hermes/after-update/` ships an opt-in script that runs the operator's own step right after any agent
+update, before the desktop app relaunches. It waits while the update marker is held by a live process (the
+app's update button and a terminal `hermes update --keep-stash` hold the same marker), then runs a check
+and apply command pair, or a hook script, the operator supplies, and writes a small status record. With
+nothing supplied it does nothing. A launchd agent runs it every 60 seconds. The nightly installs it only
+when `apply.after_update` is on (`hermes/setup.py --after-update`). Design, parameters and the scheduling
+rule are in `hermes/after-update/README.md`.

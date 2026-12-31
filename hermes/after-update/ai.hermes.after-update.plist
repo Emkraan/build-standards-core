@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>ai.hermes.after-update</string>
+<key>ProgramArguments</key><array><string>/usr/bin/python3</string><string>__HERMES_HOME__/scripts/hermes_after_update.py</string></array>
+<key>EnvironmentVariables</key><dict>
+<key>PATH</key><string>__HERMES_HOME__/hermes-agent/.hermes/bin:__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+<key>HERMES_HOME</key><string>__HERMES_HOME__</string>
+</dict>
+<key>StartInterval</key><integer>60</integer>
+<key>RunAtLoad</key><true/>
+<key>StandardOutPath</key><string>__HERMES_HOME__/logs/after-update.log</string>
+<key>StandardErrorPath</key><string>__HERMES_HOME__/logs/after-update.log</string>
+</dict></plist>
