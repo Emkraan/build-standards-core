@@ -90,6 +90,7 @@ class Off(Base):
                         "/api/now",
                         "/api/disk",
                         "/api/post-merge",
+                        "/api/session-store",
                     )
                 )
             ]
@@ -126,7 +127,7 @@ class Off(Base):
     def test_nothing_is_imported_either(self):
         code = (
             f"import sys; sys.path.insert(0, {str(HERE)!r}); import routes; routes.build(); "
-            "print([m for m in ('log_intake', 'reports', 'active_builds', 'disk_cleanup', 'worktree_cleanup', 'now_feed', 'post_merge_checks') if m in sys.modules])"
+            "print([m for m in ('log_intake', 'reports', 'active_builds', 'disk_cleanup', 'worktree_cleanup', 'now_feed', 'post_merge_checks', 'session_store') if m in sys.modules])"
         )
         env = {k: v for k, v in os.environ.items() if not k.startswith("OPSCENTER_")}
         out = subprocess.run(
@@ -178,6 +179,24 @@ class DiskSlot(Base):
         probe = reg.Registry()
         self.assertEqual(optional.register(probe), [])
         self.assertEqual(probe.paths(), [])
+
+
+class SessionStoreSlot(Base):
+    """The session database slot is on only when a provider is set, and then serves its two routes."""
+
+    def test_a_provider_turns_the_routes_on_and_nothing_else(self):
+        import optional
+
+        pf = self.d / "store.py"
+        pf.write_text("class P:\n    def status(self):\n        return {'can_compact': False}\n")
+        os.environ["OPSCENTER_SESSION_STORE_PROVIDER"] = f"{pf}:P"
+        self.addCleanup(os.environ.pop, "OPSCENTER_SESSION_STORE_PROVIDER", None)
+        probe = reg.Registry()
+        self.assertEqual(optional.register(probe), ["session_store"])
+        self.assertEqual(
+            {p for _, p in probe.paths()}, {"/api/session-store", "/api/session-store/compact"}
+        )
+        self.assertEqual(probe.background, [])
 
 
 class LogIntake(Base):
