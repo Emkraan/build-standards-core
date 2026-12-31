@@ -28,7 +28,7 @@ import { hubKeyFor } from './components/ds/hubs'
 import { useActionCounts } from './lib/counts'
 import { useApprovals, useData, useExtensions, useJiraNeedsMe, useNow, useOneOnOnes } from './lib/data'
 import { extensionRoute, pagesAll } from './lib/extensions'
-import { APP_SUBTITLE, NAV_LAYOUT } from './lib/config'
+import { APP_SUBTITLE, NAV_LAYOUT, TRACKER_NAME } from './lib/config'
 import { breadcrumb, groupOf } from './lib/navLayout'
 import ActionHub from './pages/ActionHub'
 import { movedTo, platformTarget } from './lib/legacyRoutes'
@@ -106,7 +106,7 @@ function badgeTip(key: BadgeKey, n: number): string {
     case 'reviews':
       return `${n} need me`
     case 'jira':
-      return `${n} Jira items need me (approvals and sprint tickets)`
+      return `${n} ${TRACKER_NAME} items need me (approvals and sprint tickets)`
     case 'knowledge':
       return `${n} Knowledge items need me (proposals to approve and documentation gaps)`
     case 'debt':

@@ -1,6 +1,7 @@
 import { Button, Pill as KitPill, useToast } from '@kit'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { CHANGES_NAME } from '../lib/config'
 import ActionTable, { type ActionItem } from '../components/ActionTable'
 import { hoursUntil } from '../components/Approvals'
 import { useCopyDialog } from '../components/CopyDialog'
@@ -105,7 +106,7 @@ function ChangesBanner() {
     <Link className="lane-banner" to="/work/changes">
       <span className="lane-dot" />
       <b>
-        JSM: {n} change{n === 1 ? '' : 's'} waiting on my approval
+        {CHANGES_NAME}: {n} change{n === 1 ? '' : 's'} waiting on my approval
       </b>
       {soonest !== undefined && (
         <span className="muted">{soonest < 0 ? 'a window has already passed' : `next window in ${Math.max(1, Math.round(soonest))}h`}</span>

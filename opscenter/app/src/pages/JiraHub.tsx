@@ -15,13 +15,13 @@ import ClosedSprints from './ClosedSprints'
 import NeedsMe from './NeedsMe'
 import Sprint from './Sprint'
 import './Jira.css'
-import { pageTitle } from '../lib/config'
+import { CHANGES_NAME, pageTitle, TRACKER_NAME } from '../lib/config'
 
 function Changes() {
   return (
     <div className="page">
       <p className="jr-lede">
-        JSM change requests where I am the approver. Approve or decline in the portal, the rows link straight to it.
+        {CHANGES_NAME} change requests where I am the approver. Approve or decline in the portal, the rows link straight to it.
       </p>
       <Approvals />
     </div>
@@ -60,7 +60,9 @@ export default function JiraHub() {
     <div className="hub">
       <HubHeader
         title={pageTitle('/work', 'Work tracking')}
-        subtitle="My sprint, the tickets waiting on my call, my backlog and the changes waiting on my approval, live from Jira."
+        subtitle={`My sprint, the tickets waiting on my call, my backlog and the changes waiting on my approval, ${
+          nm?.read_only ? 'read only from data files on this host' : `live from ${TRACKER_NAME}`
+        }.`}
         tabs={[
           { to: '/work', label: sp?.sprint ? `Sprint: ${sp.sprint.name}` : 'Sprint', n: myOpen, end: true },
           { to: '/work/needs-me', label: 'Needs me', n: nm?.count },

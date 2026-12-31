@@ -7,13 +7,14 @@ import type { SegmentedOption } from '@kit'
 import { IconSearch, Input, Modal, Pill, Segmented, Skeleton } from '@kit'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { TRACKER_NAME } from '../lib/config'
 import { EmptyState } from '../components/ds/EmptyState'
 import { PageHeader } from '../components/ds/PageHeader'
 import { Panel } from '../components/ds/Panel'
 import { Section } from '../components/ds/Section'
 import { LivePill, LoadError } from '../components/StateBlocks'
 import type { JiraHit, SearchHit, SearchResult } from '../lib/data'
-import { fetchFileText, fetchJiraSearch, fetchSearch, hermesSessionUrl } from '../lib/data'
+import { fetchFileText, fetchJiraSearch, fetchSearch, hermesSessionUrl, useJiraNeedsMe } from '../lib/data'
 import './Search.css'
 
 const GROUPS: { kind: SearchHit['kind']; label: string }[] = [
@@ -41,6 +42,7 @@ export default function Search() {
   const q = params.get('q') || ''
   const [input, setInput] = useState(q)
   const [res, setRes] = useState<SearchResult | null>(null)
+  const { data: tracker } = useJiraNeedsMe()
   const [jira, setJira] = useState<JiraHit[] | null>(null)
   const [jiraErr, setJiraErr] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -100,7 +102,7 @@ export default function Search() {
 
   const filterOptions: SegmentedOption<string>[] = [
     { value: 'all', label: `All ${total ? total : ''}`.trim() },
-    ...[...GROUPS, { kind: 'jira', label: 'Jira' }]
+    ...[...GROUPS, { kind: 'jira', label: TRACKER_NAME }]
       .filter((g) => count(g.kind) > 0)
       .map((g) => ({ value: g.kind, label: `${g.label} ${count(g.kind)}` })),
   ]
@@ -157,10 +159,18 @@ export default function Search() {
   }
 
   const searching = q.trim().length >= 2
+  // A tracker that is off, or read from data files, has no live search behind it.
+  const searchesTracker = tracker?.slot !== 'off' && !tracker?.read_only
 
   return (
     <div className="hub">
-      <PageHeader subtitle="One box across action items, Hermes sessions, 1:1 topics, state files and Jira." />
+      <PageHeader
+        subtitle={
+          searchesTracker
+            ? `One box across action items, Hermes sessions, 1:1 topics, state files and ${TRACKER_NAME}.`
+            : 'One box across action items, Hermes sessions, 1:1 topics and state files.'
+        }
+      />
       <div className="hub-body">
         <form
           className="srch-form"
@@ -210,7 +220,7 @@ export default function Search() {
         <div className="srch-results">
           {(only === 'all' || only === 'jira') && (jira?.length || jiraErr) ? (
             <Section
-              title="Jira"
+              title={TRACKER_NAME}
               description={jiraErr ? 'live search unavailable' : `${jira?.length} issue(s), live`}
               count={jira?.length || undefined}
             >

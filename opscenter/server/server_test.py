@@ -773,6 +773,27 @@ class RoutesWithDataFiles(unittest.TestCase):
         s, _ = self.inner.js("GET", "/api/one-on-ones")
         self.assertEqual(s, 502)
 
+    def test_every_tracker_answer_says_it_is_read_only_and_a_file_cannot_claim_otherwise(self):
+        paths = ("sprint", "backlog", "approvals", "needs-me")
+        for name in paths:
+            self.assertIs(self.inner.js("GET", f"/api/jira/{name}")[1]["read_only"], True, name)
+            self.put(f"tracker/{name}.json", json.dumps({"read_only": False}))
+            self.assertIs(self.inner.js("GET", f"/api/jira/{name}")[1]["read_only"], True, name)
+
+    def test_a_pending_change_says_whether_the_decision_route_takes_its_key(self):
+        self.put(
+            "tracker/approvals.json",
+            json.dumps({"pending": [{"key": "ABC-12"}, {"key": "C0001"}, {}], "inflight": []}),
+        )
+        rows = self.inner.js("GET", "/api/jira/approvals")[1]["pending"]
+        self.assertEqual([r["can_decide"] for r in rows], [True, False, False])
+
+    def test_no_tracker_write_has_a_route(self):
+        for path in ("transition", "issue", "issue/update", "sprint-move", "sprint-remove"):
+            s, _ = self.inner.js("POST", f"/api/jira/{path}", {"key": "A-1"})
+            self.assertEqual(s, 404, path)
+        self.assertEqual(self.inner.js("GET", "/api/jira/transitions?key=A-1")[0], 404)
+
     def test_it_is_read_only_and_the_provider_routes_are_not_registered(self):
         names = {r.name for r in self.inner.registry.routes}
         self.assertNotIn("work.sprint", names)

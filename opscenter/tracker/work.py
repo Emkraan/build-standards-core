@@ -196,11 +196,18 @@ def _report_emails():
         return []
 
 
+def _board_url(board_id):
+    """The board's address on the tracker site that `browse_url` names, or "" when either is missing."""
+    site, sep, _ = BROWSE.partition("/browse")
+    return f"{site}/secure/RapidBoard.jspa?rapidView={board_id}" if sep and board_id else ""
+
+
 def _sprint_obj(s):
     return {
         "id": s.get("id"),
         "name": s.get("name"),
         "board_id": s.get("boardId"),
+        "board_url": _board_url(s.get("boardId")),
         "start": s.get("startDate") or "",
         "end": s.get("endDate") or "",
         "goal": s.get("goal") or "",

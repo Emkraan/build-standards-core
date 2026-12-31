@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 TMP = Path(tempfile.mkdtemp(prefix="work-test-"))
@@ -167,6 +168,14 @@ class Work(unittest.TestCase):
 
     def calls(self):
         return json.loads(STATE.read_text()).get("calls", [])
+
+    def test_the_board_address_comes_from_the_browse_url_and_is_empty_without_one(self):
+        self.assertEqual(
+            work._board_url(3), "https://tracker.example/secure/RapidBoard.jspa?rapidView=3"
+        )
+        self.assertEqual(work._board_url(None), "")
+        with mock.patch.object(work, "BROWSE", ""):
+            self.assertEqual(work._board_url(3), "")
 
     def test_driver_failures_become_tracker_errors(self):
         for mode, text in (

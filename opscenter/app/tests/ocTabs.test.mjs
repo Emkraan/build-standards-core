@@ -378,6 +378,7 @@ function fakeBackend(fx) {
       '/api/jira/sprint-trend': fx.trend,
       '/api/jira/sprints': fx.closed,
       '/api/jira/sprint': url.searchParams.get('id') ? fx.closedOne : fx.active,
+      '/api/jira/backlog': fx.backlog,
       '/api/jira/needs-me': fx.needsMe,
       '/api/jira/approvals': fx.approvals,
     }
@@ -1652,4 +1653,68 @@ test('the rollup is on the overview only, not on a tab', { skip, timeout: 90000 
     await visit(s, origin, '/platform/automation/live-automation', 'light', hasText('Launch alpha'), 'the acting launch')
     assert.equal(await s.evaluate(`document.querySelectorAll('.pa').length`), 0)
   })
+})
+
+// ---- The tracker's read only form (DESIGN.md 12.74): the server says read_only, the pages draw no control without a route ----
+const hasButton = (text) => `[...document.querySelectorAll('button, a')].some((b) => b.textContent.trim().startsWith(${JSON.stringify(text)}))`
+const trackerFixtures = (readOnly, boardUrl) => {
+  const row = { ...jiraItem('FIX-9', 'indeterminate', true), mine: true }
+  const ask = { key: 'FIX-9', summary: 'An ask', status: 'Open', url: '', question: 'Close it?', since: '2026-11-09', days: 1, phase: 'needs_me', decision: null }
+  const flag = readOnly ? { read_only: true } : {}
+  return {
+    ...fixtures(),
+    active: { ...ACTIVE, ...flag, items: [row], sprint: { ...ACTIVE.sprint, ...(boardUrl ? { board_url: boardUrl } : {}) } },
+    backlog: { generated_utc: ACTIVE.generated_utc, active_sprint: ACTIVE.sprint, count: 1, items: [{ ...row, key: 'FIX-10' }], ...flag },
+    needsMe: { ...NEEDS_ME, ...flag, count: 1, items: [ask] },
+  }
+}
+const TRACKER_PAGES = [
+  ['/work', 'FIX-9', ['Update', 'Tackle']],
+  ['/work/backlog', 'FIX-10', ['Add an item', 'Move To Current Sprint', 'Tackle']],
+  ['/work/needs-me', 'FIX-9', ['Close it', 'Keep open', 'Tackle']],
+]
+
+test('a read only tracker says so and draws no write control, a writable one keeps them all', { skip, timeout: 120000 }, async () => {
+  for (const readOnly of [true, false]) {
+    await withApp(trackerFixtures(readOnly), async (s, origin) => {
+      for (const [route, key, controls] of TRACKER_PAGES) {
+        await visit(s, origin, route, 'light', hasText(key), `${route} rows`)
+        assert.equal(await s.evaluate(hasText('This list is read only.')), readOnly, `${route}: the note`)
+        for (const c of controls) assert.equal(await s.evaluate(hasButton(c)), !readOnly, `${route}: ${c}, read only ${readOnly}`)
+      }
+      await visit(s, origin, '/work', 'light', hasText('FIX-9'), 'the sprint')
+      if (readOnly) assert.equal(await s.evaluate(`document.querySelectorAll('a[href=""], a[href*="_host/"]').length`), 0, 'no dead link')
+      assert.equal(await s.evaluate(hasText('Updates write straight to')), !readOnly)
+      assert.equal(await s.evaluate(`document.body.innerText.toLowerCase().includes('team team')`), false)
+    })
+  }
+})
+
+test('a change whose key the decision route refuses has no Approve or Decline', { skip, timeout: 60000 }, async () => {
+  const change = (key, can_decide) => ({ key, can_decide, summary: `Change ${key}`, status: 'Awaiting', requester: 'Sam', change_type: 'Normal', risk: 'Low', planned_start: '', planned_end: '', created: '', url: '', portal_url: '' })
+  const fx = { ...trackerFixtures(true), approvalQueue: { live: false, can_go_live: false, decisions: [] } }
+  fx.approvals = { ...APPROVALS, read_only: true, pending: [change('C0001', false), change('ABC-12', true)] }
+  await withApp(fx, async (s, origin) => {
+    await visit(s, origin, '/work/changes', 'light', hasText('C0001') + ' && ' + hasButton('Decline'), 'both changes')
+    assert.equal(await s.evaluate(`[...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Decline').length`), 1)
+  })
+})
+
+test('the board link shows only when the sprint carries a real board address', { skip, timeout: 120000 }, async () => {
+  for (const [url, shown] of [['https://tracker.example/board/3', true], ['https://tracker_host/board/3', false], [null, false]]) {
+    await withApp(trackerFixtures(false, url), async (s, origin) => {
+      await visit(s, origin, '/work', 'light', hasText('FIX-9'), 'the sprint')
+      assert.equal(await s.evaluate(hasButton('Board in')), shown, String(url))
+    })
+  }
+})
+
+test('the secrets card shows only when a secrets check has a status', { skip, timeout: 120000 }, async () => {
+  for (const secrets of [{}, { status: 'ok', items: [] }]) {
+    await withApp({ ...fixtures(), platform: { ...PLATFORM, needs_me_rows: [], counts: { needs_me: 0, in_progress: 0, shipped: 0 }, waiting_on_others: { secrets } } }, async (s, origin) => {
+      await visit(s, origin, '/reviews/platform', 'light', hasText('Waiting on others') + ' || ' + hasText('Nothing needs you'), 'the platform lane')
+      assert.equal(await s.evaluate(hasText('check undefined')), false)
+      assert.equal(await s.evaluate(hasText('Waiting on others')), !!secrets.status)
+    })
+  }
 })

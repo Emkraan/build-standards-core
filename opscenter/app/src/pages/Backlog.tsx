@@ -6,6 +6,9 @@
 import type { SegmentedOption, StatusTone, TableColumn } from '@kit'
 import { Badge, Button, Field, Input, Modal, Pill, Segmented, Select, Skeleton, StatusDot, Table, Toolbar, useToast } from '@kit'
 import { useMemo, useState } from 'react'
+import { ReadOnlyNote } from '../components/ReadOnlyNote'
+import { RowLink } from '../components/RowLink'
+import { DEFAULT_CONNECTOR, DEFAULT_TRACKER, TRACKER_NAME } from '../lib/config'
 import { EmptyState } from '../components/ds/EmptyState'
 import { Panel } from '../components/ds/Panel'
 import { Section } from '../components/ds/Section'
@@ -42,11 +45,11 @@ export function fmtDate(iso: string): string {
   }
 }
 
-export const TOKEN_HINT = (
+export const TOKEN_HINT = DEFAULT_TRACKER ? (
   <>
-    If the Atlassian token has lapsed, refresh it with <code>hermes mcp test atlassian</code> and retry.
+    If the {DEFAULT_CONNECTOR} token has lapsed, refresh it with <code>hermes mcp test atlassian</code> and retry.
   </>
-)
+) : undefined
 
 export default function Backlog() {
   const { data, error, loading, refresh, mutate } = useBacklog()
@@ -58,6 +61,7 @@ export default function Backlog() {
   const [adding, setAdding] = useState<{ summary: string; cls: 'planned' | 'bau' | 'unplanned'; busy: boolean } | null>(null)
 
   const sprint = data?.active_sprint
+  const readOnly = !!data?.read_only
 
   const move = async (item: BacklogItem) => {
     setMoving((m) => ({ ...m, [item.key]: true }))
@@ -103,9 +107,9 @@ export default function Backlog() {
       width: '140px',
       render: (item) => (
         <span className="bk-key">
-          <a className="tkt" href={item.url} target="_blank" rel="noreferrer">
+          <RowLink className="tkt" href={item.url}>
             {item.key}
-          </a>
+          </RowLink>
           <InHermes ticket={item.key} />
         </span>
       ),
@@ -120,9 +124,7 @@ export default function Backlog() {
           {item.parent_key && (
             <span className="bk-sub">
               Epic{' '}
-              <a href={`https://atlassian_host/browse/${item.parent_key}`} target="_blank" rel="noreferrer">
-                {item.parent_key}
-              </a>{' '}
+              <RowLink href={readOnly ? null : `https://atlassian_host/browse/${item.parent_key}`}>{item.parent_key}</RowLink>{' '}
               {item.parent_summary}
             </span>
           )}
@@ -181,7 +183,7 @@ export default function Backlog() {
     <Table
       className="bk-table"
       caption={caption}
-      columns={columns}
+      columns={readOnly ? columns.filter((c) => c.key !== 'actions') : columns}
       rows={rows}
       rowKey={(r) => r.key}
       filter={q}
@@ -194,7 +196,8 @@ export default function Backlog() {
 
   return (
     <div className="page">
-      <p className="jr-lede">My open work not in the current sprint. Move an item straight into the active sprint.</p>
+      <p className="jr-lede">My open work not in the current sprint.{readOnly ? '' : ' Move an item straight into the active sprint.'}</p>
+      {readOnly && <ReadOnlyNote />}
 
       <StatRow>
         <StatTile value={data ? data.count : '-'} label="Backlog items" />
@@ -205,13 +208,13 @@ export default function Backlog() {
 
       {error && !data && (
         <Panel>
-          <LoadError title="Could not load the backlog from Jira" error={error} hint={TOKEN_HINT} />
+          <LoadError title={`Could not load the backlog from ${TRACKER_NAME}`} error={error} hint={TOKEN_HINT} />
         </Panel>
       )}
 
       {!data && !error && (
         <Panel>
-          <Skeleton variant="table" count={6} columns={6} label="Loading the backlog from Jira" />
+          <Skeleton variant="table" count={6} columns={6} label={`Loading the backlog from ${TRACKER_NAME}`} />
         </Panel>
       )}
 
@@ -244,9 +247,11 @@ export default function Backlog() {
             refreshing={loading}
             updatedAt={Date.parse(data.generated_utc) || null}
             actions={
-              <Button size="sm" onClick={() => setAdding({ summary: '', cls: 'planned', busy: false })}>
-                Add an item
-              </Button>
+              readOnly ? undefined : (
+                <Button size="sm" onClick={() => setAdding({ summary: '', cls: 'planned', busy: false })}>
+                  Add an item
+                </Button>
+              )
             }
           >
             <Segmented label="Issue type" options={typeOptions} value={typeFilter} onChange={setTypeFilter} />

@@ -2,6 +2,7 @@ import type { StatusTone, TableColumn } from '@kit'
 import { Badge, Button, Card, CardHead, EmptyState, Field, Pill, Skeleton, StatusDot, Table, Textarea } from '@kit'
 import { useEffect, useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
+import { DOCS_NAME } from '../lib/config'
 import DocCoverage from '../components/DocCoverage'
 import DocPipeline from '../components/DocPipeline'
 import DocsDrift from '../components/DocsDrift'
@@ -190,7 +191,7 @@ export default function Knowledge() {
 
   const modeNote =
     cur?.mode === 'staged'
-      ? 'staged \u00b7 Confluence is read-only; nothing publishes until I approve'
+      ? `staged \u00b7 ${DOCS_NAME} is read-only; nothing publishes until I approve`
       : 'AUTONOMOUS \u00b7 approved-scope changes apply automatically; these are for review'
 
   const flashBox = flash && (
@@ -369,7 +370,7 @@ export default function Knowledge() {
   const proposalsTab = (
     <div className="page">
       <Lede>
-        Staged Confluence changes waiting on my approval &middot; {modeNote}
+        Staged {DOCS_NAME} changes waiting on my approval &middot; {modeNote}
         {cur?.generated_utc ? ` \u00b7 generated ${cur.generated_utc.slice(0, 16).replace('T', ' ')}Z` : ''}
       </Lede>
       {flashBox}
@@ -385,7 +386,7 @@ export default function Knowledge() {
           <EmptyState
             pose="celebrate"
             title="Nothing waiting on me."
-            body="The nightly knowledge job and Tackle sessions stage Confluence changes here for my approval. Confluence stays read-only until I approve."
+            body={`The nightly knowledge job and Tackle sessions stage ${DOCS_NAME} changes here for my approval. ${DOCS_NAME} stays read-only until I approve.`}
           />
         </Card>
       ) : (

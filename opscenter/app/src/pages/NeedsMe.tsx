@@ -7,6 +7,9 @@
 import type { TableColumn } from '@kit'
 import { Button, Input, Pill, Skeleton, Spinner, Table, Toolbar, useToast } from '@kit'
 import { useEffect, useState } from 'react'
+import { ReadOnlyNote } from '../components/ReadOnlyNote'
+import { RowLink } from '../components/RowLink'
+import { TRACKER_NAME } from '../lib/config'
 import { EmptyState } from '../components/ds/EmptyState'
 import { Panel } from '../components/ds/Panel'
 import { Section } from '../components/ds/Section'
@@ -29,6 +32,7 @@ export default function NeedsMe() {
   const { toast } = useToast()
   const [busy, setBusy] = useState<Record<string, boolean>>({})
   const [notes, setNotes] = useState<Record<string, string>>({})
+  const readOnly = !!data?.read_only
   const anyClosing = !!data?.items.some((i) => i.phase === 'closing')
   // While a close is running, poll every 20s so the row drops as soon as Jira reads Closed.
   useEffect(() => {
@@ -88,9 +92,9 @@ export default function NeedsMe() {
       width: '130px',
       render: (item) => (
         <span className="bk-key">
-          <a className="tkt" href={item.url} target="_blank" rel="noreferrer">
+          <RowLink className="tkt" href={item.url}>
             {item.key}
-          </a>
+          </RowLink>
           <InHermes ticket={item.key} />
         </span>
       ),
@@ -124,7 +128,7 @@ export default function NeedsMe() {
       sortable: false,
       width: '340px',
       render: (item) =>
-        item.phase === 'closing' ? (
+        readOnly && item.phase !== 'closing' ? null : item.phase === 'closing' ? (
           <div className="nm-act">
             <Pill tone="info" dot>
               <Spinner size="sm" /> Closing now
@@ -164,12 +168,15 @@ export default function NeedsMe() {
     },
   ]
 
+  // Read only: the column stays only while a row reports a close in progress.
+  const shownColumns = readOnly && !anyClosing ? columns.filter((c) => c.key !== 'actions') : columns
   const waiting = data ? data.items.filter((i) => i.phase === 'needs_me') : []
   const oldest = waiting.reduce((m, i) => Math.max(m, i.days ?? 0), 0)
   const closing = data ? data.items.length - waiting.length : 0
 
   return (
     <div className="page">
+      {readOnly && <ReadOnlyNote />}
       {data && (
         <StatRow>
           <StatTile value={data.count} label="Waiting on my call" tone={data.count ? 'warning' : undefined} />
@@ -201,7 +208,7 @@ export default function NeedsMe() {
       {data && data.items.length > 0 && (
         <Section
           title="Waiting on my call"
-          description={data.live_ok ? undefined : `Live Jira read failed, showing every open ask: ${data.live_error}`}
+          description={data.live_ok ? undefined : `Live ${TRACKER_NAME} read failed, showing every open ask: ${data.live_error}`}
         >
           <Toolbar
             label="Needs me controls"
@@ -213,7 +220,7 @@ export default function NeedsMe() {
             mobile="cards"
             className="bk-table"
             caption="Sprint tickets waiting on my call"
-            columns={columns}
+            columns={shownColumns}
             rows={data.items}
             rowKey={(r) => r.key}
             defaultSort={{ key: 'days', dir: 'desc' }}

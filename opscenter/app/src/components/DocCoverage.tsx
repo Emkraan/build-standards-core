@@ -1,6 +1,7 @@
 import type { SegmentedOption, StatusTone, TableColumn } from '@kit'
 import { Button, Card, CardHead, EmptyState, Field, Modal, ModalSection, Pill, Segmented, Skeleton, Table, Textarea, Toolbar } from '@kit'
 import { useState } from 'react'
+import { DOCS_NAME } from '../lib/config'
 import type { DocGap, DocThing } from '../lib/data'
 import { hermesSessionUrl, postDocHandle, postDocTackle, useDocCoverage, useTackleSessions } from '../lib/data'
 import { LinkButton, LivePill, LoadError } from './StateBlocks'
@@ -271,7 +272,7 @@ export default function DocCoverage({ bare = false }: { bare?: boolean }) {
     },
     {
       key: 'home',
-      header: 'Confluence home',
+      header: `${DOCS_NAME} home`,
       width: '260px',
       value: (t) => t.home_title || t.confluence_home || null,
       render: (t) =>
@@ -312,7 +313,7 @@ export default function DocCoverage({ bare = false }: { bare?: boolean }) {
         )}
         {!!d.duplicates?.length && (
           <div className="dc-banner tone hue-amber" role="status">
-            {d.duplicates.length === 1 ? '1 duplicate page set' : `${d.duplicates.length} duplicate page sets`} in our Confluence trees.
+            {d.duplicates.length === 1 ? '1 duplicate page set' : `${d.duplicates.length} duplicate page sets`} in our {DOCS_NAME} trees.
             Keep the first page of each set and delete the copies.
             <ul>
               {d.duplicates.map((g) => (
@@ -393,7 +394,7 @@ export default function DocCoverage({ bare = false }: { bare?: boolean }) {
               )}
               {shown.confluence_home && (
                 <LinkButton external href={WIKI + shown.confluence_home}>
-                  {shown.home_title || 'Confluence home'}
+                  {shown.home_title || `${DOCS_NAME} home`}
                 </LinkButton>
               )}
             </ModalSection>

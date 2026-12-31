@@ -2,6 +2,7 @@
 // when a live Hermes session is working it, from either the Jira hub or the Action Center, and
 // links straight to that session. Ops Center only: nothing is written to Jira.
 import { type SyntheticEvent, useMemo } from 'react'
+import { TRACKER_NAME } from '../lib/config'
 import type { TicketSession } from '../lib/data'
 import { hermesSessionUrl, liveByTicket, useTackleSessions } from '../lib/data'
 
@@ -20,7 +21,7 @@ function ago(iso?: string) {
 }
 
 export function sessionHint(s: TicketSession) {
-  const where = s.from === 'jira' ? 'the Jira hub' : 'the Action Center'
+  const where = s.from === 'jira' ? `the ${TRACKER_NAME} hub` : 'the Action Center'
   return `Started from ${where}. ${s.last_active ? `Last active ${ago(s.last_active)}.` : 'Opening now.'}`
 }
 

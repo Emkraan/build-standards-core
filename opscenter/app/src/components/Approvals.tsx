@@ -1,6 +1,7 @@
 import type { StatusTone, TableColumn } from '@kit'
 import { Button, Card, CardHead, EmptyState, Pill, Skeleton, Switch, Table, Toolbar, useConfirm } from '@kit'
 import { useState } from 'react'
+import { CHANGES_NAME, DEFAULT_CONNECTOR, DEFAULT_TRACKER } from '../lib/config'
 import type { ChangeRow } from '../lib/data'
 import { postApprovalDecide, postApprovalSwitch, useApprovalQueue, useApprovals } from '../lib/data'
 import { LinkButton, LoadError } from './StateBlocks'
@@ -114,7 +115,7 @@ function columns(primary: boolean, decide?: (key: string, decision: 'approve' | 
             <LinkButton external href={c.url}>
               Agent view
             </LinkButton>
-            {decide && (
+            {decide && c.can_decide !== false && (
               <>
                 <Button size="sm" variant="secondary" onClick={() => decide(c.key, 'approve')}>
                   Approve
@@ -187,7 +188,7 @@ export default function Approvals() {
       <CardHead
         title="Changes pending my approval"
         subtitle={
-          data ? `${pending.length} waiting on me \u00b7 checked ${data.generated_utc.slice(11, 16)}Z` : loading ? 'Checking JSM' : ''
+          data ? `${pending.length} waiting on me \u00b7 checked ${data.generated_utc.slice(11, 16)}Z` : loading ? `Checking ${CHANGES_NAME}` : ''
         }
       />
       <Toolbar
@@ -212,16 +213,18 @@ export default function Approvals() {
       {msg && <p role="status">{msg}</p>}
       {error && !data && (
         <LoadError
-          title="Could not load changes from JSM"
+          title={`Could not load changes from ${CHANGES_NAME}`}
           error={error}
           hint={
-            <>
-              If the Atlassian token lapsed, run <code>hermes mcp test atlassian</code> and refresh.
-            </>
+            DEFAULT_TRACKER ? (
+              <>
+                If the {DEFAULT_CONNECTOR} token lapsed, run <code>hermes mcp test atlassian</code> and refresh.
+              </>
+            ) : undefined
           }
         />
       )}
-      {!data && !error && <Skeleton variant="table" count={3} columns={5} label="Loading changes from JSM" />}
+      {!data && !error && <Skeleton variant="table" count={3} columns={5} label={`Loading changes from ${CHANGES_NAME}`} />}
       {data && pending.length === 0 && <EmptyState compact pose="celebrate" title="No changes waiting on my approval." />}
       {pending.length > 0 && (
         <Table
