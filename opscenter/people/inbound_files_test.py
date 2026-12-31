@@ -4,7 +4,7 @@ Purpose: Files a direct report sends become Action Center items: a chat message 
          group chats, never channel posts, never someone who is not a report), a mail with attachments or a document share naming a
          report is harvested, a message with no file is not, a replay of the same message is one entry (first seen kept), an item is
          medium when fresh and high after 48 hours, a dismissed entry is not an item, the board's resolve hides it by fingerprint and
-         an old handled entry is pruned while an unhandled one never is.
+         replies in one mail thread are one card, an old handled entry is pruned while an unhandled one never is.
 Run:     python3 inbound_files_test.py
 """
 
@@ -182,6 +182,64 @@ class Items(unittest.TestCase):
         self.assertTrue(f.dismiss("chat:m1", "already read"))
         self.assertEqual(f.action_items(NOW), [])
         self.assertFalse(f.dismiss("chat:none", "x"))
+
+    def mail(self, i, at, subject="RE: Case 42 - access denied", text="log attached"):
+        return {
+            "id": i,
+            "from_addr": REPORT["email"],
+            "from_name": REPORT["name"],
+            "subject": subject,
+            "has_attachments": True,
+            "received": at,
+            "body_text": text,
+            "web_link": "https://mail.example/" + i,
+        }
+
+    def handle(self, entry_id, act="resolved", at="2026-11-06T11:00:00Z"):
+        fp = f.one_on_ones._board_fingerprint()
+        if fp is None:
+            self.skipTest("the board composer is not in the tree")
+        f.HANDLED_PATH.parent.mkdir(parents=True, exist_ok=True)
+        f.HANDLED_PATH.write_text(
+            json.dumps({"handled": {fp({"key": f._key(entry_id)}): {"act": act, "at": at}}})
+        )
+
+    def test_replies_in_one_mail_thread_are_one_card_that_links_every_message(self):
+        f.harvest_messages(
+            [
+                self.mail("a", "2026-11-01T10:00:00Z", subject="Case 42 - access denied"),
+                self.mail("b", "2026-11-02T10:00:00Z"),
+                self.mail("c", "2026-11-06T10:00:00Z", subject="Re: RE: Case 42 - access denied"),
+                self.mail("d", "2026-11-06T10:30:00Z", subject="Another case"),
+            ],
+            "mail",
+        )
+        items = f.action_items(NOW)
+        self.assertEqual([i["key"] for i in items], [f._key("mail:c"), f._key("mail:d")])
+        self.assertEqual([x["url"][-1] for x in items[0]["links"]], ["c", "b", "a"])
+        self.assertIn("2 earlier messages", items[0]["why"])
+        # the oldest file nobody opened sets the priority, not the newest reply
+        self.assertEqual([i["priority"] for i in items], ["high", "medium"])
+
+    def test_only_a_later_message_brings_a_handled_thread_back(self):
+        f.harvest_messages(
+            [self.mail("a", "2026-11-01T10:00:00Z"), self.mail("b", "2026-11-02T10:00:00Z")], "mail"
+        )
+        self.handle("mail:b")
+        self.assertEqual([i["key"] for i in f.action_items(NOW)], [f._key("mail:b")])
+        f.harvest_messages([self.mail("c", "2026-11-06T11:30:00Z")], "mail")
+        (card,) = f.action_items(NOW)
+        self.assertEqual(card["key"], f._key("mail:c"))
+        self.assertEqual(len(card["links"]), 1)
+        self.assertEqual(card["priority"], "medium")
+
+    def test_pruning_a_handled_card_takes_its_earlier_messages_too(self):
+        f.harvest_messages(
+            [self.mail("a", "2026-09-01T10:00:00Z"), self.mail("b", "2026-09-02T10:00:00Z")], "mail"
+        )
+        self.handle("mail:b", at="2026-09-03T10:00:00Z")
+        self.assertEqual(f.prune(NOW), 2)
+        self.assertEqual(f.action_items(NOW), [])
 
     def test_items_are_ascii(self):
         f.harvest_messages([chat(text="it\u2019s \u201cbroken\u201d \u2014 see")], "chat")

@@ -8,7 +8,7 @@ How:
 - harvest_messages(messages, surface): called by the inbound chat and mail wake gates at pull time, on EVERY pulled message (before
   triage, so a file-only message triage drops is still caught). harvest_feeds() re-reads the rolling feeds on every bundle as a second
   path. Both upsert into the durable store <dashboard>/inbound-files.json, so nothing depends on the feed window.
-- action_items(): one Action Center item per message (key file-<hash>), merged into the board like the one-on-one agenda items. It stays
+- action_items(): one Action Center item per message, or per mail thread (key file-<hash>), merged into the board like the one-on-one agenda items. It stays
   on the board until the owner resolves or ignores it there (the handled store, by fingerprint). Medium when fresh, high once it is 48
   hours old.
 - Scope: direct reports only (roster group "report", people/one_on_ones.py). Chat attachments (1:1 and group chats), mail from a report
@@ -73,6 +73,8 @@ def _ticket_re():
 
 
 TICKET_RE = _ticket_re()
+REPLY_RE = re.compile(r"^\s*(?:(?:re|fw|fwd)\s*:\s*)+", re.I)
+DONE_ACTS = ("resolved", "ignored", "ignored_forever")
 SHARE_SUBJ_RE = re.compile(r"\bshared\b.*\bwith you\b", re.I)
 
 
@@ -271,6 +273,39 @@ def _when(ts):
     return f"{loc.month}/{loc.day} {hour} {loc.tzname() or ''}"
 
 
+def _thread(e):
+    """Mail replies on one subject from one person are one conversation. Anything else stands alone."""
+    subject = REPLY_RE.sub("", e.get("subject") or "").strip().lower()
+    return (e.get("person"), subject) if e.get("surface") == "mail" and subject else e["id"]
+
+
+def _handled_ids(files):
+    """Entries the owner resolved or ignored on the board. Empty when the board cannot be asked."""
+    handled = _load(HANDLED_PATH, {}).get("handled", {})
+    ac_fingerprint = one_on_ones._board_fingerprint()
+    if ac_fingerprint is None:
+        return set()
+    acts = {
+        eid: (handled.get(ac_fingerprint({"key": _key(eid)})) or {}).get("act") for eid in files
+    }
+    return {eid for eid, act in acts.items() if act in DONE_ACTS}
+
+
+def _conversations(files):
+    """One list of entries per conversation, oldest first. The newest one carries the card, so handling the card
+    covers every message before it and only a later message brings the conversation back."""
+    done = _handled_ids(files)
+    groups = {}
+    for e in sorted(files.values(), key=lambda x: x.get("at") or ""):
+        if e.get("dismissed"):
+            continue
+        group = groups.setdefault(_thread(e), [])
+        if group and group[-1]["id"] in done:
+            group.clear()
+        group.append(e)
+    return sorted(groups.values(), key=lambda g: g[-1].get("at") or "")
+
+
 def action_items(now=None):
     """Action Center items for every stored file not dismissed (consumed by bundle_data).
     Resolve/Ignore on the board hides an item by fingerprint, so handled ones need no
@@ -278,17 +313,22 @@ def action_items(now=None):
     now = now or _now()
     store = _load(STORE_PATH, {"files": {}})
     out = []
-    for e in sorted(store.get("files", {}).values(), key=lambda x: x.get("at") or ""):
-        if e.get("dismissed"):
-            continue
+    for thread in _conversations(store.get("files", {})):
+        e, earlier = thread[-1], thread[:-1]
         names = [f["name"] for f in e.get("files", [])]
         lead = names[0] if names else "a file"
         more = f" (+{len(names) - 1} more)" if len(names) > 1 else ""
-        at = _parse(e.get("at"))
+        at = _parse(thread[0].get("at"))
         old = bool(at and now - at >= ESCALATE_AFTER)
         text = " ".join((e.get("text") or "").split())
         said = (f' with: "{text[:280]}"') if text else ""
         refs = sorted(set(TICKET_RE.findall(text + " " + (e.get("subject") or ""))))
+        n = len(earlier)
+        also = (
+            f" {n} earlier message{'s' if n > 1 else ''} in this thread also carried a file."
+            if n
+            else ""
+        )
         out.append(
             {
                 "key": _key(e["id"]),
@@ -298,6 +338,7 @@ def action_items(now=None):
                     "{} sent this {} on {}{}.".format(
                         e.get("first"), e.get("where"), _when(e.get("at")), said
                     )
+                    + also
                 ),
                 "action": "Open it and decide what it needs, or use Tackle to have it read and summarized. Resolve here once it is handled.",
                 "owner": e.get("person") or "",
@@ -315,7 +356,16 @@ def action_items(now=None):
                     [{"label": "Message", "url": e["link"]}]
                     if e.get("link") and e.get("surface") in ("chat", "teams")
                     else []
-                ),
+                )
+                + [
+                    {
+                        "label": _ascii("Earlier, {}: {}".format(_when(x.get("at")), f["name"])),
+                        "url": f["url"],
+                    }
+                    for x in reversed(earlier)
+                    for f in x.get("files", [])
+                    if f.get("url")
+                ],
             }
         )
     return out
@@ -347,11 +397,19 @@ def prune(now=None):
         h = handled.get(ac_fingerprint({"key": _key(eid)})) or {}
         at = _parse(h.get("at"))
         if (
-            h.get("act") in ("resolved", "ignored", "ignored_forever")
+            h.get("act") in DONE_ACTS
             and at
             and now - at >= PRUNE_HANDLED_AFTER
             or e.get("dismissed")
             and (_parse(e.get("at")) or now) < now - PRUNE_HANDLED_AFTER
+        ):
+            drop.append(eid)
+    # A handled card covered the whole thread, so its earlier messages go with it and never come back as a card.
+    files = store.get("files", {})
+    gone = [files[eid] for eid in drop if not files[eid].get("dismissed")]
+    for eid, e in files.items():
+        if eid not in drop and any(
+            _thread(e) == _thread(g) and (e.get("at") or "") <= (g.get("at") or "") for g in gone
         ):
             drop.append(eid)
     for eid in drop:
