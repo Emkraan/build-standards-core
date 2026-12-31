@@ -1,6 +1,0 @@
-hermes: the after-update step restarts a named service that predates its files, never a busy one
-
-- Added: `hermes/after-update/hermes_after_update.py` restarts the launchd services the operator names (`HERMES_AFTER_UPDATE_SERVICES` or `services` in `<agent home>/scripts/after-update.json`) once the step is in place, when a service started before the newest of the files the operator names (`HERMES_AFTER_UPDATE_PATCHED_FILES` or `patched_files`) and serves no open connection. A busy service, an unreadable process list, connection listing or start time, a failed restart, a service that does not return with a new process id and a setting that cannot be used are `attention` with the reason, looked at again on the next run, and `ok` once the service is idle.
-- Added: `hermes_after_update.py services [--since EPOCH]` runs only that part (exit 0 nothing to do or restarted, 3 left alone because busy, 1 not judged or not restarted, 2 bad argument).
-- Added: 24 tests in `tests/test_after_update.py` against stand-ins for the platform tools, each guard checked by removing it. Docs in `hermes/after-update/README.md`, `hermes/configurations.md` section 22 and `hermes/README.md`.
-- Adoption risk: none for a consumer that names no service. The step reads one optional settings file and does nothing else.
