@@ -57,6 +57,35 @@ fi
 exit 0
 ```
 
+## Services that predate the step
+
+Some agents have a background service next to them (a relay for phones or browsers, a worker) that a
+supervisor brings back the moment the update stops it, which can be seconds before the step has written
+its files. That service then keeps running the stock files. When the operator names it, the step restarts
+it once the step is in place, and only when it is safe:
+
+1. The service is restarted when it is running, started before the newest file the step writes, and
+   serves no open connection. Its own outbound connections (a relay to the gateway) do not count.
+2. A service with open connections, or whose connections or start time cannot be read, is left alone. The
+   record says so as `attention`, once, and the next run looks again (the look costs one process list,
+   one start time and one connection listing), so it turns `ok` as soon as the service is idle.
+3. A failed restart, a service that does not return with a new process id, an unreadable process list and
+   a setting that cannot be used (a name that is not a plain label, a file outside the checkout) are
+   `attention` with the reason. Nothing that cannot be read is treated as safe to restart.
+4. Both lists are needed. Services without the files that date the change are reported, not guessed.
+
+Off until the operator names a service. Nothing is read or run for it, and no file is created.
+
+| Setting | Meaning |
+|---|---|
+| `HERMES_AFTER_UPDATE_SERVICES` | launchd labels, separated by commas or spaces |
+| `HERMES_AFTER_UPDATE_PATCHED_FILES` | files the step writes, relative to the checkout, separated by commas or new lines |
+| `<agent home>/scripts/after-update.json` (or `HERMES_AFTER_UPDATE_SETTINGS`) | `{"services": [...], "patched_files": [...]}`, read on every run. Use this for the scheduler, whose environment the nightly sync owns. A variable wins over the file, per list |
+
+`python3 hermes_after_update.py services [--since EPOCH]` runs only this part (with `--since` the files
+are not read and the time is the epoch). It needs no step. Exit 0 nothing to do or restarted, 3 left alone
+because it is busy, 1 not judged or not restarted, 2 a bad argument.
+
 ## Parameters
 
 | Environment variable | Default | Meaning |
@@ -68,6 +97,8 @@ exit 0
 | `HERMES_AFTER_UPDATE_POLL_S` | 0.5 | marker poll interval while holding |
 | `HERMES_AFTER_UPDATE_CHECK_TIMEOUT_S` | 60 | stop a check that hangs (`attention`) |
 | `HERMES_AFTER_UPDATE_APPLY_TIMEOUT_S` | 300 | stop an apply that hangs (`attention`) |
+| `HERMES_AFTER_UPDATE_LAUNCHCTL`, `_LSOF`, `_PS` | `/bin/launchctl`, `/usr/sbin/lsof`, `/bin/ps` | the platform tools the services part calls (tests point them at stand-ins) |
+| `HERMES_AFTER_UPDATE_SERVICE_SETTLE_S` | 15 | how long a restarted service has to return with a new process id |
 
 Exit codes: 0 when it did nothing or the step is in place, 1 when the step needs the operator. It prints
 the record as one JSON line only when it acted.

@@ -517,6 +517,11 @@ scheduler, never by hand and never by the agent's own cron.
 - **Schedule it outside the agent, about every 60 seconds.** A launchd agent (`StartInterval` 60) lets one
   run hold across the whole update. The agent's own cron is restarted by the update and is not a place to
   hold. Template and install: `hermes/after-update/README.md`.
+- **Restart a service that predates the step, never a busy one.** A background service the supervisor
+  brought back before the step wrote its files keeps the stock files. The operator names the service and
+  the files the step writes (a variable or `<agent home>/scripts/after-update.json`), and the step restarts
+  it once in place when it started before those files and serves no open connection. A busy or unreadable
+  service is left alone and recorded as `attention`. Off until named. See `hermes/after-update/README.md`.
 - **Opt in.** `apply.after_update` is off by default. The step must be idempotent and cheap to check.
 - **Fail closed and say so once.** A check that cannot tell, an apply that fails or a hung command is
   `attention` in `<agent home>/state/after-update.json`, reported once per install commit.
